@@ -27,9 +27,11 @@
 - origin/core/events.py: bounded FIFO in-process EventBus и DurableEventBus с SQLite-backed subscriptions/delivery ledger.
 - origin/core/storage.py: SQLiteStore, schema version 2, migration ledger, transactional writes, graph/provenance foreign keys, append-only records, event journal and durable consumer-delivery ledger.
 - origin/math/rational.py и parser.py: собственная точная рациональная арифметика и безопасный arithmetic parser; PR #8.
-- origin/math/equations.py: решатель линейных уравнений одной переменной на Rational; PR #9, CI pending.
+- origin/math/equations.py: решатель линейных уравнений одной переменной на Rational; PR #9.
+- origin/math/logic.py: ограниченный parser/AST, полный truth-table evaluator, SAT/UNSAT classification; PR #10, CI pending.
+- origin/math/logic_audit.py: независимый semantic evaluator поверх того же AST и связанные in-memory audit records.
 - Audit paths создают связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord в памяти; SQLite/DurableEventBus интеграция ещё не подключена.
-- Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core.
+- Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core; математические API экспортируются через origin.math.
 - Core использует только стандартную библиотеку Python; сторонних зависимостей не добавлено.
 - Computer Control остаётся выключенным по умолчанию.
 
@@ -47,15 +49,17 @@
 | Task Runtime v0 | Implemented in PR #7; commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 verified: 109/109 tests passed on Python 3.11–3.14 |
 | Mathematical/Symbolic baseline | Rational and expression parser in PR #8; 153/153 tests passed on Python 3.11–3.14 |
 | Simple Equations v0 | Implemented in PR #9; 202/202 tests passed in CI on Python 3.11–3.14 |
+| Propositional Logic v0 | Implemented in PR #10; CI pending |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
-- Simple Equations PR #9: run 53048705246 for final commit a079a8f8c244e78ae26b82a06849e4667fa5d5d301c73afdf9bd74e9f9e53b16 — success on Python 3.11, 3.12, 3.13 and 3.14; 202/202 tests on Python 3.14 log, all setup/doctor/platform/TUI smoke steps passed.
+- Propositional Logic PR #10: CI pending; test completion is not claimed until all four Python matrix jobs and bootstrap/diagnostic steps pass.
+- Simple Equations PR #9: run 53048705246 for final code commit a079a8f8c244e78ae26b82a06849e4667fa5d5d301c73afdf9bd74e9f9e53b16 — success on Python 3.11, 3.12, 3.13 and 3.14; 202/202 tests on Python 3.14 log, all setup/doctor/platform/TUI smoke steps passed.
 - Mathematical/Symbolic Baseline PR #8: run 53047650522 for commit 6562e2f80f175bf09c2851e5a884c353ba430654fdd7fa0958f0aa31cd9703fd — success on Python 3.11, 3.12, 3.13 and 3.14; 153/153 tests on the Python 3.14 log, and Unit tests/setup/doctor/platform/TUI smoke steps passed in all four jobs.
-- Task Runtime PR #7: GitHub Actions run 53046959025 for commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 — success; 109/109 unit tests by source count on Python 3.11, 3.12, 3.13 and 3.14. All four matrix jobs also passed setup, doctor, platform detection and TUI smoke test.
-- Durable Event Bus PR #6: GitHub Actions run 53031337965 — success on Python 3.11–3.14; all four matrix jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
+- Task Runtime PR #7: GitHub Actions run 53046959025 for commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 — success; 109/109 unit tests on Python 3.11, 3.12, 3.13 and 3.14. All four matrix jobs also passed setup, doctor, platform detection and TUI smoke test.
+- Durable EventBus PR #6: GitHub Actions run 53031337965 — success on Python 3.11–3.14; all four matrix jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
 - PR #2: run 53027566625 — success на Python 3.11–3.14.
 - Typed models: run 53028585938 — success на Python 3.11–3.14; 40 тестов.
 - Event Bus: run 53029060686 — success на Python 3.11–3.14; 54 теста.
@@ -63,10 +67,11 @@
 - Во всех четырёх SQLite matrix jobs также прошли setup, doctor, platform и TUI smoke test.
 
 ## Последовательность интеграции
-- PR #2–#9 открыты, не слиты; ветки образуют последовательную цепочку от main.
-- PR #7: https://github.com/alexalxandrov/AI/pull/7; проверенный code commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7.
-- PR #8: https://github.com/alexalxandrov/AI/pull/8; ветка agent/gpt6/math-symbolic-baseline-v0 строится поверх PR #7.
-- PR #9: https://github.com/alexalxandrov/AI/pull/9; ветка agent/gpt6/simple-equations-v0 строится поверх PR #8.
+- PR #2–#10 открываются как последовательная цепочка от main; PR #2–#9 остаются отдельными PR и не считаются частью main.
+- PR #7: https://github.com/alexalxandrov/AI/pull/7; строится поверх PR #6.
+- PR #8: https://github.com/alexalxandrov/AI/pull/8; строится поверх PR #7.
+- PR #9: https://github.com/alexalxandrov/AI/pull/9; строится поверх PR #8.
+- PR #10: https://github.com/alexalxandrov/AI/pull/10; branch agent/gpt6/propositional-logic-v0 строится поверх HEAD PR #9.
 - Не считать изменения из цепочки частью main до фактического последовательного слияния.
 
 ## Новые решения пользователя (DEC-012–DEC-015)
@@ -76,4 +81,4 @@
 - Первая baseline включает точную арифметику/рациональные числа, expression parsing, простые уравнения, propositional logic, explicit-rule deduction и graph path search.
 
 ## Следующий шаг
-После проверки PR #9 реализовать Propositional Logic v0: bounded parser/AST, truth-table evaluation, SAT/UNSAT classification и независимый benchmark.
+Реализовать Explicit Rule Deduction v0: явные факты и правила, bounded forward chaining, trace каждой выведенной формулы, независимая проверка каждого шага и versioned benchmark. Не использовать LLM или обучение.
