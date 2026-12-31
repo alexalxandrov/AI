@@ -89,7 +89,8 @@ def _independent_verification(solution: EquationSolution) -> dict[str, str | boo
     )
     return {
         "classification_passed": classification_passed,
-        "substitution_passed": True,
+        "substitution_applicable": False,
+        "substitution_passed": None,
         "oracle_status": expected_status.value,
         "oracle_value": "none",
         "left_at_solution": "not_applicable",
