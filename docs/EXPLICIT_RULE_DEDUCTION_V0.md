@@ -43,6 +43,8 @@ The engine repeatedly applies all rules to a snapshot of the facts known at the 
 
 This round-based policy makes derivation ordering reproducible and ensures that a derived fact in round N can only be used as a premise in round N+1. Repeated conclusions are stored once. Positive cycles terminate by set semantics: an already-known atom is never added again.
 
+The complete input program is also bounded by atom arity and total term count. These checks happen before rule matching; deterministic metrics report the program atom count, total term count and maximum observed arity.
+
 The result contains:
 - canonical input fact records;
 - every new derived fact;
@@ -61,6 +63,8 @@ A query that is absent after the engine reaches closure is **not derived from th
 | Final facts, including input facts | 4,096 |
 | Rules | 256 |
 | Premises per rule | 16 |
+| Atom arity | 16 terms |
+| Total terms in the complete input program | 65,536 |
 | Forward-chaining rounds | 128 |
 | Atom match attempts | 65,536 |
 | Successful rule applications | 32,768 |
@@ -81,7 +85,7 @@ A successful audit returns linked `OperationRecord`, `VerificationRecord`, `Prov
 
 ## Versioned benchmark
 
-The frozen suite is `benchmarks/deduction-v0/manifest.json`, format `1.0.0`, suite `0.1.0`. It contains 31 cases:
+The frozen suite is `benchmarks/deduction-v0/manifest.json`, format `1.0.0`, suite `0.1.0`. It contains 33 cases:
 - positive derivation and multi-round closure;
 - negative queries where no rule match exists;
 - repeated variables, constants, joins, duplicate conclusions and cycles;
