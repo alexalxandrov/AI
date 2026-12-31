@@ -31,7 +31,7 @@
 - Versioned benchmark format 1.0.0 / suite 0.1.0, 28 кейсов.
 - Push CI run 53050270201 и PR CI run 53050272113: success на Python 3.11–3.14; 240/240 тестов.
 
-## Explicit Rule Deduction v0 — реализовано в PR #11, CI pending
+## Explicit Rule Deduction v0 — реализовано в PR #11, CI passed
 - Typed Atom и Rule records; входные факты только ground.
 - Положительные range-restricted Horn clauses; переменные обозначаются ?x.
 - Детерминированный round-based forward chaining с canonical rule/fact order и set semantics.
@@ -40,7 +40,7 @@
 - Независимый verifier проверяет каждый вывод и полноту fixed-point closure.
 - In-memory OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord.
 - Versioned benchmark format 1.0.0 / suite 0.1.0: 31 положительный, отрицательный, invalid и resource-limit кейс.
-- CI PR #11 ожидает завершения; не объявлять тесты пройденными до результатов четырёх Python jobs.
+- Push run 53051445689 и PR runs 53051450896 / 53051452027: success на Python 3.11–3.14; 281/281 tests по Python 3.14 log; все четыре jobs прошли setup/doctor/platform/TUI smoke test.
 - Подробная семантика, ограничения и границы описаны в docs/EXPLICIT_RULE_DEDUCTION_V0.md.
 
 ## Следующий этап — Graph Path Search v0
