@@ -1,6 +1,6 @@
 # Propositional Logic v0
 
-Status: implemented in PR #10; CI validation pending.
+Status: implemented in PR #10; push run 53050169289 and PR run 53050187258 passed on Python 3.11–3.14 (240 tests).
 
 ## Purpose
 
