@@ -905,8 +905,8 @@
       },
       "expected": {
         "present": false,
-        "fact_count": 2,
-        "derivation_count": 0
+        "fact_count": 4,
+        "derivation_count": 2
       }
     },
     {
