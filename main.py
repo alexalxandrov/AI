@@ -15,13 +15,19 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
-    "schema_version": 1,
+    "schema_version": 2,
     "language": "ru",
     "ui": {"theme": "mono_white_on_black", "mode": "tui"},
     "reasoning": {"enabled": False, "note": "Ядро рассуждений ещё не подключено."},
     "computer_control": {
         "enabled": False,
         "mode": "observe",
+        "target_platforms": ["linux_x11", "linux_wayland", "macos"],
+        "adapter_status": {
+            "linux_x11": "planned",
+            "linux_wayland": "planned",
+            "macos": "planned"
+        },
         "require_confirmation_for": [
             "sending_messages", "submitting_forms", "purchases", "financial_transactions",
             "deleting_or_overwriting_data", "installing_software", "changing_security_settings",
@@ -47,6 +53,20 @@ def paths(root: Path) -> dict[str, Path]:
     }
 
 
+def _merge_defaults(existing: Any, defaults: Any) -> Any:
+    """Добавляет новые настройки, не затирая пользовательские значения."""
+    if isinstance(defaults, dict):
+        current = existing if isinstance(existing, dict) else {}
+        merged = dict(current)
+        for key, value in defaults.items():
+            if key not in merged:
+                merged[key] = value
+            else:
+                merged[key] = _merge_defaults(merged[key], value)
+        return merged
+    return existing
+
+
 def setup(root: Path = ROOT) -> list[str]:
     """Идемпотентная подготовка. Не использует sudo и не меняет настройки ОС."""
     required_dirs = (
@@ -65,6 +85,29 @@ def setup(root: Path = ROOT) -> list[str]:
     if not p["config"].exists():
         p["config"].write_text(json.dumps(CONFIG_DEFAULTS, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         created.append("config/origin.json")
+    else:
+        try:
+            existing_config = json.loads(p["config"].read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError) as exc:
+            raise RuntimeError(f"Не удалось прочитать конфигурацию ORIGIN: {exc}") from exc
+        if not isinstance(existing_config, dict):
+            raise RuntimeError("Конфигурация ORIGIN должна быть JSON-объектом.")
+        migrated_config = _merge_defaults(existing_config, CONFIG_DEFAULTS)
+        try:
+            migrated_config["schema_version"] = max(
+                int(existing_config.get("schema_version", 1)),
+                CONFIG_DEFAULTS["schema_version"],
+            )
+        except (TypeError, ValueError):
+            migrated_config["schema_version"] = CONFIG_DEFAULTS["schema_version"]
+        if migrated_config != existing_config:
+            temporary_config = p["config"].with_suffix(".json.tmp")
+            temporary_config.write_text(
+                json.dumps(migrated_config, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            temporary_config.replace(p["config"])
+            created.append("config/origin.json (обновлена конфигурация)")
     if not p["registry"].exists():
         p["registry"].write_text("[]\n", encoding="utf-8")
         created.append("skills/registry.json")
@@ -181,7 +224,7 @@ def doctor(root: Path = ROOT) -> list[tuple[str, bool, str]]:
     checks.append(("Python", sys.version_info >= (3, 11), f"{sys.version.split()[0]} (требуется 3.11+)"))
     try:
         config = json.loads(paths(root)["config"].read_text(encoding="utf-8"))
-        checks.append(("Конфигурация", isinstance(config, dict) and config.get("schema_version") == 1,
+        checks.append(("Конфигурация", isinstance(config, dict) and config.get("schema_version") == 2,
                        "config/origin.json"))
     except (OSError, json.JSONDecodeError):
         checks.append(("Конфигурация", False, "не найдена или повреждена; запустите setup"))
@@ -190,8 +233,16 @@ def doctor(root: Path = ROOT) -> list[tuple[str, bool, str]]:
         checks.append(("Реестр скиллов", True, f"{len(skills)} записей"))
     except RuntimeError as exc:
         checks.append(("Реестр скиллов", False, str(exc)))
+    computer_control = config.get("computer_control", {}) if "config" in locals() and isinstance(config, dict) else {}
+    configured_platforms = computer_control.get("target_platforms", []) if isinstance(computer_control, dict) else []
+    expected_platforms = {"linux_x11", "linux_wayland", "macos"}
+    checks.append((
+        "Целевые платформы",
+        isinstance(configured_platforms, list) and expected_platforms.issubset(set(configured_platforms)),
+        "Linux X11, Linux Wayland, macOS (цели конфигурации; адаптеры ещё не реализованы)",
+    ))
     checks.append(("Reasoning Engine", False, "ещё не реализован — ожидаемо для bootstrap"))
-    checks.append(("Управление ПК", False, "отключено до реализации и настройки разрешений"))
+    checks.append(("Управление ПК", False, "выключено; OS adapters ещё не реализованы"))
     return checks
 
 
@@ -249,6 +300,7 @@ def run_tui(root: Path = ROOT) -> int:
             print("ask <текст> — принять запрос (решатель пока не подключён); clear — очистить экран; exit — выход.")
         elif command in {"status", "статус"}:
             print("Режим: bootstrap. Reasoning Engine: не реализован. Управление ПК: выключено.")
+            print("Целевые платформы: Linux X11, Linux Wayland, macOS (адаптеры пока не реализованы).")
             print(f"Путь проекта: {root}")
         elif command in {"trace", "трасса"}:
             show_recent_events(root)

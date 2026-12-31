@@ -18,7 +18,13 @@
 
 Первый интерфейс — русский TUI: белый текст на чёрном фоне. Планируемые режимы: Stream, Graph, Task, Verify, Provenance, Desktop, Skills и Agents.
 
-TUI должен показывать реальные операции, ветви поиска, статусы проверки и происхождение результатов. Он не имитирует скрытые рассуждения. Текущее состояние bootstrap описано в docs/REQUIREMENTS.md.
+TUI показывает реальные операции, ветви поиска, статусы проверки и происхождение результатов. Он не имитирует скрытые рассуждения.
+
+## Computer Control
+
+Целевой охват первой линейки: Linux X11, Linux Wayland и macOS. Для каждой среды предусмотрен отдельный нативный адаптер. На Wayland применяются штатные portal-механизмы, на macOS — системные Accessibility/ScreenCapture permissions. Управление выключено по умолчанию и начнётся с read-only диагностики.
+
+См. [Platform Support](docs/PLATFORM_SUPPORT.md), [Action Protocol](docs/ACTION_PROTOCOL.md) и [Computer Control](docs/COMPUTER_CONTROL.md).
 
 ## Markdown Skills
 
@@ -46,7 +52,8 @@ TUI должен показывать реальные операции, вет�
 - [Протокол рассуждения](docs/REASONING_PROTOCOL.md)
 - [Спецификация TUI](docs/TUI_SPEC.md)
 - [Управление действиями ПК](docs/ACTION_PROTOCOL.md)
-- [Markdown Skills](docs/SKILL_LIFECYCLE.md)
+- [Поддержка платформ](docs/PLATFORM_SUPPORT.md)
+- [Жизненный цикл Skills](docs/SKILL_LIFECYCLE.md)
 - [Автономность и самоулучшение](docs/AUTONOMY_MODEL.md)
 - [Provenance](docs/PROVENANCE.md)
 - [Безопасность](docs/SECURITY.md)
@@ -55,4 +62,4 @@ TUI должен показывать реальные операции, вет�
 
 ## Текущее состояние
 
-ORIGIN находится на раннем bootstrap-этапе. Формальное reasoning-ядро, полноценный потоковый граф, нативное управление рабочим столом, Agent Factory и Self-Improvement ещё не реализованы. Команда doctor показывает их фактическое состояние.
+ORIGIN находится на раннем bootstrap-этапе. Формальное reasoning-ядро, полноценный потоковый граф и нативные Computer Control adapters ещё не реализованы. Команда doctor показывает фактическое состояние; наличие целевой платформы в конфигурации не означает готовность управления.

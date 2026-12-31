@@ -29,8 +29,6 @@
 - Бюджет вычислений, pause/resume/cancel и критерии остановки.
 - Stream/Graph/Verify/Provenance в TUI.
 
-Приёмка: измеримое преимущество или обоснованная полезность каждой добавленной стратегии.
-
 ## Этап 3 — Русский язык
 
 - Собственная токенизация, лексикон, морфология, синтаксис и семантическое представление.
@@ -59,14 +57,40 @@
 - Собственные нейросетевые архитектуры — только после базовой линии и оценки полезности.
 - Запреты на Gradient Descent, pretrained weights и corpus training сохраняются.
 
-## Этап 7 — Computer Control
+## Этап 7 — Computer Control: три платформы
 
-- Сначала read-only observe одного выбранного OS Adapter.
-- Затем window focus, UI inspection и безопасные действия в suggest.
-- Затем confirm mode и проверка каждого postcondition.
-- Затем ограниченная автономность с allowlist и STOP.
-- Расширение на несколько окон и приложений.
-- Другие платформы — отдельными адаптерами с собственными тестами.
+### 7.1 Общий контракт
+- DesktopAdapter, CapabilityReport, WindowRef, UIElementRef, DesktopSnapshot.
+- Platform detection и permission diagnostics.
+- Mock adapters и conformance-тесты.
+- Управление выключено по умолчанию.
+
+### 7.2 Linux X11
+- Окна и доступные свойства оконной среды.
+- AT-SPI/D-Bus для семантического UI.
+- Наблюдение экрана.
+- XTEST для тестового ввода.
+- Проверка postconditions и STOP.
+
+### 7.3 Linux Wayland
+- AT-SPI/D-Bus.
+- XDG Desktop Portal ScreenCast и RemoteDesktop.
+- PipeWire и EIS/libei, если поддерживаются конкретной средой.
+- Тесты разрешений, выбранных пользователем источников и ограниченного списка окон.
+- Без root/uinput обходных механизмов.
+
+### 7.4 macOS
+- AXUIElement для UI tree и accessibility actions.
+- ScreenCaptureKit для разрешённого захвата.
+- CGEvent для разрешённого ввода.
+- Проверка Accessibility и Screen Recording permissions.
+- Тесты отзыва разрешений и postconditions.
+
+### 7.5 Общая приёмка
+- Read-only observe на каждой платформе.
+- Затем suggest и confirm для обратимых действий.
+- Тесты multi-window, stale evidence, неправильного фокуса, denial, timeout и STOP.
+- Ограниченная автономность только после проверки каждой capability.
 
 ## Этап 8 — Интеграция платформы
 

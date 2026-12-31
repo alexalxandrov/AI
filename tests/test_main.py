@@ -17,6 +17,41 @@ class OriginBootstrapTests(unittest.TestCase):
             self.assertEqual(second, [])
             self.assertFalse(config["computer_control"]["enabled"])
 
+    def test_platform_targets_are_configured_but_control_stays_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            main.setup(root)
+            config = json.loads((root / "config/origin.json").read_text(encoding="utf-8"))
+            control = config["computer_control"]
+            self.assertEqual(
+                set(control["target_platforms"]),
+                {"linux_x11", "linux_wayland", "macos"},
+            )
+            self.assertFalse(control["enabled"])
+            self.assertTrue(all(value == "planned" for value in control["adapter_status"].values()))
+
+    def test_legacy_config_is_migrated_without_overwriting_user_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir()
+            (root / "config/origin.json").write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "computer_control": {"enabled": False, "mode": "observe"},
+                    "custom_setting": "preserve-me",
+                }),
+                encoding="utf-8",
+            )
+            main.setup(root)
+            config = json.loads((root / "config/origin.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["schema_version"], 2)
+            self.assertEqual(config["custom_setting"], "preserve-me")
+            self.assertEqual(
+                set(config["computer_control"]["target_platforms"]),
+                {"linux_x11", "linux_wayland", "macos"},
+            )
+            self.assertFalse(config["computer_control"]["enabled"])
+
     def test_import_registers_skill_as_pending_without_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
