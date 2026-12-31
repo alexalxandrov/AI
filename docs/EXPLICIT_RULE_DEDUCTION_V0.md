@@ -33,6 +33,7 @@ Supported rules are positive, range-restricted Horn clauses:
 - Input facts must be ground.
 - One predicate has one arity throughout the program.
 - Duplicate initial facts and duplicate rule IDs are rejected.
+- One ground fact may satisfy multiple premises when unification allows it; v0 has no inequality or distinct-fact constraint.
 
 The v0 does not support negation, disjunction in rule heads, existential variables, constraints, or default assumptions.
 
