@@ -33,5 +33,7 @@
 - TUI startup и штатный `exit` проверены.
 - По выводу приложения подтверждена реальная среда Kali/XFCE/X11. Сырые значения XDG/DISPLAY/WAYLAND_DISPLAY не присутствуют в OUT.txt и отдельно не фиксировались.
 - GitHub Actions run `53024960588`: все три job остановились на checkout до установки Python/тестов с ошибкой `mismatched algorithms: client sha1; server sha256`. Это ошибка совместимости checkout action с SHA-256 Git repository, а не провал тестов.
-- В PR workflow обновляется до `actions/checkout@v7` и `actions/setup-python@v7`, в матрицу добавляется Python 3.14. Результат нового CI ожидать; pass заранее не заявлять.
+- В PR #2 workflow обновлён до `actions/checkout@v7` и `actions/setup-python@v7`, в матрицу добавлен Python 3.14.
+- GitHub Actions run `53027566625` для commit `249a1cc6d940a1f6ceca32a39e302cbd7ac6f82a165fe5f20906195e67bb327b` завершился **success** на всех четырёх версиях Python (3.11–3.14). Во всех job прошли checkout, setup-python, 9 unit tests, setup, doctor, platform и TUI smoke test.
+- PR #2: https://github.com/alexalxandrov/AI/pull/2. PR открыт; слияние в main не выполнялось.
 

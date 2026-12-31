@@ -56,9 +56,11 @@
 | macOS adapter | Planned |
 
 ## Проверка CI
-Workflow run `53024960588` завершился failure во всех трёх матричных job на шаге checkout. Шаги установки Python и тестирования были skipped; это **не** результат проваленных unit-тестов. Лог содержит `fatal: mismatched algorithms: client sha1; server sha256`: workflow использовал старый `actions/checkout@v4`, не совместимый с SHA-256 object format этого репозитория. В текущей ветке checkout и setup-python обновлены до v7, а Python 3.14 включён в матрицу. Успешный повторный CI пока не подтверждён; дождаться результата PR workflow.
+Workflow run `53024960588` завершился failure во всех трёх матричных job на шаге checkout. Шаги установки Python и тестирования были skipped; это **не** результат проваленных unit-тестов. Лог содержал `fatal: mismatched algorithms: client sha1; server sha256`: workflow использовал `actions/checkout@v4`, не совместимый с SHA-256 object format этого репозитория.
 
-Локальная проверка в пользовательской среде не заменяет CI на всех версиях Python. Не заявлять CI pass до завершения матрицы.
+Исправление проверено в PR #2, workflow run `53027566625`: **success** на Python 3.11, 3.12, 3.13 и 3.14. Во всех четырёх job успешно выполнены checkout, установка Python, unit tests, setup, doctor, platform и TUI smoke test. Workflow использует actions checkout/setup-python v7. Результат подтверждён для commit `249a1cc6d940a1f6ceca32a39e302cbd7ac6f82a165fe5f20906195e67bb327b`.
+
+Локальная проверка в пользовательской среде и CI покрывают разные контексты. CI status относится к commit PR #2; после последующих изменений необходимо сверять новый commit и соответствующий run.
 
 ## Проверенные команды и результаты
 На пользовательской машине выполнены:

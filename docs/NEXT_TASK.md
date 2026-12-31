@@ -10,7 +10,9 @@
 - Среда обнаружена как Kali GNU/Linux Rolling / XFCE / X11.
 - Компьютер не менялся; Computer Control остался выключен.
 - Сырые XDG/DISPLAY/WAYLAND_DISPLAY не были выведены, но фактическая DE/session определена приложением.
-- До начала разработки проверить, что PR CI с checkout/setup-python v7 проходит Python 3.11–3.14. Предыдущий run `53024960588` остановился на checkout из-за несовместимости actions/checkout@v4 с SHA-256 репозиторием.
+- PR #2 исправляет SHA-256 checkout и расширяет CI до Python 3.14.
+- Run `53027566625` завершился success на Python 3.11–3.14, включая unit tests, setup, doctor, platform и TUI smoke test.
+- PR #2 открыт и ожидает решения о слиянии в main: https://github.com/alexalxandrov/AI/pull/2.
 
 ## Следующая инженерная задача — фундаментальные типизированные модели
 Создать без внешних LLM и без новых зависимостей, если стандартной библиотеки достаточно:
