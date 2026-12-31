@@ -1,33 +1,31 @@
 # Следующая задача ORIGIN
 
 Приоритет: P0
-Статус: ready
+Статус: verification_pending
 
-## Завершённый этап — in-process Event Bus
-- Реализация: origin/core/events.py.
-- Тип: origin/core/models.py / EventRecord.
-- Публичный API: origin.core.EventBus.
-- Контракт: docs/EVENT_BUS.md.
-- Тесты: tests/test_event_bus.py.
-- 54/54 теста пройдены в CI на Python 3.11, 3.12, 3.13 и 3.14; run 53029060686, commit ebdcf321755e233aae7ee977d81d0018b86a624e2aa02008df03e83be1ef29c4.
-- Все matrix jobs также прошли setup, doctor, platform и TUI smoke test.
-- PR #4 открыт поверх PR #3: https://github.com/alexalxandrov/AI/pull/4.
-- EventBus пока не подключён к TUI и не обеспечивает persistence.
+## Текущий этап — SQLite persistence
+- Реализация: origin/core/storage.py.
+- Публичный API: origin.core.SQLiteStore.
+- Контракт: docs/SQLITE_STORAGE.md.
+- Тесты: tests/test_storage.py.
+- Схема v1, migration ledger, foreign keys, индексы, canonical JSON payloads и транзакционные операции.
+- Проверить 75 тестов (9 bootstrap + 31 model + 14 event-bus + 21 storage) на Python 3.11–3.14, а также setup, doctor, platform, TUI smoke test.
+- До CI успеха не объявлять storage verified.
+- PR #5 основан на PR #4; порядок интеграции: #2 → #3 → #4 → #5.
 
-## Следующая инженерная задача — SQLite persistence
-1. Спроектировать storage schema для TaskEnvelope, TaskGraph/TaskNode, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
-2. Версионированные SQL migrations; migration ledger; транзакционные обновления; foreign keys и индексы.
-3. Сохранение/чтение typed models через явный codec с JSON round-trip.
-4. Не терять accepted events: определить storage transaction boundary прежде, чем связать EventBus с persistent journal.
-5. Тестировать создание новой БД, миграции с каждой предыдущей версии, rollback транзакции, integrity checks, ссылки, уникальность ID, восстановление после reopen и конкурентные операции.
-6. SQLite — отдельный PR; не добавлять storage в Event Bus PR.
-7. Не подключать persistent store к TUI до проверки API, транзакций и миграций.
+## Следующая инженерная задача после проверки SQLite — durable event integration
+1. Спроектировать explicit adapter/publisher, который связывает EventBus с SQLite.
+2. Успешно принятые durable events не должны считаться опубликованными, пока SQLite append не зафиксирован.
+3. Повторные попытки должны быть идемпотентны по event_id; duplicate event handling — явный, без потери.
+4. Определить порядок append vs enqueue и поведение при отказе БД/переполнении очереди/закрытии EventBus.
+5. Не обещать атомарность SQLite + in-memory queue при аварийном завершении процесса; определить восстановление pending records.
+6. Добавить тесты crash/reopen/replay, повторных event_id и failure path.
+7. TUI интеграция — отдельным этапом после durable event integration.
 
 ## Ограничения
-- Не подключать Event Bus к TUI, пока не принята политика обработки ошибок и границы хранения.
-- Не реализовывать клики и клавиатурный ввод до общего DesktopAdapter, permission diagnostics и conformance-тестов read-only observation.
 - Не начинать собственную нейросеть раньше измеримой математической/символической baseline.
+- Не реализовывать клики и keyboard input до общего DesktopAdapter, permission diagnostics и read-only observation conformance tests.
 - Не добавлять зависимости, если задачу можно решить стандартной библиотекой Python.
 
 ## Передача следующему агенту
-Обновить PROJECT_STATE.md, WORK_LOG.md и NEXT_TASK.md. DECISIONS.md менять только при новом решении пользователя. Указать тесты, branch, commit и PR. Не заявлять о проверках, которые не запускались.
+Обновить PROJECT_STATE.md, WORK_LOG.md и NEXT_TASK.md; DECISIONS.md менять только при новом решении пользователя. Указать tests, branch, commit и PR. Не заявлять о проверках, которые не запускались.

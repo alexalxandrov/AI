@@ -46,13 +46,13 @@ Computer Control использует отдельный путь: цель → 
 
 Событие содержит ID, время, task/correlation ID, компонент, тип, payload и ссылки provenance. UI отображает только события, созданные реальными операциями.
 
-Типизированные контракты первого ядра расположены в origin/core/models.py: TaskEnvelope, TaskNode/TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord. Их поля, статусы, правила валидации и JSON round-trip определены в docs/CORE_DATA_MODELS.md.
-
-In-process EventBus расположен в origin/core/events.py. publish() только добавляет EventRecord в ограниченную FIFO-очередь и bounded memory history; обработчики вызываются отдельно через dispatch_pending(), вне критического шага вычисления. Фильтры точные, порядок подписчиков детерминирован, ошибки обычных обработчиков изолируются и возвращаются в DispatchReport. Детальный контракт — docs/EVENT_BUS.md. Интеграция с TUI и постоянным хранилищем пока не выполняется.
+Типизированные контракты первого ядра расположены в origin/core/models.py. In-process EventBus — origin/core/events.py; publish выполняет enqueue, delivery callbacks — через явный dispatch_pending. Контракт описан в docs/EVENT_BUS.md и docs/CORE_DATA_MODELS.md.
 
 ## 6. Хранение
 
-Сначала JSON-конфигурация и JSONL-журнал, затем SQLite для задач, трасс, знаний, реестров и provenance. Артефакты хранятся с контрольными суммами. EventBus имеет только ограниченную временную историю в памяти; она не является долговременным журналом.
+SQLite persistence находится в origin/core/storage.py и экспортируется через origin.core.SQLiteStore. Схема версионируется migration ledger; каждая миграция транзакционная. Typed model JSON хранится вместе с нормализованными indexed columns; graph nodes/edges сохраняются атомарно, события append-only и получают sequence. Внешние связи контролируются foreign keys. Полный контракт и API описаны в docs/SQLITE_STORAGE.md.
+
+EventBus пока не пишет в SQLite автоматически; его in-memory queue/history не являются durable log. Интеграция delivery + persistent event log требует отдельного этапа проектирования и тестов. TUI также пока не подключён к storage/EventBus.
 
 ## 7. ОС и отказоустойчивость
 
