@@ -77,3 +77,15 @@
 - GitHub Actions run 53048705246 завершился success на Python 3.11–3.14; 202/202 теста, setup, doctor, platform detection и TUI smoke test прошли во всех четырёх jobs. Повторный запуск run 53048705246 относится к финальному commit после уточнения статуса применимости подстановки.
 - Audit bundle пока возвращается в памяти и не сохраняется в SQLite/не публикуется через DurableEventBus.
 - PR #9 строится поверх PR #8; main не изменён.
+
+## 2026-12-31 — Propositional Logic v0 (PR #10)
+- Добавлен origin/math/logic.py: bounded tokenizer, recursive-descent parser, immutable AST, deterministic variable order и exhaustive truth-table evaluation.
+- Зафиксирована грамматика: NOT (!), AND (&), XOR (^), OR (|), implication (->), biconditional (<->); приоритеты и associativity описаны в docs/PROPOSITIONAL_LOGIC_V0.md.
+- Классификация SAT/UNSAT отделена от tautology/contradiction; вывод включает полную truth table, satisfying assignments, source SHA-256 и resource metrics.
+- Ресурсные пределы: source 4096 chars, tokens 2048, nesting 128, AST nodes 2048, AST depth 256, variables 12, truth-table rows 4096, AST node evaluations 262144.
+- Добавлен origin/math/logic_audit.py: независимый reference evaluator на общем AST сверяет все строки таблицы и classification; создаёт связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord в памяти.
+- Добавлен origin/math/logic_benchmark.py и versioned manifest format 1.0.0 / suite 0.1.0 с 28 позитивными, негативными и resource-limit cases; benchmark дважды выполняет каждый кейс.
+- Добавлены tests/test_propositional_logic.py и экспорт API через origin.math.
+- Audit остаётся in-memory; SQLite/DurableEventBus, TUI, proof search и natural-language interpretation не подключены.
+- CI ожидает запуска на PR #10; до завершения четырёх Python jobs не заявлять тесты пройденными.
+- PR #10 строится поверх HEAD PR #9; main не изменён.
