@@ -46,13 +46,13 @@
 | Durable EventBus integration | Implemented in PR #6; CI success |
 | Task Runtime v0 | Implemented in PR #7; commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 verified: 109/109 tests passed on Python 3.11–3.14 |
 | Mathematical/Symbolic baseline | Rational and expression parser in PR #8; 153/153 tests passed on Python 3.11–3.14 |
-| Simple Equations v0 | Implemented in PR #9; CI pending |
+| Simple Equations v0 | Implemented in PR #9; 202/202 tests passed in CI on Python 3.11–3.14 |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
-- Simple Equations PR #9: CI pending; do not claim test completion until all four matrix jobs finish.
+- Simple Equations PR #9: run 53048705246 for final commit a079a8f8c244e78ae26b82a06849e4667fa5d5d301c73afdf9bd74e9f9e53b16 — success on Python 3.11, 3.12, 3.13 and 3.14; 202/202 tests on Python 3.14 log, all setup/doctor/platform/TUI smoke steps passed.
 - Mathematical/Symbolic Baseline PR #8: run 53047650522 for commit 6562e2f80f175bf09c2851e5a884c353ba430654fdd7fa0958f0aa31cd9703fd — success on Python 3.11, 3.12, 3.13 and 3.14; 153/153 tests on the Python 3.14 log, and Unit tests/setup/doctor/platform/TUI smoke steps passed in all four jobs.
 - Task Runtime PR #7: GitHub Actions run 53046959025 for commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 — success; 109/109 unit tests by source count on Python 3.11, 3.12, 3.13 and 3.14. All four matrix jobs also passed setup, doctor, platform detection and TUI smoke test.
 - Durable Event Bus PR #6: GitHub Actions run 53031337965 — success on Python 3.11–3.14; all four matrix jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.

@@ -74,6 +74,6 @@
 - Добавлен отдельный audit path с независимым Fraction oracle и substitution verification; формируются OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord.
 - Добавлен отдельный benchmark format 1.0.0 / suite 0.1.0 с фиксированными корректными, ошибочными и ресурсными кейсами.
 - Добавлены тесты парсера, solver, audit bundle и manifest runner.
-- CI ещё не подтверждён на момент записи; не заявлять проверки пройденными.
+- GitHub Actions run 53048705246 завершился success на Python 3.11–3.14; 202/202 теста, setup, doctor, platform detection и TUI smoke test прошли во всех четырёх jobs. Повторный запуск run 53048705246 относится к финальному commit после уточнения статуса применимости подстановки.
 - Audit bundle пока возвращается в памяти и не сохраняется в SQLite/не публикуется через DurableEventBus.
 - PR #9 строится поверх PR #8; main не изменён.

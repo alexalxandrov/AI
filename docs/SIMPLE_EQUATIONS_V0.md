@@ -1,6 +1,6 @@
 # Simple Equations v0
 
-Status: implemented in PR #9; CI validation pending.
+Status: implemented in PR #9; CI run 53048705246 passed on Python 3.11–3.14 (202 tests).
 
 This module solves a deliberately bounded class of equations over exact
 rational numbers. It is separate from the arithmetic expression parser.

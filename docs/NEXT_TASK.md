@@ -26,7 +26,7 @@
 - Классификация unique, none и infinite; явные шаги преобразования.
 - Независимая Fraction-проверка подстановкой и audit records.
 - Отдельный benchmark format 1.0.0 / suite 0.1.0 с фиксированными корректными, ошибочными и ресурсными случаями.
-- Добавлены tests/test_equations.py; CI ещё не подтверждён и будет записан после завершения матрицы Python 3.11–3.14.
+- Добавлены tests/test_equations.py; GitHub Actions run 53048705246 завершился success на Python 3.11–3.14; 202/202 теста и setup/doctor/platform/TUI smoke test прошли во всех четырёх jobs.
 - Audit bundle пока возвращается в памяти и не сохраняется в SQLite/не публикуется в DurableEventBus.
 - PR #9 строится поверх PR #8; main не изменён.
 
