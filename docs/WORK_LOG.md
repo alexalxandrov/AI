@@ -45,3 +45,5 @@
 - Гарантия at-least-once: crash после callback side effect, но до acknowledgement, может привести к повтору; exactly-once не заявляется.
 - Ограничение: один активный dispatcher process на БД; межпроцессные leases/claims не реализованы.
 - Добавлен tests/test_durable_events.py. Итоговый test count и CI conclusion будут внесены после выполнения workflow; пока эти тесты не объявлены пройденными.
+
+- CI PR #6: run 53031337965 завершился success на Python 3.11–3.14; все четыре matrix jobs прошли Unit tests, setup, doctor, platform detection и TUI smoke test. Логи не раскрывают сводный test count в доступном API; количество здесь не выдумывается.
