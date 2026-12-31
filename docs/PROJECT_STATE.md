@@ -23,7 +23,7 @@
 ## Что есть в репозитории
 - main.py: bootstrap CLI/TUI, setup, doctor, импорт/список/проверка Markdown Skills.
 - docs/: конституция, требования, архитектура, master plan, reasoning/action protocols, security, provenance, autonomy, TUI, platform support, skills, roadmap, open decisions.
-- tests/test_main.py: bootstrap/skills/platform migration tests. После текущих изменений тестовый набор содержит 8 тестов; их фактический запуск на текущем commit ещё должен быть записан в WORK_LOG.
+- tests/test_main.py: bootstrap/skills/platform migration tests. После текущих изменений тестовый набор содержит 9 тестов; их фактический запуск на текущем commit ещё должен быть записан в WORK_LOG.
 - Конфигурация Computer Control: схема v3; Kali — основная Linux-дистрибуция; целевые платформы X11, Wayland и macOS; адаптеры planned; управление выключено.
 
 ## Фактический статус

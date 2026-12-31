@@ -91,6 +91,18 @@ class OriginBootstrapTests(unittest.TestCase):
             self.assertEqual(info["session_type"], "wayland")
             self.assertTrue(info["graphical_session_detected"])
 
+    def test_tty_session_is_not_misclassified_from_forwarded_display(self):
+        info = main.detect_host_environment(
+            environ={
+                "XDG_SESSION_TYPE": "tty",
+                "DISPLAY": ":10",
+                "XDG_CURRENT_DESKTOP": "unknown",
+            },
+            system="linux",
+        )
+        self.assertEqual(info["session_type"], "headless_or_unknown")
+        self.assertFalse(info["graphical_session_detected"])
+
     def test_detects_macos_without_linux_os_release(self):
         info = main.detect_host_environment(environ={}, system="darwin")
         self.assertEqual(info["host"], "macos")

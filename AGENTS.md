@@ -5,8 +5,7 @@
 ## Протокол начала каждой сессии
 
 Перед анализом или изменением кода обязательно:
-1. Прочитать HANDOFF.md.
-2. Прочитать этот файл целиком.
+1. Прочитать AGENTS.md и HANDOFF.md целиком.
 3. Прочитать docs/PROJECT_STATE.md, docs/DECISIONS.md, docs/NEXT_TASK.md и последние записи docs/WORK_LOG.md.
 4. Прочитать docs/CONSTITUTION.md и относящиеся к задаче документы.
 5. Проверить фактическое состояние: git status --short --branch, git log -8 --oneline --decorate, HEAD, diff и актуальность origin/main.

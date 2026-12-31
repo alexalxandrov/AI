@@ -95,14 +95,18 @@ def detect_host_environment(
         host = "unknown"
 
     release = read_os_release(os_release_path) if host == "linux" else {}
-    session = env.get("XDG_SESSION_TYPE", "").strip().lower()
-    if session not in {"x11", "wayland"}:
-        if env.get("WAYLAND_DISPLAY"):
-            session = "wayland"
-        elif env.get("DISPLAY"):
-            session = "x11"
-        else:
-            session = "headless_or_unknown"
+    declared_session = env.get("XDG_SESSION_TYPE", "").strip().lower()
+    if declared_session in {"x11", "wayland"}:
+        session = declared_session
+    elif declared_session:
+        # Например, tty: не переопределять явно указанную non-GUI сессию по DISPLAY.
+        session = "headless_or_unknown"
+    elif env.get("WAYLAND_DISPLAY"):
+        session = "wayland"
+    elif env.get("DISPLAY"):
+        session = "x11"
+    else:
+        session = "headless_or_unknown"
 
     desktop = (
         env.get("XDG_CURRENT_DESKTOP")
@@ -111,8 +115,9 @@ def detect_host_environment(
         or env.get("GDMSESSION")
         or "unknown"
     )
-    interactive = session in {"x11", "wayland"} and bool(
-        env.get("DISPLAY") or env.get("WAYLAND_DISPLAY") or env.get("XDG_SESSION_TYPE")
+    interactive = (
+        (session == "x11" and bool(env.get("DISPLAY")))
+        or (session == "wayland" and bool(env.get("WAYLAND_DISPLAY")))
     )
     return {
         "host": host,
