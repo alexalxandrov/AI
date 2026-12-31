@@ -59,3 +59,5 @@
 - TUI, solver, parallel executor и Computer Control не подключались.
 
 - Кодовый commit PR #7: 27e00b3e9174180a06d96215a46bf799a45e8ef85a46e745c8dcd4dda9492e67. PR: https://github.com/alexalxandrov/AI/pull/7.
+
+- Усилена provenance lineage для дочерних задач: child input provenance ссылается на parent input provenance, а get_trace рекурсивно возвращает предков; существующий retry test проверяет связь.

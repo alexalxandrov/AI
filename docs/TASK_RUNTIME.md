@@ -59,7 +59,7 @@ FAILED не возвращается в QUEUED. Для повторной поп
 
 На вход задачи создаётся provenance record типа user_input. Сохраняются request source, hash входного текста и task type; полный исходный текст дополнительно в provenance не дублируется, он находится в TaskEnvelope.
 
-Для DAG создаётся derived_value provenance, связанный с input provenance через parent_ids. События содержат provenance_ids, trace API возвращает связанные provenance records.
+Для DAG создаётся derived_value provenance, связанный с input provenance через parent_ids. Если TaskEnvelope имеет parent_task_id, его input provenance также ссылается на input provenance родительской задачи. get_trace() рекурсивно поднимает эти provenance ancestors, поэтому lineage повторов и уточняющих дочерних задач доступен непосредственно в трассе. События содержат provenance_ids.
 
 ## Отмена
 

@@ -258,9 +258,19 @@ class TaskRuntimeTests(unittest.TestCase):
         self.assertEqual(result.status, TaskStatus.QUEUED)
         self.assertEqual(self.store.get_task(parent.task_id).status, TaskStatus.FAILED)
         self.assertEqual(self.store.get_task(child.task_id).parent_task_id, parent.task_id)
-        child_event = self.runtime.get_trace(child.task_id).events[0].event
+        child_trace = self.runtime.get_trace(child.task_id)
+        child_event = child_trace.events[0].event
         self.assertEqual(child_event.event_type, "task.received")
         self.assertEqual(child_event.payload["parent_task_id"], parent.task_id)
+        parent_provenance_id = self.runtime.get_trace(parent.task_id).provenance[0].provenance_id
+        child_provenance = next(
+            record for record in child_trace.provenance
+            if record.subject_type == "task" and record.subject_id == child.task_id
+        )
+        self.assertEqual(child_provenance.parent_ids, (parent_provenance_id,))
+        self.assertTrue(
+            any(record.provenance_id == parent_provenance_id for record in child_trace.provenance)
+        )
 
     def test_retry_requires_failed_parent_and_correct_child_link(self):
         parent = task("parent")

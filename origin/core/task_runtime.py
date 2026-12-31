@@ -100,7 +100,9 @@ def _stable_id(kind: str, value: str) -> str:
     return str(uuid5(NAMESPACE_URL, f"origin:{kind}:{value}"))
 
 
-def _task_input_provenance(task: TaskEnvelope) -> ProvenanceRecord:
+def _task_input_provenance(
+    task: TaskEnvelope, parent_provenance_id: str | None = None
+) -> ProvenanceRecord:
     return ProvenanceRecord(
         subject_type="task",
         subject_id=task.task_id,
@@ -109,6 +111,7 @@ def _task_input_provenance(task: TaskEnvelope) -> ProvenanceRecord:
         provenance_id=_stable_id("task-input", task.task_id),
         method="TaskRuntime.submit_task",
         method_version=RUNTIME_VERSION,
+        parent_ids=(parent_provenance_id,) if parent_provenance_id is not None else (),
         details={
             "input_sha256": task.input_sha256,
             "request_source": task.request_source,
@@ -230,10 +233,22 @@ class TaskRuntime:
         if task.status is not TaskStatus.QUEUED:
             raise TaskTransitionError("A new task must start in the queued status.")
 
-        provenance = _task_input_provenance(task)
-        event = _task_received_event(task, provenance.provenance_id)
-
         with self.store.transaction():
+            parent_provenance_id = None
+            if task.parent_task_id is not None:
+                parent = self.store.get_task(task.parent_task_id)
+                if parent is None:
+                    raise TaskNotFoundError(
+                        f"Parent task {task.parent_task_id!r} does not exist."
+                    )
+                parent_provenance_id = _stable_id("task-input", parent.task_id)
+                if self.store.get_provenance(parent_provenance_id) is None:
+                    raise TaskRuntimeConflictError(
+                        "Parent task has no input provenance record; cannot preserve lineage."
+                    )
+
+            provenance = _task_input_provenance(task, parent_provenance_id)
+            event = _task_received_event(task, provenance.provenance_id)
             existing = self.store.get_task(task.task_id)
             if existing is not None:
                 if not _same_task_identity(existing, task):
@@ -419,6 +434,24 @@ class TaskRuntime:
                 subject_type="task_graph", subject_id=graph.graph_id
             ):
                 provenance[record.provenance_id] = record
+
+        # Resolve provenance ancestors so a child task trace is self-contained
+        # enough to inspect its input lineage without separately fetching IDs.
+        pending_parent_ids = [
+            parent_id
+            for record in provenance.values()
+            for parent_id in record.parent_ids
+        ]
+        while pending_parent_ids:
+            parent_id = pending_parent_ids.pop()
+            if parent_id in provenance:
+                continue
+            parent_record = self.store.get_provenance(parent_id)
+            if parent_record is None:
+                continue
+            provenance[parent_record.provenance_id] = parent_record
+            pending_parent_ids.extend(parent_record.parent_ids)
+
         ordered_provenance = tuple(
             sorted(provenance.values(), key=lambda item: (item.created_at, item.provenance_id))
         )
