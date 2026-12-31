@@ -1,0 +1,1450 @@
+{
+  "benchmark_id": "origin.reasoning.explicit-horn-rule-deduction",
+  "format_version": "1.0.0",
+  "suite_version": "0.1.0",
+  "resource_limits": {
+    "max_facts": 4096,
+    "max_rules": 256,
+    "max_rule_premises": 16,
+    "max_rounds": 128,
+    "max_rule_matches": 65536,
+    "max_rule_applications": 32768,
+    "max_derivations": 4096
+  },
+  "cases": [
+    {
+      "case_id": "horn-transitive-closure",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "parent",
+            "arguments": [
+              "alice",
+              "bob"
+            ]
+          },
+          {
+            "predicate": "parent",
+            "arguments": [
+              "bob",
+              "carol"
+            ]
+          },
+          {
+            "predicate": "parent",
+            "arguments": [
+              "carol",
+              "dana"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_direct",
+            "premises": [
+              {
+                "predicate": "parent",
+                "arguments": [
+                  "?x",
+                  "?y"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "ancestor",
+              "arguments": [
+                "?x",
+                "?y"
+              ]
+            }
+          },
+          {
+            "rule_id": "r_transitive",
+            "premises": [
+              {
+                "predicate": "ancestor",
+                "arguments": [
+                  "?x",
+                  "?y"
+                ]
+              },
+              {
+                "predicate": "parent",
+                "arguments": [
+                  "?y",
+                  "?z"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "ancestor",
+              "arguments": [
+                "?x",
+                "?z"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "ancestor",
+        "arguments": [
+          "alice",
+          "dana"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 9,
+        "derivation_count": 6
+      }
+    },
+    {
+      "case_id": "horn-modus-ponens",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "human",
+            "arguments": [
+              "alice"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_human_mortal",
+            "premises": [
+              {
+                "predicate": "human",
+                "arguments": [
+                  "?person"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "mortal",
+              "arguments": [
+                "?person"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "mortal",
+        "arguments": [
+          "alice"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 2,
+        "derivation_count": 1
+      }
+    },
+    {
+      "case_id": "horn-multi-premise-join",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "employee",
+            "arguments": [
+              "alice"
+            ]
+          },
+          {
+            "predicate": "located",
+            "arguments": [
+              "alice",
+              "office"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_eligible",
+            "premises": [
+              {
+                "predicate": "employee",
+                "arguments": [
+                  "?person"
+                ]
+              },
+              {
+                "predicate": "located",
+                "arguments": [
+                  "?person",
+                  "office"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "eligible",
+              "arguments": [
+                "?person"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "eligible",
+        "arguments": [
+          "alice"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 3,
+        "derivation_count": 1
+      }
+    },
+    {
+      "case_id": "horn-repeated-variable",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "pair",
+            "arguments": [
+              "alice",
+              "alice"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_diagonal",
+            "premises": [
+              {
+                "predicate": "pair",
+                "arguments": [
+                  "?x",
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "diagonal",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "diagonal",
+        "arguments": [
+          "alice"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 2,
+        "derivation_count": 1
+      }
+    },
+    {
+      "case_id": "horn-constant-matching-and-nullary-head",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "parent",
+            "arguments": [
+              "alice",
+              "bob"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_specific_parent",
+            "premises": [
+              {
+                "predicate": "parent",
+                "arguments": [
+                  "alice",
+                  "bob"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "known_parent",
+              "arguments": []
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "known_parent",
+        "arguments": []
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 2,
+        "derivation_count": 1
+      }
+    },
+    {
+      "case_id": "horn-multi-round-chain",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r1_seed_to_p",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "stage_p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          },
+          {
+            "rule_id": "r2_p_to_q",
+            "premises": [
+              {
+                "predicate": "stage_p",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "stage_q",
+              "arguments": [
+                "?x"
+              ]
+            }
+          },
+          {
+            "rule_id": "r3_q_to_r",
+            "premises": [
+              {
+                "predicate": "stage_q",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "stage_r",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "stage_r",
+        "arguments": [
+          "a"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 4,
+        "derivation_count": 3
+      }
+    },
+    {
+      "case_id": "horn-cycle-terminates",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "p",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_p_to_q",
+            "premises": [
+              {
+                "predicate": "p",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "q",
+              "arguments": [
+                "?x"
+              ]
+            }
+          },
+          {
+            "rule_id": "r_q_to_p",
+            "premises": [
+              {
+                "predicate": "q",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "q",
+        "arguments": [
+          "a"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 2,
+        "derivation_count": 1
+      }
+    },
+    {
+      "case_id": "horn-existing-input-fact",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_seed_to_p",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "seed",
+        "arguments": [
+          "a"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 2,
+        "derivation_count": 1
+      }
+    },
+    {
+      "case_id": "horn-multiple-matches",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "item",
+            "arguments": [
+              "a"
+            ]
+          },
+          {
+            "predicate": "item",
+            "arguments": [
+              "b"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_item_to_selected",
+            "premises": [
+              {
+                "predicate": "item",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "selected",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "selected",
+        "arguments": [
+          "b"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 4,
+        "derivation_count": 2
+      }
+    },
+    {
+      "case_id": "horn-two-rules-same-head",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "p",
+            "arguments": [
+              "a"
+            ]
+          },
+          {
+            "predicate": "q",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_first",
+            "premises": [
+              {
+                "predicate": "p",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "common",
+              "arguments": [
+                "?x"
+              ]
+            }
+          },
+          {
+            "rule_id": "r_second",
+            "premises": [
+              {
+                "predicate": "q",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "common",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "common",
+        "arguments": [
+          "a"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 3,
+        "derivation_count": 1
+      }
+    },
+    {
+      "case_id": "horn-constant-facts",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "temperature",
+            "arguments": [
+              "room",
+              "warm"
+            ]
+          },
+          {
+            "predicate": "occupied",
+            "arguments": [
+              "room"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_warm_occupied",
+            "premises": [
+              {
+                "predicate": "temperature",
+                "arguments": [
+                  "room",
+                  "warm"
+                ]
+              },
+              {
+                "predicate": "occupied",
+                "arguments": [
+                  "room"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "comfort",
+              "arguments": [
+                "room"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "comfort",
+        "arguments": [
+          "room"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 3,
+        "derivation_count": 1
+      }
+    },
+    {
+      "case_id": "horn-no-rules",
+      "kind": "derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "known",
+            "arguments": [
+              "fact"
+            ]
+          }
+        ],
+        "rules": []
+      },
+      "query": {
+        "predicate": "known",
+        "arguments": [
+          "fact"
+        ]
+      },
+      "expected": {
+        "present": true,
+        "fact_count": 1,
+        "derivation_count": 0
+      }
+    },
+    {
+      "case_id": "horn-not-derived-no-match",
+      "kind": "not_derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "student",
+            "arguments": [
+              "alice"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_employee_person",
+            "premises": [
+              {
+                "predicate": "employee",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "person",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "person",
+        "arguments": [
+          "alice"
+        ]
+      },
+      "expected": {
+        "present": false,
+        "fact_count": 1,
+        "derivation_count": 0
+      }
+    },
+    {
+      "case_id": "horn-not-derived-repeated-variable",
+      "kind": "not_derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "pair",
+            "arguments": [
+              "alice",
+              "bob"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_same_pair",
+            "premises": [
+              {
+                "predicate": "pair",
+                "arguments": [
+                  "?x",
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "diagonal",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "diagonal",
+        "arguments": [
+          "alice"
+        ]
+      },
+      "expected": {
+        "present": false,
+        "fact_count": 1,
+        "derivation_count": 0
+      }
+    },
+    {
+      "case_id": "horn-not-derived-constant-mismatch",
+      "kind": "not_derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "parent",
+            "arguments": [
+              "alice",
+              "bob"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_specific_parent",
+            "premises": [
+              {
+                "predicate": "parent",
+                "arguments": [
+                  "alice",
+                  "carol"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "guardian",
+              "arguments": [
+                "alice"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "guardian",
+        "arguments": [
+          "alice"
+        ]
+      },
+      "expected": {
+        "present": false,
+        "fact_count": 1,
+        "derivation_count": 0
+      }
+    },
+    {
+      "case_id": "horn-no-input-facts",
+      "kind": "not_derive",
+      "input": {
+        "facts": [],
+        "rules": [
+          {
+            "rule_id": "r_seed_to_p",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "p",
+        "arguments": [
+          "a"
+        ]
+      },
+      "expected": {
+        "present": false,
+        "fact_count": 0,
+        "derivation_count": 0
+      }
+    },
+    {
+      "case_id": "horn-cross-join-constraints",
+      "kind": "not_derive",
+      "input": {
+        "facts": [
+          {
+            "predicate": "parent",
+            "arguments": [
+              "alice",
+              "bob"
+            ]
+          },
+          {
+            "predicate": "parent",
+            "arguments": [
+              "carol",
+              "dana"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_sibling_shared_parent",
+            "premises": [
+              {
+                "predicate": "parent",
+                "arguments": [
+                  "?x",
+                  "?z"
+                ]
+              },
+              {
+                "predicate": "parent",
+                "arguments": [
+                  "?y",
+                  "?z"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "sibling",
+              "arguments": [
+                "?x",
+                "?y"
+              ]
+            }
+          }
+        ]
+      },
+      "query": {
+        "predicate": "sibling",
+        "arguments": [
+          "alice",
+          "carol"
+        ]
+      },
+      "expected": {
+        "present": false,
+        "fact_count": 2,
+        "derivation_count": 0
+      }
+    },
+    {
+      "case_id": "horn-invalid-unbound-head-variable",
+      "kind": "invalid_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_bad",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "bad",
+              "arguments": [
+                "?y"
+              ]
+            }
+          }
+        ]
+      },
+      "expected_error": "DeductionSyntaxError"
+    },
+    {
+      "case_id": "horn-invalid-variable-in-input-fact",
+      "kind": "invalid_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "?x"
+            ]
+          }
+        ],
+        "rules": []
+      },
+      "expected_error": "DeductionSyntaxError"
+    },
+    {
+      "case_id": "horn-invalid-duplicate-input-facts",
+      "kind": "invalid_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          },
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": []
+      },
+      "expected_error": "DeductionSyntaxError"
+    },
+    {
+      "case_id": "horn-invalid-inconsistent-arity",
+      "kind": "invalid_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "edge",
+            "arguments": [
+              "a",
+              "b"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_bad_arity",
+            "premises": [
+              {
+                "predicate": "edge",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "reachable",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "expected_error": "DeductionSyntaxError"
+    },
+    {
+      "case_id": "horn-invalid-empty-rule",
+      "kind": "invalid_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_empty",
+            "premises": [],
+            "conclusion": {
+              "predicate": "always",
+              "arguments": []
+            }
+          }
+        ]
+      },
+      "expected_error": "DeductionSyntaxError"
+    },
+    {
+      "case_id": "horn-invalid-duplicate-rule-id",
+      "kind": "invalid_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_same",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          },
+          {
+            "rule_id": "r_same",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "q",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "expected_error": "DeductionSyntaxError"
+    },
+    {
+      "case_id": "horn-limit-initial-facts",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          },
+          {
+            "predicate": "seed",
+            "arguments": [
+              "b"
+            ]
+          }
+        ],
+        "rules": []
+      },
+      "limits_override": {
+        "max_facts": 1
+      },
+      "expected_error": "DeductionLimitError"
+    },
+    {
+      "case_id": "horn-limit-rule-count",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r1",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          },
+          {
+            "rule_id": "r2",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "q",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "limits_override": {
+        "max_rules": 1
+      },
+      "expected_error": "DeductionLimitError"
+    },
+    {
+      "case_id": "horn-limit-premise-count",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "p",
+            "arguments": [
+              "a"
+            ]
+          },
+          {
+            "predicate": "q",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_join",
+            "premises": [
+              {
+                "predicate": "p",
+                "arguments": [
+                  "?x"
+                ]
+              },
+              {
+                "predicate": "q",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "both",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "limits_override": {
+        "max_rule_premises": 1
+      },
+      "expected_error": "DeductionLimitError"
+    },
+    {
+      "case_id": "horn-limit-forward-rounds",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r1",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          },
+          {
+            "rule_id": "r2",
+            "premises": [
+              {
+                "predicate": "p",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "q",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "limits_override": {
+        "max_rounds": 1
+      },
+      "expected_error": "DeductionLimitError"
+    },
+    {
+      "case_id": "horn-limit-match-attempts",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          },
+          {
+            "predicate": "seed",
+            "arguments": [
+              "b"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_seed_p",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "limits_override": {
+        "max_rule_matches": 1
+      },
+      "expected_error": "DeductionLimitError"
+    },
+    {
+      "case_id": "horn-limit-rule-applications",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          },
+          {
+            "predicate": "seed",
+            "arguments": [
+              "b"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_seed_p",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "limits_override": {
+        "max_rule_applications": 1
+      },
+      "expected_error": "DeductionLimitError"
+    },
+    {
+      "case_id": "horn-limit-derived-facts",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          },
+          {
+            "predicate": "seed",
+            "arguments": [
+              "b"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_seed_p",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "limits_override": {
+        "max_facts": 3
+      },
+      "expected_error": "DeductionLimitError"
+    },
+    {
+      "case_id": "horn-limit-derivations",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "seed",
+            "arguments": [
+              "a"
+            ]
+          },
+          {
+            "predicate": "seed",
+            "arguments": [
+              "b"
+            ]
+          }
+        ],
+        "rules": [
+          {
+            "rule_id": "r_seed_p",
+            "premises": [
+              {
+                "predicate": "seed",
+                "arguments": [
+                  "?x"
+                ]
+              }
+            ],
+            "conclusion": {
+              "predicate": "p",
+              "arguments": [
+                "?x"
+              ]
+            }
+          }
+        ]
+      },
+      "limits_override": {
+        "max_derivations": 1
+      },
+      "expected_error": "DeductionLimitError"
+    }
+  ]
+}
