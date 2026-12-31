@@ -140,6 +140,21 @@ def verify_deduction_result(
     if len(steps) > active_limits.max_derivations:
         raise DeductionAuditError("derivation count exceeds verification limit.")
 
+    program_atoms = [
+        *initial,
+        *(
+            atom
+            for rule in rules
+            for atom in (*rule.premises, rule.conclusion)
+        ),
+    ]
+    program_term_count = sum(len(atom.arguments) for atom in program_atoms)
+    maximum_arity = max((len(atom.arguments) for atom in program_atoms), default=0)
+    if maximum_arity > active_limits.max_atom_arity:
+        raise DeductionAuditError("atom arity exceeds verification limit.")
+    if program_term_count > active_limits.max_total_terms:
+        raise DeductionAuditError("program term count exceeds verification limit.")
+
     rules_by_id = {rule.rule_id: rule for rule in rules}
     if len(rules_by_id) != len(rules):
         raise DeductionAuditError("rule identifiers are not unique.")
@@ -248,6 +263,9 @@ def verify_deduction_result(
     metrics_ok = (
         result.metrics.initial_fact_count == len(initial)
         and result.metrics.rule_count == len(rules)
+        and result.metrics.program_atom_count == len(program_atoms)
+        and result.metrics.program_term_count == program_term_count
+        and result.metrics.max_atom_arity == maximum_arity
         and result.metrics.final_fact_count == len(records)
         and result.metrics.derivation_count == len(steps)
         and result.metrics.rounds <= active_limits.max_rounds
