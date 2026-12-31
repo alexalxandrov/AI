@@ -46,11 +46,13 @@ Computer Control использует отдельный путь: цель → 
 
 Событие содержит ID, время, task/correlation ID, компонент, тип, payload и ссылки provenance. UI отображает только события, созданные реальными операциями.
 
-Типизированные контракты первого ядра расположены в origin/core/models.py: TaskEnvelope, TaskNode/TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord. Их поля, статусы, правила валидации и JSON round-trip определены в docs/CORE_DATA_MODELS.md. Эти модели — только данные: Event Bus и постоянное хранилище в них не встроены.
+Типизированные контракты первого ядра расположены в origin/core/models.py: TaskEnvelope, TaskNode/TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord. Их поля, статусы, правила валидации и JSON round-trip определены в docs/CORE_DATA_MODELS.md.
+
+In-process EventBus расположен в origin/core/events.py. publish() только добавляет EventRecord в ограниченную FIFO-очередь и bounded memory history; обработчики вызываются отдельно через dispatch_pending(), вне критического шага вычисления. Фильтры точные, порядок подписчиков детерминирован, ошибки обычных обработчиков изолируются и возвращаются в DispatchReport. Детальный контракт — docs/EVENT_BUS.md. Интеграция с TUI и постоянным хранилищем пока не выполняется.
 
 ## 6. Хранение
 
-Сначала JSON-конфигурация и JSONL-журнал, затем SQLite для задач, трасс, знаний, реестров и provenance. Артефакты хранятся с контрольными суммами.
+Сначала JSON-конфигурация и JSONL-журнал, затем SQLite для задач, трасс, знаний, реестров и provenance. Артефакты хранятся с контрольными суммами. EventBus имеет только ограниченную временную историю в памяти; она не является долговременным журналом.
 
 ## 7. ОС и отказоустойчивость
 

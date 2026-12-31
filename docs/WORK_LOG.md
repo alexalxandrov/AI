@@ -31,11 +31,16 @@
 
 ## 2026-12-31 — Типизированные модели ядра данных
 - Добавлены origin/core/models.py и публичные экспорты из origin.core.
-- Реализованы семь frozen dataclasses: TaskEnvelope, TaskNode, TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord.
-- Модели используют только стандартную библиотеку Python; JSON-поля проверяются и рекурсивно замораживаются.
-- Реализованы JSON round-trip, канонически стабильная сериализация, UUID4 ID при создании, UTC-нормализация timestamp, SHA-256 checks, enum/status validation, временные инварианты OperationRecord, проверка ссылок и циклов TaskGraph.
-- Добавлены 31 тест модели (положительные/отрицательные кейсы); вместе с 9 bootstrap-тестами полный набор составляет 40 тестов.
-- Обновлены ARCHITECTURE.md, PROJECT_STATE.md, NEXT_TASK.md; контракт описан в CORE_DATA_MODELS.md.
+- Реализованы семь frozen dataclasses; контракты и инварианты описаны в CORE_DATA_MODELS.md.
+- Добавлены 31 тест модели; вместе с 9 bootstrap-тестами полный набор — 40 тестов.
 - CI run 53028585938 завершился success на Python 3.11, 3.12, 3.13 и 3.14. Все 40 тестов пройдены; setup, doctor, platform и TUI smoke test также успешны.
-- Кодовый commit: 1dbc56ea6859646a5cb1601d22f9318f8e0f212ff98978b6ee3f5b9b2aa8a6d1; workflow включения agent-веток: 8da2c4fb35407519fb28d4fe9f74db2a089116bcf766e031790082e5ac343924.
-- PR #3: https://github.com/alexalxandrov/AI/pull/3, branch agent/gpt6/typed-core-models. Основан на PR #2, поэтому порядок интеграции: сначала PR #2 в main, затем обновить base PR #3 на main и провести его финальную проверку.
+- PR #3: https://github.com/alexalxandrov/AI/pull/3, branch agent/gpt6/typed-core-models. Он основан на PR #2.
+
+## 2026-12-31 — In-process Event Bus (пакет в отдельном PR)
+- Добавлен origin/core/events.py; публичные экспорты EventBus добавлены в origin/core/__init__.py.
+- publish() выполняет только enqueue, не запускает callbacks; обработка вызывается явно через dispatch_pending().
+- Реализованы FIFO queue с ограничением размера, bounded in-memory history, фильтры event_type/component/task_id/correlation_id, регистрация и удаление подписчиков, отчёт о сбоях callbacks и close/drain.
+- Переполнение очереди и конкурентный drainer обозначаются явными исключениями; события не теряются молча.
+- Добавлены позитивные и негативные тесты tests/test_event_bus.py.
+- Документы ARCHITECTURE.md, EVENT_BUS.md, CORE_DATA_MODELS.md, PROJECT_STATE.md и NEXT_TASK.md обновлены.
+- Тесты Event Bus и общий CI для этого пакета ещё должны завершиться; до этого статус pending verification.

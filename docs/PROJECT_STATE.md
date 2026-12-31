@@ -3,7 +3,7 @@
 Дата актуализации: 2026-12-31.
 Канонический репозиторий: https://github.com/alexalxandrov/AI
 Каноническая ветка: main.
-Текущий инженерный пакет разрабатывается поверх PR #2; PR #3 содержит core models. Незлитые ветки не считать частью main.
+Текущая разработка ведётся последовательными ветками/PR поверх предыдущих. Незлитые ветки не считать частью main.
 
 ## Назначение
 Локальная платформа независимого reasoning и создания специализированных агентов без готовых LLM и заимствованных весов.
@@ -19,20 +19,14 @@
 
 ## Платформы и фактически проверенная среда
 Охват Computer Control: Kali Linux / X11, Kali Linux / Wayland и macOS. Windows не входит в первую линейку.
+На пользовательской машине подтверждены Kali GNU/Linux Rolling, XFCE, X11 и Python 3.14.10; read-only detection не меняло ОС.
 
-Результат проверки основной машины пользователя от 2026-12-31 (файл OUT.txt):
-- ОС: Kali GNU/Linux Rolling; приложение определило DE=XFCE, session=x11, GUI=yes.
-- Python: 3.14.10.
-- Read-only обнаружение завершилось без ошибок; системные пакеты и настройки ОС не изменялись.
-- Сырые значения XDG/DISPLAY/WAYLAND_DISPLAY в OUT.txt отдельно не выведены.
-
-## Что реализовано
+## Реализовано
 - main.py: bootstrap CLI/TUI, setup, doctor, импорт/список/проверка Markdown Skills.
-- Bootstrap-тесты: 9/9 пройдены на пользовательской Kali/XFCE/X11 с Python 3.14.10.
-- origin/core/models.py: семь типизированных frozen dataclasses, сгруппированных в шесть контрактов (TaskEnvelope, TaskNode/TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord).
-- Модели имеют JSON round-trip, UTC timestamp, стабильные ID, JSON-safe immutable payloads, валидацию статусов, SHA-256, жизненного цикла операций и DAG-графа.
-- Компьютерное управление: schema v3, цели Linux X11 / Linux Wayland / macOS, выключено по умолчанию.
-- Документация: конституция, архитектура, требования, security, provenance, reasoning protocol, platform support, skills и handoff.
+- origin/core/models.py: семь frozen data classes в шести контрактах: TaskEnvelope, TaskNode, TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord.
+- origin/core/events.py: bounded FIFO in-process EventBus; enqueue-only publish, explicit dispatch_pending, точные фильтры, изоляция callback Exception, close/drain и bounded memory history.
+- Стандартная библиотека Python; сторонние зависимости для core models/EventBus не добавлены.
+- Computer Control остаётся выключенным по умолчанию.
 
 ## Статус компонентов
 | Компонент | Статус |
@@ -40,19 +34,17 @@
 | Bootstrap и root launcher | Implemented; локально проверен |
 | Базовый русский TUI | Implemented; smoke test пройден |
 | Markdown Skill import/registry | Implemented; pending_review only; тесты пройдены |
-| Read-only обнаружение Linux/DE/session | Implemented; Kali/XFCE/X11 |
-| Типизированные core data models | Implemented; 40 тестов пройдены в CI |
-| Reasoning Engine | Planned |
-| Symbolic/Mathematical Engine | Planned |
-| Event Bus | Planned |
+| Read-only обнаружение Kali/XFCE/X11 | Implemented; проверено в среде пользователя |
+| Typed core models | Implemented; CI: 40 tests на Python 3.11–3.14 |
+| In-process Event Bus | Implemented; тесты/CI данного пакета pending |
 | SQLite storage и миграции | Planned |
-| Полноценная потоковая трассировка TUI | Planned |
+| Reasoning Engine / Symbolic and Mathematical baseline | Planned |
+| Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
-## CI
-- PR #2: run 53027566625 — success на Python 3.11, 3.12, 3.13 и 3.14.
-- Core models: run 53028585938 для commit 8da2c4fb35407519fb28d4fe9f74db2a089116bcf766e031790082e5ac343924 — success на Python 3.11, 3.12, 3.13 и 3.14.
-- На Python 3.14 лог подтвердил 40/40 тестов; во всех четырёх матричных job также успешно завершились tests, setup, doctor, platform и TUI smoke test.
-- PR #3: https://github.com/alexalxandrov/AI/pull/3. Ветка stacked поверх PR #2; слияние в main ещё не выполнялось.
-
+## Предыдущие CI результаты
+- PR #2, run 53027566625: success на Python 3.11–3.14.
+- Typed models, run 53028585938: success на Python 3.11–3.14; 40/40 tests, setup, doctor, platform и TUI smoke test.
+- PR #3: https://github.com/alexalxandrov/AI/pull/3; отдельная ветка над PR #2.
+- Текущий Event Bus пакет выполняется в PR #4, основанном на PR #3; до завершения CI не объявлять его verified.

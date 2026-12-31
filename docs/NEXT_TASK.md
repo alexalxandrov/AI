@@ -1,27 +1,28 @@
 # Следующая задача ORIGIN
 
 Приоритет: P0
-Статус: ready
+Статус: verification_pending
 
-## Завершённый этап — типизированные модели
-- Реализация: origin/core/models.py.
-- Контракты: docs/CORE_DATA_MODELS.md.
-- Тесты: tests/test_models.py.
-- 40/40 тестов пройдены в CI на Python 3.11, 3.12, 3.13 и 3.14.
-- Workflow run: 53028585938; commit, на котором запускалась проверка: 8da2c4fb35407519fb28d4fe9f74db2a089116bcf766e031790082e5ac343924.
-- PR #3 открыт и основан на PR #2: https://github.com/alexalxandrov/AI/pull/3.
-- Для интеграции сначала требуется принять PR #2, затем перевести base PR #3 на main и повторно подтвердить CI.
+## Текущий этап — in-process Event Bus
+- Реализация: origin/core/events.py.
+- Типы: origin/core/models.py / EventRecord.
+- Публичный API: origin.core.EventBus.
+- Контракт: docs/EVENT_BUS.md.
+- Тесты: tests/test_event_bus.py.
+- Гарантии: FIFO bounded queue; publish только enqueue; dispatch_pending вызывает subscribers явно; фильтры точные по event_type/component/task_id/correlation_id; ошибки обычных callbacks изолированы; close запрещает новую работу, но pending events остаются drainable.
+- Нет фоновых потоков, брокера, сети, SQLite или интеграции с TUI.
+- Пройти полный CI на Python 3.11–3.14, включая прежние 40 tests и Event Bus tests, плюс setup/doctor/platform/TUI smoke test.
 
-## Следующая инженерная задача — in-process Event Bus
-1. Определить интерфейс публикации и подписки типизированных EventRecord.
-2. События связывают task_id и correlation_id, сохраняют исходный порядок в пределах event stream и не блокируют критический вычислительный путь.
-3. Ошибки подписчиков изолировать; сбой одного обработчика не должен скрывать уже опубликованное событие и ломать остальных подписчиков.
-4. Первый implementation — синхронный in-process режим, без брокера, сетевого сервиса и фонового процесса.
-5. Тестировать порядок, фильтрацию, отсутствие утечек между task_id, ошибки подписчиков и поведение остановки.
-6. SQLite не добавлять в этот же PR: storage и миграции — отдельный этап после стабилизации Event Bus.
-7. Не подключать Event Bus к TUI до проверки его API и гарантий доставки.
+## Следующая инженерная задача после проверки Event Bus — SQLite persistence
+1. Спроектировать storage schema для TaskEnvelope, TaskGraph/TaskNode, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
+2. Версионированные SQL migrations; migration ledger; транзакционные обновления; foreign keys и индексы.
+3. Сохранение/чтение typed models через явный codec с round-trip.
+4. Не терять accepted events: определить storage transaction boundary прежде, чем связать EventBus с persistent journal.
+5. Тестировать создание новой БД, миграции с каждой предыдущей версии, rollback транзакции, integrity checks, ссылки, уникальность ID, восстановление после reopen и конкурентные операции.
+6. SQLite — отдельный PR; не добавлять storage в текущий Event Bus пакет.
 
 ## Ограничения
+- Не подключать Event Bus к TUI, пока не принята политика обработки ошибок и границы хранения.
 - Не реализовывать клики и клавиатурный ввод до общего DesktopAdapter, permission diagnostics и conformance-тестов read-only observation.
 - Не начинать собственную нейросеть раньше измеримой математической/символической baseline.
 - Не добавлять зависимости, если задачу можно решить стандартной библиотекой Python.
