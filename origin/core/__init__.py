@@ -1,6 +1,8 @@
 """Public API for ORIGIN core models, events, and persistence."""
 
 from .events import (
+    DurableEventBus,
+    DurableEventPublishReceipt,
     EventBus,
     EventBusBusyError,
     EventBusClosedError,
@@ -27,9 +29,11 @@ from .models import (
     VerificationStatus,
 )
 from .storage import (
+    PendingEventDelivery,
     SCHEMA_VERSION,
     SQLiteStore,
     StorageClosedError,
+    StorageConflictError,
     StorageError,
     StorageIntegrityError,
     StorageReferenceError,
@@ -37,6 +41,8 @@ from .storage import (
 )
 
 __all__ = [
+    "DurableEventBus",
+    "DurableEventPublishReceipt",
     "EventBus",
     "EventBusBusyError",
     "EventBusClosedError",
@@ -49,12 +55,14 @@ __all__ = [
     "JsonModel",
     "ModelValidationError",
     "OperationRecord",
+    "PendingEventDelivery",
     "OperationStatus",
     "ProvenanceRecord",
     "ProvenanceType",
     "SCHEMA_VERSION",
     "SQLiteStore",
     "StorageClosedError",
+    "StorageConflictError",
     "StorageError",
     "StorageIntegrityError",
     "StorageReferenceError",

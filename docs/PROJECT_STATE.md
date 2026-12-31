@@ -25,7 +25,8 @@
 - main.py: bootstrap CLI/TUI, setup, doctor, импорт/список/проверка Markdown Skills.
 - origin/core/models.py: семь frozen data classes в шести контрактах.
 - origin/core/events.py: bounded FIFO in-process EventBus; enqueue-only publish и explicit dispatch.
-- origin/core/storage.py: SQLiteStore, schema version 1, migration ledger, transactional writes, graph and provenance foreign keys, append-only records and sequence-ordered event journal.
+- origin/core/storage.py: SQLiteStore, schema version 2, migration ledger, transactional writes, graph/provenance foreign keys, append-only records, event journal and durable consumer-delivery ledger.
+- origin/core/events.py: DurableEventBus with atomic SQLite publish, stable consumer IDs, explicit replay, persisted acknowledgements and retry; at-least-once delivery.
 - Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core.
 - Core использует только стандартную библиотеку Python; сторонних зависимостей не добавлено.
 - Computer Control остаётся выключенным по умолчанию.
@@ -39,8 +40,8 @@
 | Read-only обнаружение Kali/XFCE/X11 | Implemented; проверено в среде пользователя |
 | Typed core models | Implemented; 40 тестов пройдены в CI |
 | In-process Event Bus | Implemented; 54 теста пройдены в CI |
-| SQLite persistence | Implemented; 75 тестов пройдены в CI на Python 3.11–3.14 |
-| Durable EventBus integration | Planned |
+| SQLite persistence | Schema v2 and durable delivery ledger are implemented in PR #6; final CI for this PR pending |
+| Durable EventBus integration | Implemented in PR #6; CI pending |
 | Reasoning Engine / Symbolic and Mathematical baseline | Planned |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
@@ -53,3 +54,9 @@
 - SQLite persistence: run 53029744640 для commit 7f63547643f2ff628a6200403fc7470b265575cf6adfbe89a14627cd8e3bb72a — success на Python 3.11–3.14; 75/75 тестов подтверждены по Python 3.14 log, все четыре matrix jobs прошли.
 - Во всех четырёх SQLite matrix jobs также прошли setup, doctor, platform и TUI smoke test.
 - PR #5: https://github.com/alexalxandrov/AI/pull/5. Он основан на PR #4; слияния в main ещё не было.
+
+
+## Последовательность интеграции
+- PR #2–#5 открыты и не слиты; их ветки образуют цепочку от main.
+- PR #6 строится поверх agent/gpt6/sqlite-persistence и не входит в main до последовательного review/merge.
+- Не считать изменения из цепочки частью main до фактического слияния.

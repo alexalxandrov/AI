@@ -34,3 +34,14 @@
 - GitHub Actions run 53029744640 завершился success на Python 3.11, 3.12, 3.13 и 3.14. На Python 3.14 log подтверждает 75/75 tests; все четыре matrix jobs также успешно выполнили setup, doctor, platform и TUI smoke test.
 - Commit проверенного кода: 7f63547643f2ff628a6200403fc7470b265575cf6adfbe89a14627cd8e3bb72a.
 - PR #5: https://github.com/alexalxandrov/AI/pull/5, branch agent/gpt6/sqlite-persistence. Основан на PR #4; слияния ещё не было.
+
+
+## 2026-12-31 — Durable Event Bus (PR #6)
+- Создана SQLite schema migration v2: durable consumer registry и delivery ledger.
+- Добавлена атомарная публикация event log + fan-out deliveries; commit завершается до выдачи publish receipt.
+- Добавлены event_id idempotency и conflict detection при повторном ID с другим содержимым.
+- Добавлены stable consumer IDs, immutable filters, explicit historical replay, persisted acknowledgement и retry attempts.
+- Добавлен DurableEventBus отдельным от in-memory EventBus API.
+- Гарантия at-least-once: crash после callback side effect, но до acknowledgement, может привести к повтору; exactly-once не заявляется.
+- Ограничение: один активный dispatcher process на БД; межпроцессные leases/claims не реализованы.
+- Добавлен tests/test_durable_events.py. Итоговый test count и CI conclusion будут внесены после выполнения workflow; пока эти тесты не объявлены пройденными.

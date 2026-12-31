@@ -6,8 +6,11 @@ append-only records reject duplicate IDs.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections.abc import Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
@@ -23,7 +26,7 @@ from .models import (
 )
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 T = TypeVar("T")
 
 
@@ -47,6 +50,18 @@ class StorageReferenceError(StorageIntegrityError):
     """Raised when a record references a missing or unrelated object."""
 
 
+class StorageConflictError(StorageIntegrityError):
+    """Raised when a stable identifier is reused for different content."""
+
+
+@dataclass(frozen=True, slots=True)
+class PendingEventDelivery:
+    consumer_id: str
+    event: EventRecord
+    sequence: int
+    attempt_count: int
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
@@ -57,6 +72,19 @@ def _required_filter(value: str | None, field_name: str) -> str | None:
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise ValueError(f"{field_name} must be a non-empty string or None.")
     return value
+
+
+def _consumer_identifier(value: str) -> str:
+    if (
+        not isinstance(value, str) or not value or value != value.strip()
+        or len(value) > 128 or any(character.isspace() for character in value)
+    ):
+        raise ValueError("consumer_id must be a non-empty identifier of at most 128 characters.")
+    return value
+
+
+def _matches_event_filters(filters: Mapping[str, object], event: Mapping[str, object]) -> bool:
+    return all(expected is None or expected == event[key] for key, expected in filters.items())
 
 
 def _validate_limit(limit: int | None) -> int | None:
@@ -190,6 +218,28 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         "CREATE INDEX idx_events_task_sequence ON events(task_id, sequence)",
         "CREATE INDEX idx_events_correlation_sequence ON events(correlation_id, sequence)",
         "CREATE INDEX idx_events_type_sequence ON events(event_type, sequence)",
+    )),
+    (2, (
+        """CREATE TABLE event_consumers (
+            consumer_id TEXT PRIMARY KEY,
+            filters_json TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0, 1)),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE event_deliveries (
+            consumer_id TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            state TEXT NOT NULL CHECK(state IN ('pending', 'acknowledged')),
+            attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count >= 0),
+            last_error TEXT,
+            created_at TEXT NOT NULL,
+            acknowledged_at TEXT,
+            PRIMARY KEY(consumer_id, event_id),
+            FOREIGN KEY(consumer_id) REFERENCES event_consumers(consumer_id) ON DELETE CASCADE,
+            FOREIGN KEY(event_id) REFERENCES events(event_id) ON DELETE CASCADE
+        )""",
+        "CREATE INDEX idx_event_deliveries_pending ON event_deliveries(state, consumer_id, event_id)",
     )),
 )
 
@@ -501,6 +551,242 @@ class SQLiteStore:
         except sqlite3.IntegrityError as exc:
             raise StorageIntegrityError(f"Event could not be appended: {exc}") from exc
 
+
+    def register_event_consumer(
+        self,
+        consumer_id: str,
+        *,
+        event_type: str | None = None,
+        component: str | None = None,
+        task_id: str | None = None,
+        correlation_id: str | None = None,
+        replay_existing: bool = False,
+    ) -> int:
+        """Register a stable consumer; historical replay is explicitly opt-in."""
+        consumer_id = _consumer_identifier(consumer_id)
+        filters = {
+            "event_type": _required_filter(event_type, "event_type"),
+            "component": _required_filter(component, "component"),
+            "task_id": _required_filter(task_id, "task_id"),
+            "correlation_id": _required_filter(correlation_id, "correlation_id"),
+        }
+        if not isinstance(replay_existing, bool):
+            raise TypeError("replay_existing must be bool.")
+        filters_json = json.dumps(filters, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        now = _utc_now_iso()
+        inserted = 0
+        with self.transaction():
+            row = self._connection.execute(
+                "SELECT filters_json FROM event_consumers WHERE consumer_id = ?",
+                (consumer_id,),
+            ).fetchone()
+            if row is None:
+                self._connection.execute(
+                    """INSERT INTO event_consumers(
+                        consumer_id, filters_json, active, created_at, updated_at
+                    ) VALUES (?, ?, 1, ?, ?)""",
+                    (consumer_id, filters_json, now, now),
+                )
+            else:
+                if row["filters_json"] != filters_json:
+                    raise StorageConflictError(
+                        "A durable consumer cannot change filters while reusing its consumer_id."
+                    )
+                self._connection.execute(
+                    "UPDATE event_consumers SET active = 1, updated_at = ? WHERE consumer_id = ?",
+                    (now, consumer_id),
+                )
+            if replay_existing:
+                rows = self._connection.execute(
+                    """SELECT event_id, task_id, correlation_id, component, event_type
+                       FROM events ORDER BY sequence ASC"""
+                ).fetchall()
+                for event_row in rows:
+                    if _matches_event_filters(filters, event_row):
+                        cursor = self._connection.execute(
+                            """INSERT OR IGNORE INTO event_deliveries(
+                                consumer_id, event_id, state, attempt_count, created_at
+                            ) VALUES (?, ?, 'pending', 0, ?)""",
+                            (consumer_id, event_row["event_id"], now),
+                        )
+                        inserted += max(cursor.rowcount, 0)
+        return inserted
+
+    def deactivate_event_consumer(self, consumer_id: str) -> bool:
+        """Stop future fan-out while preserving pending delivery history."""
+        consumer_id = _consumer_identifier(consumer_id)
+        with self.transaction():
+            cursor = self._connection.execute(
+                "UPDATE event_consumers SET active = 0, updated_at = ? WHERE consumer_id = ?",
+                (_utc_now_iso(), consumer_id),
+            )
+            return cursor.rowcount > 0
+
+    def publish_event(self, record: EventRecord) -> tuple[int, bool, int]:
+        """Commit the event and all consumer deliveries atomically.
+
+        Returns (sequence, duplicate, pending_count). A duplicate event_id is
+        accepted only when the canonical serialized content is identical.
+        """
+        if not isinstance(record, EventRecord):
+            raise TypeError("publish_event() accepts EventRecord.")
+        record_json = record.to_json()
+        try:
+            with self.transaction():
+                existing = self._connection.execute(
+                    "SELECT sequence, record_json FROM events WHERE event_id = ?",
+                    (record.event_id,),
+                ).fetchone()
+                if existing is not None:
+                    if existing["record_json"] != record_json:
+                        raise StorageConflictError(
+                            f"event_id {record.event_id!r} already exists with different content."
+                        )
+                    pending = self._connection.execute(
+                        """SELECT COUNT(*) AS amount FROM event_deliveries
+                           WHERE event_id = ? AND state = 'pending'""",
+                        (record.event_id,),
+                    ).fetchone()["amount"]
+                    return int(existing["sequence"]), True, int(pending)
+
+                cursor = self._connection.execute(
+                    """INSERT INTO events(
+                        event_id, task_id, correlation_id, component, event_type,
+                        occurred_at, record_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        record.event_id, record.task_id, record.correlation_id,
+                        record.component, record.event_type,
+                        record.to_dict()["occurred_at"], record_json,
+                    ),
+                )
+                sequence = int(cursor.lastrowid)
+                consumers = self._connection.execute(
+                    "SELECT consumer_id, filters_json FROM event_consumers WHERE active = 1"
+                ).fetchall()
+                event_fields = {
+                    "event_type": record.event_type,
+                    "component": record.component,
+                    "task_id": record.task_id,
+                    "correlation_id": record.correlation_id,
+                }
+                for consumer in consumers:
+                    filters = json.loads(consumer["filters_json"])
+                    if _matches_event_filters(filters, event_fields):
+                        self._connection.execute(
+                            """INSERT INTO event_deliveries(
+                                consumer_id, event_id, state, attempt_count, created_at
+                            ) VALUES (?, ?, 'pending', 0, ?)""",
+                            (consumer["consumer_id"], record.event_id, _utc_now_iso()),
+                        )
+                pending = self._connection.execute(
+                    """SELECT COUNT(*) AS amount FROM event_deliveries
+                       WHERE event_id = ? AND state = 'pending'""",
+                    (record.event_id,),
+                ).fetchone()["amount"]
+                return sequence, False, int(pending)
+        except sqlite3.IntegrityError as exc:
+            raise StorageIntegrityError(f"Durable event could not be published: {exc}") from exc
+
+    def pending_event_deliveries(
+        self, consumer_id: str, *, limit: int | None = 1000
+    ) -> tuple[PendingEventDelivery, ...]:
+        consumer_id = _consumer_identifier(consumer_id)
+        limit = _validate_limit(limit)
+        sql = """SELECT ed.consumer_id, ed.attempt_count, e.sequence, e.record_json
+                 FROM event_deliveries AS ed
+                 JOIN events AS e ON e.event_id = ed.event_id
+                 WHERE ed.consumer_id = ? AND ed.state = 'pending'
+                 ORDER BY e.sequence ASC"""
+        parameters: list[object] = [consumer_id]
+        if limit is not None:
+            sql += " LIMIT ?"
+            parameters.append(limit)
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(sql, tuple(parameters)).fetchall()
+        return tuple(
+            PendingEventDelivery(
+                consumer_id=row["consumer_id"],
+                event=EventRecord.from_json(row["record_json"]),
+                sequence=int(row["sequence"]),
+                attempt_count=int(row["attempt_count"]),
+            )
+            for row in rows
+        )
+
+    def count_pending_event_deliveries(
+        self, *, consumer_id: str | None = None, event_id: str | None = None
+    ) -> int:
+        consumer_id = _consumer_identifier(consumer_id) if consumer_id is not None else None
+        event_id = _required_filter(event_id, "event_id")
+        clauses = ["state = 'pending'"]
+        parameters: list[object] = []
+        if consumer_id is not None:
+            clauses.append("consumer_id = ?")
+            parameters.append(consumer_id)
+        if event_id is not None:
+            clauses.append("event_id = ?")
+            parameters.append(event_id)
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                "SELECT COUNT(*) AS amount FROM event_deliveries WHERE " + " AND ".join(clauses),
+                tuple(parameters),
+            ).fetchone()
+        return int(row["amount"])
+
+    def acknowledge_event_delivery(self, consumer_id: str, event_id: str) -> bool:
+        consumer_id = _consumer_identifier(consumer_id)
+        event_id = _required_filter(event_id, "event_id")
+        with self.transaction():
+            cursor = self._connection.execute(
+                """UPDATE event_deliveries
+                   SET state = 'acknowledged', acknowledged_at = ?, last_error = NULL
+                   WHERE consumer_id = ? AND event_id = ? AND state = 'pending'""",
+                (_utc_now_iso(), consumer_id, event_id),
+            )
+            if cursor.rowcount:
+                return True
+            existing = self._connection.execute(
+                "SELECT state FROM event_deliveries WHERE consumer_id = ? AND event_id = ?",
+                (consumer_id, event_id),
+            ).fetchone()
+            if existing is None:
+                raise StorageReferenceError("No durable delivery exists for this consumer and event.")
+            return False
+
+    def fail_event_delivery(
+        self, consumer_id: str, event_id: str, *, exception_type: str, message: str
+    ) -> int:
+        consumer_id = _consumer_identifier(consumer_id)
+        event_id = _required_filter(event_id, "event_id")
+        if not isinstance(exception_type, str) or not exception_type.strip():
+            raise ValueError("exception_type must be a non-empty string.")
+        if not isinstance(message, str):
+            raise TypeError("message must be a string.")
+        last_error = f"{exception_type}: {message}"[:1000]
+        with self.transaction():
+            cursor = self._connection.execute(
+                """UPDATE event_deliveries
+                   SET attempt_count = attempt_count + 1, last_error = ?
+                   WHERE consumer_id = ? AND event_id = ? AND state = 'pending'""",
+                (last_error, consumer_id, event_id),
+            )
+            if not cursor.rowcount:
+                existing = self._connection.execute(
+                    "SELECT state FROM event_deliveries WHERE consumer_id = ? AND event_id = ?",
+                    (consumer_id, event_id),
+                ).fetchone()
+                if existing is None:
+                    raise StorageReferenceError("No durable delivery exists for this consumer and event.")
+                raise StorageConflictError("An acknowledged delivery cannot be marked failed.")
+            row = self._connection.execute(
+                "SELECT attempt_count FROM event_deliveries WHERE consumer_id = ? AND event_id = ?",
+                (consumer_id, event_id),
+            ).fetchone()
+            return int(row["attempt_count"])
+
     def get_event(self, event_id: str) -> EventRecord | None:
         event_id = _required_filter(event_id, "event_id")
         return self._get_record("events", "event_id", event_id, EventRecord)
@@ -580,7 +866,9 @@ class SQLiteStore:
 __all__ = [
     "SCHEMA_VERSION",
     "SQLiteStore",
+    "PendingEventDelivery",
     "StorageClosedError",
+    "StorageConflictError",
     "StorageError",
     "StorageIntegrityError",
     "StorageReferenceError",

@@ -10,12 +10,12 @@ EventBus пока не подключён к SQLite. Его FIFO-очередь 
 
 ## Схема и миграции
 
-- Текущая версия схемы: `SCHEMA_VERSION = 1`.
+- Текущая версия схемы: `SCHEMA_VERSION = 2`.
 - Таблица `schema_migrations` содержит применённые версии и UTC timestamp.
 - При открытии `SQLiteStore(path)` применяются отсутствующие миграции.
 - Каждая миграция применяется в транзакции; набор DDL и запись версии атомарны.
 - База с номером schema version выше поддерживаемой отклоняется через `UnsupportedSchemaVersionError`; downgrade и автоматическое удаление/перестройка данных не выполняются.
-- Версия 1 создаёт таблицы tasks, task_graphs, task_nodes, task_node_dependencies, task_node_parents, operations, verifications, provenance, provenance_parents, events и индексы.
+- Версия 1 создаёт таблицы tasks, task_graphs, task_nodes, task_node_dependencies, task_node_parents, operations, verifications, provenance, provenance_parents, events и индексы. Версия 2 добавляет event_consumers и event_deliveries для durable fan-out, retry и acknowledgement.
 - Для SQLite включены foreign keys, busy timeout и synchronous=FULL. Родительский каталог файла БД должен уже существовать; setup не создаёт произвольные директории за пользователя.
 
 ## Транзакции
@@ -38,8 +38,14 @@ EventBus пока не подключён к SQLite. Его FIFO-очередь 
 | `append_event(EventRecord)` | Append-only событие; возвращает монотонный в рамках БД sequence. |
 | `get_event(event_id)` | Восстанавливает EventRecord. |
 | `list_events(...)` | Читает события в порядке возрастания sequence; поддерживает task_id, correlation_id, event_type и limit. |
+| `register_event_consumer(...)` / `deactivate_event_consumer(id)` | Сохраняет стабильный consumer ID и фильтры; деактивация не удаляет pending deliveries. |
+| `publish_event(EventRecord)` | Атомарно записывает event и все fan-out delivery rows; одинаковый event_id/content идемпотентен. |
+| `pending_event_deliveries(...)` / `count_pending_event_deliveries(...)` | Возвращает незавершённые доставки в порядке event sequence. |
+| `acknowledge_event_delivery(...)` / `fail_event_delivery(...)` | Фиксирует успешную доставку или ошибку и увеличивает attempt_count. |
 | `integrity_check()` | Возвращает результат SQLite PRAGMA integrity_check. |
 | `foreign_key_check()` | Возвращает строки PRAGMA foreign_key_check; пустой tuple означает отсутствие обнаруженных нарушений. |
+
+Таблица event_consumers хранит consumer ID, неизменяемые фильтры и active flag. Таблица event_deliveries имеет составной ключ consumer_id/event_id и хранит pending/acknowledged, attempt_count, last_error и timestamps. Внешние ключи связывают delivery ledger с реестром и журналом событий.
 
 ## Внешние ограничения
 
@@ -70,3 +76,6 @@ EventBus пока не подключён к SQLite. Его FIFO-очередь 
 
 `tests/test_storage.py` покрывает создание и повторное применение миграций, round-trip всех типов, графовую целостность, внешние ссылки, дубликаты, транзакционный rollback, savepoints, reopen, параллельные записи, integrity checks, закрытие и отказ при более новой schema version.
 
+
+
+Durable delivery реализован через DurableEventBus; его семантика, recovery и ограничения описаны в DURABLE_EVENT_BUS.md.

@@ -25,3 +25,8 @@
 - Изоляция subscribers относится к обычным Exception. Системные сигналы завершения процесса не перехватываются.
 - Нет exactly-once между перезапусками, транзакций, SQLite, сетевого брокера или интеграции с TUI.
 - Callbacks должны быть короткими; они исполняются внутри явного dispatch_pending. Медленный callback замедляет drainer, но не сам publish/вычислительный шаг, который поставил событие в очередь.
+
+
+## Durable delivery
+
+DurableEventBus использует SQLiteStore и stable consumer IDs; обычный EventBus остаётся in-memory вариантом. Их гарантии различаются. Подробности — в DURABLE_EVENT_BUS.md.
