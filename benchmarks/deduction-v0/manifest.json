@@ -9,7 +9,9 @@
     "max_rounds": 128,
     "max_rule_matches": 65536,
     "max_rule_applications": 32768,
-    "max_derivations": 4096
+    "max_derivations": 4096,
+    "max_atom_arity": 16,
+    "max_total_terms": 65536
   },
   "cases": [
     {
@@ -1443,6 +1445,65 @@
       },
       "limits_override": {
         "max_derivations": 1
+      },
+      "expected_error": "DeductionLimitError"
+    },
+    {
+      "case_id": "horn-limit-atom-arity",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "wide",
+            "arguments": [
+              "v0",
+              "v1",
+              "v2",
+              "v3",
+              "v4",
+              "v5",
+              "v6",
+              "v7",
+              "v8",
+              "v9",
+              "v10",
+              "v11",
+              "v12",
+              "v13",
+              "v14",
+              "v15",
+              "v16"
+            ]
+          }
+        ],
+        "rules": []
+      },
+      "expected_error": "DeductionLimitError"
+    },
+    {
+      "case_id": "horn-limit-total-program-terms",
+      "kind": "resource_program",
+      "input": {
+        "facts": [
+          {
+            "predicate": "edge",
+            "arguments": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "predicate": "edge",
+            "arguments": [
+              "c",
+              "d"
+            ]
+          }
+        ],
+        "rules": []
+      },
+      "limits_override": {
+        "max_total_terms": 3
       },
       "expected_error": "DeductionLimitError"
     }
