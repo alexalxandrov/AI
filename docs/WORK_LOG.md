@@ -20,20 +20,20 @@
 - Добавляется read-only определение дистрибутива, DE и session type; добавляется CLI-команда platform.
 - Добавляются переносимые handoff-файлы для ChatGPT, Claude и иных агентов.
 - Конфигурация обновляется до schema v3 с сохранением пользовательских параметров.
-- После сохранения текущего пакета тесты должны быть запущены; до фактического запуска результат неизвестен.
 
 ## 2026-12-31 — Приём результатов проверки основной Kali-машины
-Источник: пользовательский файл `OUT.txt`, сохранённый в репозитории коммитом `a0a5eb32b1e945367935f523f048ec8b4cf6d05b55ff04b4b0b565ae61960ba9`.
-- Подтверждён локальный clone репозитория и чистое состояние ветки `main` на SHA `fa40bba` в момент запуска.
-- Python 3.14.10.
-- `python3 -m unittest discover -s tests -v`: 9/9 tests passed, включая обнаружение Kali/X11, приоритет Wayland над XWayland, TTY, macOS, миграцию v2→v3 и импорт Skills.
-- `python3 main.py setup`: каталоги и базовая конфигурация созданы; системные пакеты/настройки ОС не изменялись.
-- `doctor`: конфигурация, registry, целевые платформы, Python и текущая среда диагностированы; reasoning engine отсутствует ожидаемо; Computer Control disabled.
-- `platform`: Linux / Kali GNU/Linux Rolling; DE=XFCE; session=x11; GUI=yes.
-- TUI startup и штатный `exit` проверены.
-- По выводу приложения подтверждена реальная среда Kali/XFCE/X11. Сырые значения XDG/DISPLAY/WAYLAND_DISPLAY не присутствуют в OUT.txt и отдельно не фиксировались.
-- GitHub Actions run `53024960588`: все три job остановились на checkout до установки Python/тестов с ошибкой `mismatched algorithms: client sha1; server sha256`. Это ошибка совместимости checkout action с SHA-256 Git repository, а не провал тестов.
-- В PR #2 workflow обновлён до `actions/checkout@v7` и `actions/setup-python@v7`, в матрицу добавлен Python 3.14.
-- GitHub Actions run `53027566625` для commit `249a1cc6d940a1f6ceca32a39e302cbd7ac6f82a165fe5f20906195e67bb327b` завершился **success** на всех четырёх версиях Python (3.11–3.14). Во всех job прошли checkout, setup-python, 9 unit tests, setup, doctor, platform и TUI smoke test.
-- PR #2: https://github.com/alexalxandrov/AI/pull/2. PR открыт; слияние в main не выполнялось.
+Источник: пользовательский файл OUT.txt, сохранённый в репозитории коммитом a0a5eb32b1e945367935f523f048ec8b4cf6d05b55ff04b4b0b565ae61960ba9.
+- Python 3.14.10; 9/9 unit tests passed.
+- setup, doctor, platform и TUI startup/exit выполнены.
+- Среда распознана как Kali GNU/Linux Rolling / XFCE / X11.
+- GitHub Actions первоначально не смог выполнить checkout из-за SHA-1 client / SHA-256 server. Исправление внесено в PR #2.
+- PR #2 CI run 53027566625 прошёл Python 3.11–3.14 полностью.
 
+## 2026-12-31 — Типизированные модели ядра данных (пакет в отдельном PR)
+- Добавлены origin/core/models.py и экспорт моделей из origin.core.
+- Реализованы TaskEnvelope, TaskNode, TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
+- Модели используют только стандартную библиотеку Python; JSON поля ограничены безопасными JSON-типами и рекурсивно заморожены.
+- Реализованы детерминированные JSON методы, UUID4 ID при создании, UTC нормализация timestamp, SHA-256 checks, enum/status validation, временные инварианты OperationRecord, проверка ссылок и циклов TaskGraph.
+- Добавлены отдельные позитивные/негативные тесты в tests/test_models.py.
+- Обновлены ARCHITECTURE.md, PROJECT_STATE.md, NEXT_TASK.md; полный контракт вынесен в CORE_DATA_MODELS.md.
+- CI и локальный прогон моделей для этого commit на момент записи ещё не завершены; не считать модели verified до получения результатов.

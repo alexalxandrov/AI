@@ -46,6 +46,8 @@ Computer Control использует отдельный путь: цель → 
 
 Событие содержит ID, время, task/correlation ID, компонент, тип, payload и ссылки provenance. UI отображает только события, созданные реальными операциями.
 
+Типизированные контракты первого ядра расположены в origin/core/models.py: TaskEnvelope, TaskNode/TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord. Их поля, статусы, правила валидации и JSON round-trip определены в docs/CORE_DATA_MODELS.md. Эти модели — только данные: Event Bus и постоянное хранилище в них не встроены.
+
 ## 6. Хранение
 
 Сначала JSON-конфигурация и JSONL-журнал, затем SQLite для задач, трасс, знаний, реестров и provenance. Артефакты хранятся с контрольными суммами.
