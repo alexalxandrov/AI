@@ -377,7 +377,18 @@ class DeductionVerificationTests(unittest.TestCase):
 class DeductionBenchmarkTests(unittest.TestCase):
     def test_fixed_manifest_passes(self):
         report = run_suite(load_manifest(MANIFEST))
-        self.assertTrue(report.success)
+        failures = [
+            {
+                "case_id": item.case_id,
+                "expected": item.expected,
+                "actual": item.actual,
+                "oracle": item.oracle,
+                "error": item.error,
+            }
+            for item in report.results
+            if not item.passed
+        ]
+        self.assertTrue(report.success, json.dumps(failures, ensure_ascii=False))
         self.assertEqual(report.total, 31)
         self.assertEqual(report.passed, 31)
         self.assertEqual(report.deterministic, 31)
