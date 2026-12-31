@@ -255,11 +255,15 @@ class EquationAuditTests(unittest.TestCase):
         bundle = solve_equation_audited("x + 1 = x + 2", task_id="equation-none")
         self.assertEqual(bundle.solution.status, EquationSolutionStatus.NONE)
         self.assertEqual(bundle.verification.status, VerificationStatus.PASSED)
+        self.assertFalse(bundle.verification.details["oracle"]["substitution_applicable"])
+        self.assertIsNone(bundle.verification.details["oracle"]["substitution_passed"])
 
     def test_audited_infinite_solution_case_is_verified(self):
         bundle = solve_equation_audited("x + 1 = x + 1", task_id="equation-infinite")
         self.assertEqual(bundle.solution.status, EquationSolutionStatus.INFINITE)
         self.assertEqual(bundle.verification.status, VerificationStatus.PASSED)
+        self.assertFalse(bundle.verification.details["oracle"]["substitution_applicable"])
+        self.assertIsNone(bundle.verification.details["oracle"]["substitution_passed"])
 
     def test_audit_requires_task_id(self):
         with self.assertRaises(ValueError):

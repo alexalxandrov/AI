@@ -44,7 +44,7 @@ def _fraction(value: Rational) -> Fraction:
     return Fraction(value.numerator, value.denominator)
 
 
-def _independent_verification(solution: EquationSolution) -> dict[str, str | bool]:
+def _independent_verification(solution: EquationSolution) -> dict[str, str | bool | None]:
     """Recompute the classification and check substitution using Fraction."""
     left_a = _fraction(solution.parsed.left.coefficient)
     left_b = _fraction(solution.parsed.left.constant)
@@ -72,6 +72,7 @@ def _independent_verification(solution: EquationSolution) -> dict[str, str | boo
         )
         return {
             "classification_passed": classification_passed,
+            "substitution_applicable": True,
             "substitution_passed": substitution_passed,
             "oracle_status": expected_status.value,
             "oracle_value": oracle_value,
@@ -113,7 +114,7 @@ def solve_equation_audited(
     started_at = datetime.now(timezone.utc)
     solution = solve_linear_equation(equation)
     oracle = _independent_verification(solution)
-    if not oracle["classification_passed"] or not oracle["substitution_passed"]:
+    if not oracle["classification_passed"] or oracle["substitution_passed"] is False:
         raise EquationAuditError(
             f"independent equation verification failed: {oracle!r}."
         )
