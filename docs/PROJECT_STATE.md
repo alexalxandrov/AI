@@ -30,7 +30,7 @@
 - origin/math/equations.py: решатель линейных уравнений одной переменной на Rational; PR #9.
 - origin/math/logic.py: ограниченный parser/AST, полный truth-table evaluator, SAT/UNSAT classification; PR #10, CI pending.
 - origin/math/logic_audit.py: независимый semantic evaluator поверх того же AST и связанные in-memory audit records.
-- origin/math/deduction.py: bounded forward-chaining engine для typed positive Horn facts/rules; round-based, deterministic, range-restricted, set semantics; PR #11, CI pending.
+- origin/math/deduction.py: bounded forward-chaining engine для typed positive Horn facts/rules; round-based, deterministic, range-restricted, set semantics; лимиты на facts/rules/premises/arity/total terms/rounds/matches/applications/derivations; PR #11, CI pending.
 - origin/math/deduction_audit.py: независимая проверка derivation steps, premise provenance и fixed-point closure; in-memory audit bundle.
 - Audit paths создают связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord в памяти; SQLite/DurableEventBus интеграция ещё не подключена.
 - Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core; математические API экспортируются через origin.math.
