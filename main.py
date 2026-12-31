@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
-    "schema_version": 2,
+    "schema_version": 3,
     "language": "ru",
     "ui": {"theme": "mono_white_on_black", "mode": "tui"},
     "reasoning": {"enabled": False, "note": "Ядро рассуждений ещё не подключено."},
@@ -23,6 +24,8 @@ CONFIG_DEFAULTS: dict[str, Any] = {
         "enabled": False,
         "mode": "observe",
         "target_platforms": ["linux_x11", "linux_wayland", "macos"],
+        "primary_linux_distribution": "kali",
+        "linux_session_detection": "automatic",
         "adapter_status": {
             "linux_x11": "planned",
             "linux_wayland": "planned",
@@ -51,6 +54,88 @@ def paths(root: Path) -> dict[str, Path]:
         "registry": root / "skills" / "registry.json",
         "events": root / "logs" / "events.jsonl",
     }
+
+
+def read_os_release(path: Path = Path("/etc/os-release")) -> dict[str, str]:
+    """Читает идентификаторы Linux-дистрибутива без запуска shell-команд."""
+    values: dict[str, str] = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return values
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, raw_value = line.split("=", 1)
+        try:
+            parsed = shlex.split(raw_value, posix=True)
+            value = parsed[0] if parsed else ""
+        except ValueError:
+            value = raw_value.strip().strip("\"'")
+        values[key] = value
+    return values
+
+
+def detect_host_environment(
+    environ: dict[str, str] | None = None,
+    os_release_path: Path = Path("/etc/os-release"),
+    system: str | None = None,
+) -> dict[str, str | bool]:
+    """Определяет ОС, Linux-дистрибутив и графическую сессию в режиме read-only."""
+    env = dict(os.environ if environ is None else environ)
+    host_system = (system or sys.platform).lower()
+    if host_system == "darwin":
+        host = "macos"
+    elif host_system.startswith("linux"):
+        host = "linux"
+    elif host_system.startswith("win"):
+        host = "windows"
+    else:
+        host = "unknown"
+
+    release = read_os_release(os_release_path) if host == "linux" else {}
+    session = env.get("XDG_SESSION_TYPE", "").strip().lower()
+    if session not in {"x11", "wayland"}:
+        if env.get("WAYLAND_DISPLAY"):
+            session = "wayland"
+        elif env.get("DISPLAY"):
+            session = "x11"
+        else:
+            session = "headless_or_unknown"
+
+    desktop = (
+        env.get("XDG_CURRENT_DESKTOP")
+        or env.get("XDG_SESSION_DESKTOP")
+        or env.get("DESKTOP_SESSION")
+        or env.get("GDMSESSION")
+        or "unknown"
+    )
+    interactive = session in {"x11", "wayland"} and bool(
+        env.get("DISPLAY") or env.get("WAYLAND_DISPLAY") or env.get("XDG_SESSION_TYPE")
+    )
+    return {
+        "host": host,
+        "distribution_id": release.get("ID", "unknown").lower(),
+        "distribution_name": release.get("PRETTY_NAME", release.get("NAME", "unknown")),
+        "desktop_environment": desktop,
+        "session_type": session,
+        "graphical_session_detected": interactive,
+        "is_kali_linux": host == "linux" and release.get("ID", "").lower() == "kali",
+    }
+
+
+def format_host_environment(info: dict[str, str | bool]) -> str:
+    host = str(info.get("host", "unknown"))
+    platform_name = (
+        f"Linux / {info.get('distribution_name', 'unknown')}"
+        if host == "linux" else host
+    )
+    return (
+        f"{platform_name}; DE={info.get('desktop_environment', 'unknown')}; "
+        f"сессия={info.get('session_type', 'headless_or_unknown')}; "
+        f"GUI={'да' if info.get('graphical_session_detected') else 'нет'}"
+    )
 
 
 def _merge_defaults(existing: Any, defaults: Any) -> Any:
@@ -224,7 +309,7 @@ def doctor(root: Path = ROOT) -> list[tuple[str, bool, str]]:
     checks.append(("Python", sys.version_info >= (3, 11), f"{sys.version.split()[0]} (требуется 3.11+)"))
     try:
         config = json.loads(paths(root)["config"].read_text(encoding="utf-8"))
-        checks.append(("Конфигурация", isinstance(config, dict) and config.get("schema_version") == 2,
+        checks.append(("Конфигурация", isinstance(config, dict) and config.get("schema_version") == 3,
                        "config/origin.json"))
     except (OSError, json.JSONDecodeError):
         checks.append(("Конфигурация", False, "не найдена или повреждена; запустите setup"))
@@ -242,6 +327,9 @@ def doctor(root: Path = ROOT) -> list[tuple[str, bool, str]]:
         "Linux X11, Linux Wayland, macOS (цели конфигурации; адаптеры ещё не реализованы)",
     ))
     checks.append(("Reasoning Engine", False, "ещё не реализован — ожидаемо для bootstrap"))
+    runtime = detect_host_environment()
+    checks.append(("Текущая среда", True, format_host_environment(runtime)))
+    checks.append(("Основная Linux-цель", True, "Kali Linux; фактическая DE/session определяется автоматически"))
     checks.append(("Управление ПК", False, "выключено; OS adapters ещё не реализованы"))
     return checks
 
@@ -300,7 +388,8 @@ def run_tui(root: Path = ROOT) -> int:
             print("ask <текст> — принять запрос (решатель пока не подключён); clear — очистить экран; exit — выход.")
         elif command in {"status", "статус"}:
             print("Режим: bootstrap. Reasoning Engine: не реализован. Управление ПК: выключено.")
-            print("Целевые платформы: Linux X11, Linux Wayland, macOS (адаптеры пока не реализованы).")
+            print("Целевые платформы: Kali Linux (X11/Wayland), macOS.")
+            print("Среда: " + format_host_environment(detect_host_environment()))
             print(f"Путь проекта: {root}")
         elif command in {"trace", "трасса"}:
             show_recent_events(root)
@@ -331,6 +420,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("setup", help="подготовить локальные каталоги и конфигурацию")
     sub.add_parser("doctor", help="проверить окружение и состояние модулей")
+    sub.add_parser("platform", help="показать обнаруженную ОС, дистрибутив и графическую сессию")
     sub.add_parser("run", help="запустить TUI")
     skills = sub.add_parser("skills", help="управление Markdown-скиллами")
     skills_sub = skills.add_subparsers(dest="skills_command", required=True)
@@ -347,6 +437,15 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
     if args.command is None or args.command == "run":
         return run_tui(root)
+    if args.command == "platform":
+        info = detect_host_environment()
+        print(format_host_environment(info))
+        print(f"Идентификатор ОС: {info['host']}")
+        print(f"Дистрибутив: {info['distribution_id']}")
+        print(f"Графическая сессия: {info['session_type']}")
+        print(f"Kali Linux: {'да' if info['is_kali_linux'] else 'нет'}")
+        print("Это только read-only обнаружение; управление ПК не запускалось.")
+        return 0
     if args.command == "setup":
         created = setup(root)
         print("Подготовка завершена." if not created else "Созданы: " + ", ".join(created))

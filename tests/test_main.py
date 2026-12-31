@@ -36,7 +36,7 @@ class OriginBootstrapTests(unittest.TestCase):
             (root / "config").mkdir()
             (root / "config/origin.json").write_text(
                 json.dumps({
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "computer_control": {"enabled": False, "mode": "observe"},
                     "custom_setting": "preserve-me",
                 }),
@@ -44,13 +44,58 @@ class OriginBootstrapTests(unittest.TestCase):
             )
             main.setup(root)
             config = json.loads((root / "config/origin.json").read_text(encoding="utf-8"))
-            self.assertEqual(config["schema_version"], 2)
+            self.assertEqual(config["schema_version"], 3)
             self.assertEqual(config["custom_setting"], "preserve-me")
             self.assertEqual(
                 set(config["computer_control"]["target_platforms"]),
                 {"linux_x11", "linux_wayland", "macos"},
             )
             self.assertFalse(config["computer_control"]["enabled"])
+
+    def test_detects_kali_x11_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = Path(tmp) / "os-release"
+            release.write_text(
+                'NAME="Kali GNU/Linux"\nID=kali\nPRETTY_NAME="Kali GNU/Linux Rolling"\n',
+                encoding="utf-8",
+            )
+            info = main.detect_host_environment(
+                environ={
+                    "XDG_SESSION_TYPE": "x11",
+                    "XDG_CURRENT_DESKTOP": "XFCE",
+                    "DISPLAY": ":0",
+                },
+                os_release_path=release,
+                system="linux",
+            )
+            self.assertTrue(info["is_kali_linux"])
+            self.assertEqual(info["distribution_id"], "kali")
+            self.assertEqual(info["session_type"], "x11")
+            self.assertEqual(info["desktop_environment"], "XFCE")
+            self.assertTrue(info["graphical_session_detected"])
+
+    def test_wayland_session_wins_over_xwayland_display_variable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = Path(tmp) / "os-release"
+            release.write_text("ID=kali\n", encoding="utf-8")
+            info = main.detect_host_environment(
+                environ={
+                    "XDG_SESSION_TYPE": "wayland",
+                    "XDG_CURRENT_DESKTOP": "GNOME",
+                    "WAYLAND_DISPLAY": "wayland-0",
+                    "DISPLAY": ":0",
+                },
+                os_release_path=release,
+                system="linux",
+            )
+            self.assertEqual(info["session_type"], "wayland")
+            self.assertTrue(info["graphical_session_detected"])
+
+    def test_detects_macos_without_linux_os_release(self):
+        info = main.detect_host_environment(environ={}, system="darwin")
+        self.assertEqual(info["host"], "macos")
+        self.assertFalse(info["is_kali_linux"])
+        self.assertEqual(info["session_type"], "headless_or_unknown")
 
     def test_import_registers_skill_as_pending_without_execution(self):
         with tempfile.TemporaryDirectory() as tmp:

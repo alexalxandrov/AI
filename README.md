@@ -10,6 +10,7 @@
 
     python main.py setup
     python main.py doctor
+    python main.py platform
     python main.py
 
 Корневой main.py — единая точка входа и оркестратор. Он связывает подсистемы из origin/, а не заменяет их монолитной реализацией.
@@ -22,9 +23,17 @@ TUI показывает реальные операции, ветви поис�
 
 ## Computer Control
 
-Целевой охват первой линейки: Linux X11, Linux Wayland и macOS. Для каждой среды предусмотрен отдельный нативный адаптер. На Wayland применяются штатные portal-механизмы, на macOS — системные Accessibility/ScreenCapture permissions. Управление выключено по умолчанию и начнётся с read-only диагностики.
+Целевой охват первой линейки: Kali Linux X11, Kali Linux Wayland и macOS. Для каждой среды предусмотрен отдельный нативный адаптер. На Wayland применяются штатные portal-механизмы, на macOS — системные Accessibility/ScreenCapture permissions. Управление выключено по умолчанию и начнётся с read-only диагностики.
 
-См. [Platform Support](docs/PLATFORM_SUPPORT.md), [Action Protocol](docs/ACTION_PROTOCOL.md) и [Computer Control](docs/COMPUTER_CONTROL.md).
+## Межагентная передача
+
+Проект может передаваться между ChatGPT, Claude и другими агентами. Начало каждой сессии: прочитать AGENTS.md и HANDOFF.md, затем docs/PROJECT_STATE.md, docs/DECISIONS.md, docs/NEXT_TASK.md и docs/WORK_LOG.md. Репозиторий, а не история чата, является источником истины.
+
+По умолчанию каждый агент работает в отдельной ветке от актуального main и передаёт результат через PR. CLAUDE.md — указатель для Claude-compatible tools; универсальные правила находятся в AGENTS.md и HANDOFF.md.
+
+## Kali Linux
+
+Kali Linux — основная Linux-среда разработки и первичной проверки. ORIGIN определяет реальную DE и тип сессии автоматически; нельзя предполагать Xfce/X11 по одному названию дистрибутива.
 
 ## Markdown Skills
 
@@ -45,21 +54,13 @@ TUI показывает реальные операции, ветви поис�
 
 ## Документация
 
-- [Мастер-план](docs/MASTER_PLAN.md)
-- [Конституция](docs/CONSTITUTION.md)
-- [Технические требования](docs/REQUIREMENTS.md)
-- [Архитектура](docs/ARCHITECTURE.md)
-- [Протокол рассуждения](docs/REASONING_PROTOCOL.md)
-- [Спецификация TUI](docs/TUI_SPEC.md)
-- [Управление действиями ПК](docs/ACTION_PROTOCOL.md)
-- [Поддержка платформ](docs/PLATFORM_SUPPORT.md)
-- [Жизненный цикл Skills](docs/SKILL_LIFECYCLE.md)
-- [Автономность и самоулучшение](docs/AUTONOMY_MODEL.md)
-- [Provenance](docs/PROVENANCE.md)
-- [Безопасность](docs/SECURITY.md)
-- [Открытые решения](docs/OPEN_DECISIONS.md)
-- [Дорожная карта](docs/ROADMAP.md)
-
-## Текущее состояние
-
-ORIGIN находится на раннем bootstrap-этапе. Формальное reasoning-ядро, полноценный потоковый граф и нативные Computer Control adapters ещё не реализованы. Команда doctor показывает фактическое состояние; наличие целевой платформы в конфигурации не означает готовность управления.
+- MASTER_PLAN.md — мастер-план.
+- CONSTITUTION.md — конституция.
+- REQUIREMENTS.md — технические требования.
+- ARCHITECTURE.md — архитектура.
+- REASONING_PROTOCOL.md — протокол рассуждения.
+- TUI_SPEC.md — спецификация TUI.
+- ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.
+- SKILL_LIFECYCLE.md — жизненный цикл Skills.
+- AUTONOMY_MODEL.md — автономность и самоулучшение.
+- PROJECT_STATE.md, DECISIONS.md, WORK_LOG.md, NEXT_TASK.md — текущее состояние и межагентная память.
