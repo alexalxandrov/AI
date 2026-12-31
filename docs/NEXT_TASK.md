@@ -17,7 +17,7 @@
 - Benchmark manifest format 1.0.0 / suite 0.1.0 фиксирует положительные, ошибочные и resource-limit кейсы.
 - Проверка арифметики использует независимый stdlib Fraction oracle; engine не использует float или Fraction.
 - Audit bundle формирует OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord, но пока не сохраняет их в SQLite и не публикует в DurableEventBus.
-- Добавлено tests/test_math_symbolic.py; фактическое прохождение CI ожидается после push PR #8 и не заявляется заранее.
+- Добавлено tests/test_math_symbolic.py. GitHub Actions run 53047650522 завершился success на Python 3.11–3.14; 153/153 теста и setup/doctor/platform/TUI smoke test прошли во всех четырёх jobs.
 - PR #8 строится поверх PR #7; main не изменён.
 
 ## Общий утверждённый объём baseline

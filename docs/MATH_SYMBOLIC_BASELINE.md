@@ -1,6 +1,6 @@
 # Mathematical/Symbolic Baseline v0
 
-Status: first implementation slice submitted in PR #8; CI result pending.
+Status: first implementation slice implemented in PR #8; CI run 53047650522 passed on Python 3.11–3.14 (153 tests).
 This document describes the bounded scope that exists in this slice, not a
 claim that the complete mathematical/symbolic roadmap is finished.
 

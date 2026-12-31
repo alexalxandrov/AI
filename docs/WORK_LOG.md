@@ -64,3 +64,4 @@
 - CI ещё не запускался на новой ветке на момент записи; не заявлять проверки пройденными.
 - Известная граница: audit bundle пока возвращается вызывающему коду и не сохраняется в SQLite/не публикуется в DurableEventBus; TUI и main.py не подключены.
 - PR #8 строится поверх PR #7; main не изменён.
+- Итоговый CI для code commit 6562e2f80f175bf09c2851e5a884c353ba430654fdd7fa0958f0aa31cd9703fd: run 53047650522 завершился success на Python 3.11–3.14; 153/153 теста, setup, doctor, platform detection и TUI smoke test прошли во всех четырёх jobs.

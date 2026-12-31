@@ -42,12 +42,13 @@
 | SQLite persistence | Schema v2 and durable delivery ledger implemented in PR #6; CI success on Python 3.11–3.14 |
 | Durable EventBus integration | Implemented in PR #6; CI success |
 | Task Runtime v0 | Implemented in PR #7; commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 verified: 109/109 tests passed on Python 3.11–3.14 |
-| Mathematical/Symbolic baseline | First slice implemented in PR #8; CI pending |
+| Mathematical/Symbolic baseline | First slice implemented in PR #8; 153/153 tests passed in CI on Python 3.11–3.14 |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
+- Mathematical/Symbolic Baseline PR #8: run 53047650522 for commit 6562e2f80f175bf09c2851e5a884c353ba430654fdd7fa0958f0aa31cd9703fd — success on Python 3.11, 3.12, 3.13 and 3.14; 153/153 tests on the Python 3.14 log, and Unit tests/setup/doctor/platform/TUI smoke steps passed in all four jobs.
 - Task Runtime PR #7: GitHub Actions run 53046959025 for commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 — success; 109/109 unit tests by source count on Python 3.11, 3.12, 3.13 and 3.14. All four matrix jobs also passed setup, doctor, platform detection and TUI smoke test.
 - Durable Event Bus PR #6: GitHub Actions run 53031337965 — success on Python 3.11–3.14; all four matrix jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
 - PR #2: run 53027566625 — success на Python 3.11–3.14.
@@ -57,7 +58,7 @@
 - Во всех четырёх SQLite matrix jobs также прошли setup, doctor, platform и TUI smoke test.
 
 ## Последовательность интеграции
-- PR #2–#7 открыты, не слиты; ветки образуют последовательную цепочку от main.
+- PR #2–#8 открыты, не слиты; ветки образуют последовательную цепочку от main.
 - PR #7: https://github.com/alexalxandrov/AI/pull/7; проверенный code commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7.
 - PR #8: https://github.com/alexalxandrov/AI/pull/8; ветка agent/gpt6/math-symbolic-baseline-v0 строится поверх PR #7.
 - Не считать изменения из цепочки частью main до фактического последовательного слияния.
