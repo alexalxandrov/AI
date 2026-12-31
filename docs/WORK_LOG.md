@@ -33,14 +33,15 @@
 - Добавлены origin/core/models.py и публичные экспорты из origin.core.
 - Реализованы семь frozen dataclasses; контракты и инварианты описаны в CORE_DATA_MODELS.md.
 - Добавлены 31 тест модели; вместе с 9 bootstrap-тестами полный набор — 40 тестов.
-- CI run 53028585938 завершился success на Python 3.11, 3.12, 3.13 и 3.14. Все 40 тестов пройдены; setup, doctor, platform и TUI smoke test также успешны.
+- CI run 53028585938 завершился success на Python 3.11–3.14. Все 40 тестов пройдены; setup, doctor, platform и TUI smoke test также успешны.
 - PR #3: https://github.com/alexalxandrov/AI/pull/3, branch agent/gpt6/typed-core-models. Он основан на PR #2.
 
-## 2026-12-31 — In-process Event Bus (пакет в отдельном PR)
+## 2026-12-31 — In-process Event Bus
 - Добавлен origin/core/events.py; публичные экспорты EventBus добавлены в origin/core/__init__.py.
 - publish() выполняет только enqueue, не запускает callbacks; обработка вызывается явно через dispatch_pending().
 - Реализованы FIFO queue с ограничением размера, bounded in-memory history, фильтры event_type/component/task_id/correlation_id, регистрация и удаление подписчиков, отчёт о сбоях callbacks и close/drain.
 - Переполнение очереди и конкурентный drainer обозначаются явными исключениями; события не теряются молча.
-- Добавлены позитивные и негативные тесты tests/test_event_bus.py.
-- Документы ARCHITECTURE.md, EVENT_BUS.md, CORE_DATA_MODELS.md, PROJECT_STATE.md и NEXT_TASK.md обновлены.
-- Тесты Event Bus и общий CI для этого пакета ещё должны завершиться; до этого статус pending verification.
+- Добавлено 14 тестов Event Bus; полный набор стал 54 теста.
+- CI run 53029060686 завершился success на Python 3.11, 3.12, 3.13 и 3.14. Все 54 теста пройдены; setup, doctor, platform и TUI smoke test также успешны.
+- На Python 3.14 CI использовал Python 3.14.11; это runner version, пользовательская Kali-машина проверена с Python 3.14.10.
+- PR #4: https://github.com/alexalxandrov/AI/pull/4, branch agent/gpt6/in-process-event-bus. Основан на PR #3; интегрировать после PR #3.
