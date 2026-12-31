@@ -41,13 +41,14 @@
 | Typed core models | Implemented; 40 тестов пройдены в CI |
 | In-process Event Bus | Implemented; 54 теста пройдены в CI |
 | SQLite persistence | Schema v2 and durable delivery ledger are implemented in PR #6; final CI for this PR pending |
-| Durable EventBus integration | Implemented in PR #6; CI pending |
+| Durable EventBus integration | Implemented in PR #6; CI success |
 | Reasoning Engine / Symbolic and Mathematical baseline | Planned |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
+- Durable Event Bus PR #6: GitHub Actions run 53031337965 — success; Python 3.11, 3.12, 3.13 и 3.14. Во всех четырёх jobs прошли Unit tests, Bootstrap setup, Diagnostics, Runtime platform detection и TUI smoke test.
 - PR #2: run 53027566625 — success на Python 3.11–3.14.
 - Typed models: run 53028585938 — success на Python 3.11–3.14; 40 тестов.
 - Event Bus: run 53029060686 — success на Python 3.11–3.14; 54 теста.
