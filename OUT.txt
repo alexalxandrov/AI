@@ -1,0 +1,77 @@
+┌──(oleg㉿kali)-[~]
+└─$ git clone https://github.com/alexalxandrov/AI.git
+cd AI
+Cloning into 'AI'...
+remote: Enumerating objects: 97, done.
+remote: Counting objects: 100% (97/97), done.
+remote: Compressing objects: 100% (88/88), done.
+remote: Total 97 (delta 35), reused 0 (delta 0), pack-reused 0 (from 0)
+Receiving objects: 100% (97/97), 88.32 KiB | 79.00 KiB/s, done.
+Resolving deltas: 100% (35/35), done.
+                                                                                
+┌──(oleg㉿kali)-[~/AI]
+└─$ python3 --version
+git status --short --branch
+git log -1 --oneline
+Python 3.14.10
+## main...origin/main
+fa40bba (HEAD -> main, origin/main, origin/HEAD) Keep CI checkout aligned with push and pull request refs
+                                                                                
+┌──(oleg㉿kali)-[~/AI]
+└─$ python3 -m unittest discover -s tests -v
+python3 main.py setup
+python3 main.py doctor
+python3 main.py platform
+
+test_detects_kali_x11_session (test_main.OriginBootstrapTests.test_detects_kali_x11_session) ... ok
+test_detects_macos_without_linux_os_release (test_main.OriginBootstrapTests.test_detects_macos_without_linux_os_release) ... ok
+test_import_registers_skill_as_pending_without_execution (test_main.OriginBootstrapTests.test_import_registers_skill_as_pending_without_execution) ... ok
+test_invalid_skill_is_rejected (test_main.OriginBootstrapTests.test_invalid_skill_is_rejected) ... ok
+test_legacy_config_is_migrated_without_overwriting_user_values (test_main.OriginBootstrapTests.test_legacy_config_is_migrated_without_overwriting_user_values) ... ok
+test_platform_targets_are_configured_but_control_stays_disabled (test_main.OriginBootstrapTests.test_platform_targets_are_configured_but_control_stays_disabled) ... ok
+test_setup_is_idempotent_and_computer_control_starts_disabled (test_main.OriginBootstrapTests.test_setup_is_idempotent_and_computer_control_starts_disabled) ... ok
+test_tty_session_is_not_misclassified_from_forwarded_display (test_main.OriginBootstrapTests.test_tty_session_is_not_misclassified_from_forwarded_display) ... ok
+test_wayland_session_wins_over_xwayland_display_variable (test_main.OriginBootstrapTests.test_wayland_session_wins_over_xwayland_display_variable) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.012s
+
+OK
+Созданы: config, data, logs, agents, experiments, skills/inbox, skills/active, skills/rejected, benchmarks, config/origin.json, skills/registry.json
+Системные пакеты и настройки ОС не изменялись.
+[OK] Python: 3.14.10 (требуется 3.11+)
+[OK] Конфигурация: config/origin.json
+[OK] Реестр скиллов: 0 записей
+[OK] Целевые платформы: Linux X11, Linux Wayland, macOS (цели конфигурации; адаптеры ещё не реализованы)
+[--] Reasoning Engine: ещё не реализован — ожидаемо для bootstrap
+[OK] Текущая среда: Linux / Kali GNU/Linux Rolling; DE=XFCE; сессия=x11; GUI=да
+[OK] Основная Linux-цель: Kali Linux; фактическая DE/session определяется автоматически
+[--] Управление ПК: выключено; OS adapters ещё не реализованы
+Linux / Kali GNU/Linux Rolling; DE=XFCE; сессия=x11; GUI=да
+Идентификатор ОС: linux
+Дистрибутив: kali
+Графическая сессия: x11
+Kali Linux: да
+Это только read-only обнаружение; управление ПК не запускалось.
+                                                                                
+┌──(oleg㉿kali)-[~/AI]
+└─$ 
+                                                                                
+┌──(oleg㉿kali)-[~/AI]
+└─$ python3 main.py
+
+ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ
+==========================================================
+Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном
+Состояние: bootstrap — ядро reasoning ещё не подключено
+Трассировка: отображаются только реальные события программы
+Команды: help, status, trace, skills, ask <задача>, clear, exit
+----------------------------------------------------------
+ORIGIN> exit
+Завершение ORIGIN.
+                                                                                
+┌──(oleg㉿kali)-[~/AI]
+└─$ 
+
+
+
