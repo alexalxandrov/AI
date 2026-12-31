@@ -1,4 +1,4 @@
-"""Exact arithmetic, expression parsing, and linear equation solving for ORIGIN."""
+"""Exact arithmetic, symbolic equations, and propositional logic for ORIGIN."""
 
 from .audit import AuditedEvaluation, AuditVerificationError, evaluate_audited
 from .equation_audit import (
@@ -22,6 +22,30 @@ from .equations import (
     parse_linear_equation,
     solve_linear_equation,
 )
+from .logic import (
+    BinaryNode,
+    FormulaClassification,
+    FormulaNode,
+    LogicError,
+    LogicLimitError,
+    LogicMetrics,
+    LogicLimits,
+    LogicResult,
+    LogicSyntaxError,
+    NotNode,
+    ParsedFormula,
+    Token,
+    TruthTableRow,
+    VariableNode,
+    parse_formula,
+    solve_propositional_logic,
+)
+from .logic_audit import (
+    AuditedLogicResult,
+    LogicAuditError,
+    solve_logic_audited,
+    verify_logic_result,
+)
 from .parser import (
     DivisionByZeroError,
     EvaluationLimits,
@@ -39,7 +63,9 @@ from .rational import Rational, RationalError
 __all__ = [
     "AuditedEquationSolution",
     "AuditedEvaluation",
+    "AuditedLogicResult",
     "AuditVerificationError",
+    "BinaryNode",
     "DivisionByZeroError",
     "EquationAuditError",
     "EquationDivisionByZeroError",
@@ -59,14 +85,32 @@ __all__ = [
     "ExpressionEvaluationError",
     "ExpressionLimitError",
     "ExpressionSyntaxError",
+    "FormulaClassification",
+    "FormulaNode",
     "LinearForm",
+    "LogicAuditError",
+    "LogicError",
+    "LogicLimitError",
+    "LogicMetrics",
+    "LogicLimits",
+    "LogicResult",
+    "LogicSyntaxError",
+    "NotNode",
+    "ParsedFormula",
     "ParsedLinearEquation",
     "Rational",
     "RationalError",
+    "Token",
+    "TruthTableRow",
+    "VariableNode",
     "evaluate_audited",
     "evaluate_expression",
     "parse_expression",
+    "parse_formula",
     "parse_linear_equation",
     "solve_equation_audited",
     "solve_linear_equation",
+    "solve_logic_audited",
+    "solve_propositional_logic",
+    "verify_logic_result",
 ]
