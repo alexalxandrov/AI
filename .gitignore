@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+config/origin.json
+logs/*
+!logs/.gitkeep
+data/*
+!data/.gitkeep
+skills/registry.json
+skills/inbox/*
+!skills/inbox/.gitkeep
+skills/active/*
+!skills/active/.gitkeep
+skills/rejected/*
+!skills/rejected/.gitkeep
