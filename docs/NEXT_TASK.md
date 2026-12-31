@@ -24,14 +24,14 @@
 - Benchmark format 1.0.0 / suite 0.1.0.
 - CI runs 53048705246 и 53048838253: success на Python 3.11–3.14; 202/202 теста.
 
-## Propositional Logic v0 — реализовано в PR #10, CI pending
+## Propositional Logic v0 — реализовано в PR #10, CI passed
 - Parser/AST с операторами NOT, AND, XOR, OR, implication и biconditional.
 - Приоритеты и associativity заданы формальной грамматикой; identifiers case-sensitive.
 - Полный truth-table evaluation с ограничениями на variables, AST, rows и node evaluations.
 - SAT/UNSAT отделено от tautology/contradiction.
 - Независимый semantic verifier сверяет каждую строку truth table на общем AST; возвращаются in-memory OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
 - Versioned benchmark format 1.0.0 / suite 0.1.0 содержит 28 positive, negative и resource cases, каждый запускается дважды.
-- Проверки CI на Python 3.11–3.14 ещё не завершены; не заявлять их успех до получения результатов.
+- Push CI run 53050169289 и PR CI run 53050187258: success на Python 3.11–3.14; 240/240 тестов по Python 3.14 log, все setup/doctor/platform/TUI smoke test jobs прошли.
 - Подробная грамматика, ресурсные пределы, границы аудита и CLI описаны в docs/PROPOSITIONAL_LOGIC_V0.md.
 
 ## Общий утверждённый объём baseline
