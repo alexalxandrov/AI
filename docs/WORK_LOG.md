@@ -61,3 +61,5 @@
 - Кодовый commit PR #7: 27e00b3e9174180a06d96215a46bf799a45e8ef85a46e745c8dcd4dda9492e67. PR: https://github.com/alexalxandrov/AI/pull/7.
 
 - Усилена provenance lineage для дочерних задач: child input provenance ссылается на parent input provenance, а get_trace рекурсивно возвращает предков; существующий retry test проверяет связь.
+
+- Финальная проверка lineage commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7: Actions run 53046959025 — success на Python 3.11–3.14; все 109 unit tests и все setup/doctor/platform/TUI smoke steps прошли.
