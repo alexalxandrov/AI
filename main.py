@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""ORIGIN — единая точка входа. Bootstrap использует только стандартную библиотеку."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent
+CONFIG_DEFAULTS: dict[str, Any] = {
+    "schema_version": 1,
+    "language": "ru",
+    "ui": {"theme": "mono_white_on_black", "mode": "tui"},
+    "reasoning": {"enabled": False, "note": "Ядро рассуждений ещё не подключено."},
+    "computer_control": {
+        "enabled": False,
+        "mode": "observe",
+        "require_confirmation_for": [
+            "sending_messages", "submitting_forms", "purchases", "financial_transactions",
+            "deleting_or_overwriting_data", "installing_software", "changing_security_settings",
+            "privilege_escalation", "external_network_actions"
+        ]
+    }
+}
+SKILL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
+VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
+SKILL_REQUIRED_FIELDS = ("id", "name", "version", "description")
+MAX_SKILL_BYTES = 1_000_000
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def paths(root: Path) -> dict[str, Path]:
+    return {
+        "config": root / "config" / "origin.json",
+        "registry": root / "skills" / "registry.json",
+        "events": root / "logs" / "events.jsonl",
+    }
+
+
+def setup(root: Path = ROOT) -> list[str]:
+    """Идемпотентная подготовка. Не использует sudo и не меняет настройки ОС."""
+    required_dirs = (
+        "config", "data", "logs", "agents", "experiments", "skills/inbox",
+        "skills/active", "skills/rejected", "benchmarks"
+    )
+    created: list[str] = []
+    for rel in required_dirs:
+        target = root / rel
+        existed = target.exists()
+        target.mkdir(parents=True, exist_ok=True)
+        if not existed:
+            created.append(rel)
+
+    p = paths(root)
+    if not p["config"].exists():
+        p["config"].write_text(json.dumps(CONFIG_DEFAULTS, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        created.append("config/origin.json")
+    if not p["registry"].exists():
+        p["registry"].write_text("[]\n", encoding="utf-8")
+        created.append("skills/registry.json")
+    return created
+
+
+def emit_event(event_type: str, message: str, root: Path = ROOT, **details: Any) -> dict[str, Any]:
+    """Записывает фактическое событие, а не имитацию внутреннего монолога."""
+    setup(root)
+    event = {
+        "event_id": str(uuid.uuid4()),
+        "timestamp": now_iso(),
+        "type": event_type,
+        "message": message,
+        "details": details,
+    }
+    with paths(root)["events"].open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
+    return event
+
+
+def load_registry(root: Path = ROOT) -> list[dict[str, Any]]:
+    setup(root)
+    try:
+        data = json.loads(paths(root)["registry"].read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        raise RuntimeError(f"Не удалось прочитать реестр скиллов: {exc}") from exc
+    if not isinstance(data, list):
+        raise RuntimeError("Реестр скиллов повреждён: ожидался список.")
+    return data
+
+
+def parse_skill_markdown(content: str) -> tuple[dict[str, str], str]:
+    """Разбирает ограниченный front matter без YAML-парсера и исполнения."""
+    lines = content.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise ValueError("В начале Markdown-файла требуется блок метаданных между строками ---.")
+    try:
+        end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+    except StopIteration as exc:
+        raise ValueError("Не найден конец блока метаданных (---).") from exc
+
+    metadata: dict[str, str] = {}
+    for line in lines[1:end]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if ":" not in line:
+            raise ValueError(f"Некорректная строка метаданных: {line!r}")
+        key, value = line.split(":", 1)
+        key, value = key.strip(), value.strip().strip("\"'")
+        if key not in SKILL_REQUIRED_FIELDS:
+            raise ValueError(f"Недопустимое поле метаданных: {key}")
+        if key in metadata:
+            raise ValueError(f"Поле метаданных указано повторно: {key}")
+        metadata[key] = value
+
+    missing = [key for key in SKILL_REQUIRED_FIELDS if not metadata.get(key)]
+    if missing:
+        raise ValueError("Отсутствуют обязательные поля: " + ", ".join(missing))
+    if not SKILL_ID_RE.fullmatch(metadata["id"]):
+        raise ValueError("id должен содержать 2–64 символа: a-z, 0-9, точка, дефис или подчёркивание.")
+    if not VERSION_RE.fullmatch(metadata["version"]):
+        raise ValueError("version должна иметь вид X.Y.Z, допускается суффикс предварительного выпуска.")
+    if len(metadata["name"]) > 100 or len(metadata["description"]) > 500:
+        raise ValueError("Слишком длинное имя или описание скилла.")
+    body = "\n".join(lines[end + 1:]).strip() + "\n"
+    if not body.strip():
+        raise ValueError("Тело Markdown-скилла не должно быть пустым.")
+    return metadata, body
+
+
+def import_skill(source: Path, root: Path = ROOT) -> dict[str, Any]:
+    """Кладёт Markdown-скилл в очередь проверки; не активирует и не исполняет его."""
+    setup(root)
+    if source.suffix.lower() != ".md" or not source.is_file():
+        raise ValueError("Источник должен быть существующим Markdown-файлом (.md).")
+    raw = source.read_bytes()
+    if len(raw) > MAX_SKILL_BYTES:
+        raise ValueError(f"Размер скилла превышает лимит {MAX_SKILL_BYTES} байт.")
+    try:
+        content = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Markdown-скилл должен быть в кодировке UTF-8.") from exc
+    metadata, _ = parse_skill_markdown(content)
+    registry = load_registry(root)
+    if any(item.get("id") == metadata["id"] for item in registry):
+        raise ValueError(f"Скилл с id={metadata['id']!r} уже зарегистрирован.")
+
+    digest = hashlib.sha256(raw).hexdigest()
+    stored_name = f"{metadata['id']}-{digest[:12]}.md"
+    target = root / "skills" / "inbox" / stored_name
+    target.write_bytes(raw)
+    record = {
+        **metadata,
+        "sha256": digest,
+        "source_filename": source.name,
+        "stored_path": f"skills/inbox/{stored_name}",
+        "status": "pending_review",
+        "imported_at": now_iso(),
+    }
+    registry.append(record)
+    paths(root)["registry"].write_text(json.dumps(registry, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    emit_event("skill.imported", "Markdown-скилл помещён на проверку.", root,
+               skill_id=metadata["id"], sha256=digest, status="pending_review")
+    return record
+
+
+def list_skills(root: Path = ROOT) -> list[dict[str, Any]]:
+    return load_registry(root)
+
+
+def doctor(root: Path = ROOT) -> list[tuple[str, bool, str]]:
+    checks: list[tuple[str, bool, str]] = []
+    checks.append(("Python", sys.version_info >= (3, 11), f"{sys.version.split()[0]} (требуется 3.11+)"))
+    try:
+        config = json.loads(paths(root)["config"].read_text(encoding="utf-8"))
+        checks.append(("Конфигурация", isinstance(config, dict) and config.get("schema_version") == 1,
+                       "config/origin.json"))
+    except (OSError, json.JSONDecodeError):
+        checks.append(("Конфигурация", False, "не найдена или повреждена; запустите setup"))
+    try:
+        skills = load_registry(root)
+        checks.append(("Реестр скиллов", True, f"{len(skills)} записей"))
+    except RuntimeError as exc:
+        checks.append(("Реестр скиллов", False, str(exc)))
+    checks.append(("Reasoning Engine", False, "ещё не реализован — ожидаемо для bootstrap"))
+    checks.append(("Управление ПК", False, "отключено до реализации и настройки разрешений"))
+    return checks
+
+
+def _paint(enabled: bool) -> str:
+    return "\033[40m\033[97m" if enabled else ""
+
+
+def _reset(enabled: bool) -> str:
+    return "\033[0m" if enabled else ""
+
+
+def _clear(enabled: bool) -> None:
+    if enabled:
+        print("\033[2J\033[H", end="")
+
+
+def show_recent_events(root: Path = ROOT, limit: int = 12) -> None:
+    event_file = paths(root)["events"]
+    if not event_file.exists():
+        print("Пока нет зарегистрированных событий.")
+        return
+    for line in event_file.read_text(encoding="utf-8").splitlines()[-limit:]:
+        try:
+            event = json.loads(line)
+            print(f"[{event.get('timestamp', '?')}] {event.get('type', 'event')}: {event.get('message', '')}")
+        except json.JSONDecodeError:
+            print("[ошибка] Повреждённая строка журнала событий.")
+
+
+def run_tui(root: Path = ROOT) -> int:
+    setup(root)
+    color = sys.stdout.isatty() and os.environ.get("TERM", "") != "dumb"
+    _clear(color)
+    print(_paint(color) + "ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ")
+    print("=" * 58)
+    print("Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном")
+    print("Состояние: bootstrap — ядро reasoning ещё не подключено")
+    print("Трассировка: отображаются только реальные события программы")
+    print("Команды: help, status, trace, skills, ask <задача>, clear, exit")
+    print("-" * 58)
+
+    while True:
+        try:
+            command = input("ORIGIN> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print(_reset(color) + "\nЗавершение ORIGIN.")
+            return 0
+        if not command:
+            continue
+        if command in {"exit", "quit", "выход"}:
+            print(_reset(color) + "Завершение ORIGIN.")
+            return 0
+        if command in {"help", "помощь"}:
+            print("help — команды; status — состояние; trace — журнал событий; skills — реестр скиллов;")
+            print("ask <текст> — принять запрос (решатель пока не подключён); clear — очистить экран; exit — выход.")
+        elif command in {"status", "статус"}:
+            print("Режим: bootstrap. Reasoning Engine: не реализован. Управление ПК: выключено.")
+            print(f"Путь проекта: {root}")
+        elif command in {"trace", "трасса"}:
+            show_recent_events(root)
+        elif command in {"skills", "скиллы"}:
+            entries = list_skills(root)
+            if not entries:
+                print("Реестр пуст. Импорт: python main.py skills import путь/к/скиллу.md")
+            for item in entries:
+                print(f"{item['id']} | {item['name']} | {item['status']} | {item['sha256'][:12]}")
+        elif command.startswith("ask ") or command.startswith("задача "):
+            task = command.split(" ", 1)[1].strip()
+            if not task:
+                print("Задача пуста.")
+                continue
+            emit_event("task.received", "Получен запрос пользователя; выполнение не запускалось.", root,
+                       character_count=len(task), input_sha256=hashlib.sha256(task.encode("utf-8")).hexdigest())
+            print("Запрос зарегистрирован. Вычислительное ядро пока не подключено; решение не имитируется.")
+        elif command in {"clear", "очистить"}:
+            _clear(color)
+            print(_paint(color) + "ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ")
+        else:
+            print("Неизвестная команда. Введите help.")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="ORIGIN — единая точка входа")
+    parser.add_argument("--root", type=Path, default=ROOT, help=argparse.SUPPRESS)
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("setup", help="подготовить локальные каталоги и конфигурацию")
+    sub.add_parser("doctor", help="проверить окружение и состояние модулей")
+    sub.add_parser("run", help="запустить TUI")
+    skills = sub.add_parser("skills", help="управление Markdown-скиллами")
+    skills_sub = skills.add_subparsers(dest="skills_command", required=True)
+    skills_import = skills_sub.add_parser("import", help="импортировать скилл в очередь проверки")
+    skills_import.add_argument("path", type=Path)
+    skills_sub.add_parser("list", help="показать реестр скиллов")
+    skills_validate = skills_sub.add_parser("validate", help="проверить формат Markdown-скилла")
+    skills_validate.add_argument("path", type=Path)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    root = args.root.resolve()
+    if args.command is None or args.command == "run":
+        return run_tui(root)
+    if args.command == "setup":
+        created = setup(root)
+        print("Подготовка завершена." if not created else "Созданы: " + ", ".join(created))
+        print("Системные пакеты и настройки ОС не изменялись.")
+        return 0
+    if args.command == "doctor":
+        setup(root)
+        results = doctor(root)
+        for name, ok, detail in results:
+            print(f"{'[OK]' if ok else '[--]'} {name}: {detail}")
+        return 0 if all(ok or name in {"Reasoning Engine", "Управление ПК"} for name, ok, _ in results) else 1
+    if args.command == "skills":
+        try:
+            if args.skills_command == "import":
+                record = import_skill(args.path, root)
+                print(f"Импортирован: {record['id']} ({record['status']}); SHA-256: {record['sha256']}")
+                print("Скилл зарегистрирован как ожидающий проверки. Его инструкции и код не исполнялись.")
+            elif args.skills_command == "list":
+                for item in list_skills(root):
+                    print(f"{item['id']} | {item['name']} | {item['version']} | {item['status']}")
+            elif args.skills_command == "validate":
+                content = args.path.read_text(encoding="utf-8")
+                metadata, body = parse_skill_markdown(content)
+                print(f"Формат корректен: {metadata['id']} — {metadata['name']} ({len(body)} символов тела)")
+            return 0
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"Ошибка: {exc}", file=sys.stderr)
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
