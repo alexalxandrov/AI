@@ -15,6 +15,14 @@
 
 Корневой main.py — единая точка входа и оркестратор. Он связывает подсистемы из origin/, а не заменяет их монолитной реализацией.
 
+## Mathematical/Symbolic Baseline
+
+Текущий первый срез содержит точную рациональную арифметику, ограниченный парсер выражений и versioned benchmark:
+
+    python -m origin.math.benchmark --manifest benchmarks/math-v0/manifest.json
+
+Формат, грамматика, границы и статус реализации описаны в docs/MATH_SYMBOLIC_BASELINE.md. Уравнения, логика, дедукция и графовый поиск добавляются отдельными проверяемыми этапами.
+
 ## Интерфейс
 
 Первый интерфейс — русский TUI: белый текст на чёрном фоне. Планируемые режимы: Stream, Graph, Task, Verify, Provenance, Desktop, Skills и Agents.
@@ -58,6 +66,7 @@ Kali Linux — основная Linux-среда разработки и пер�
 - CONSTITUTION.md — конституция.
 - REQUIREMENTS.md — технические требования.
 - ARCHITECTURE.md — архитектура.
+- MATH_SYMBOLIC_BASELINE.md — математическая baseline, грамматика и benchmark.
 - REASONING_PROTOCOL.md — протокол рассуждения.
 - TUI_SPEC.md — спецификация TUI.
 - ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.

@@ -35,7 +35,6 @@
 - Commit проверенного кода: 7f63547643f2ff628a6200403fc7470b265575cf6adfbe89a14627cd8e3bb72a.
 - PR #5: https://github.com/alexalxandrov/AI/pull/5, branch agent/gpt6/sqlite-persistence. Основан на PR #4; слияния ещё не было.
 
-
 ## 2026-12-31 — Durable Event Bus (PR #6)
 - Создана SQLite schema migration v2: durable consumer registry и delivery ledger.
 - Добавлена атомарная публикация event log + fan-out deliveries; commit завершается до выдачи publish receipt.
@@ -45,9 +44,7 @@
 - Гарантия at-least-once: crash после callback side effect, но до acknowledgement, может привести к повтору; exactly-once не заявляется.
 - Ограничение: один активный dispatcher process на БД; межпроцессные leases/claims не реализованы.
 - Добавлен tests/test_durable_events.py. Итоговый test count и CI conclusion будут внесены после выполнения workflow; пока эти тесты не объявлены пройденными.
-
-- CI PR #6: run 53031337965 завершился success на Python 3.11–3.14; все четыре matrix jobs прошли Unit tests, setup, doctor, platform detection и TUI smoke test. Логи не раскрывают сводный test count в доступном API; количество здесь не выдумывается.
-
+- CI PR #6: run 53031337965 завершился success на Python 3.11–3.14; все четыре matrix jobs прошли Unit tests, setup, doctor, platform detection и TUI smoke test.
 
 ## 2026-12-31 — Task Runtime v0 (PR #7)
 - Зафиксированы решения пользователя DEC-012–DEC-015: retry FAILED как новая child task, sequential v0, cooperative cancellation, mathematical/symbolic benchmark scope.
@@ -55,11 +52,15 @@
 - Добавлены read APIs SQLiteStore для task graphs, task provenance и event records с DB sequence.
 - Submit, status transition и graph creation связывают storage, provenance и durable event в общей транзакции; ошибки события откатывают изменения.
 - Добавлены 20 тестов в tests/test_task_runtime.py; полный suite содержит 109 тестов по source count.
-- GitHub Actions run 53046692027 завершился success на Python 3.11, 3.12, 3.13 и 3.14; все 109 unit tests прошли, также прошли setup, doctor, platform detection и TUI smoke test.
+- GitHub Actions run 53046959025 завершился success на Python 3.11, 3.12, 3.13 и 3.14; все 109 unit tests прошли, также прошли setup, doctor, platform detection и TUI smoke test.
 - TUI, solver, parallel executor и Computer Control не подключались.
+- PR #7: https://github.com/alexalxandrov/AI/pull/7.
 
-- Кодовый commit PR #7: 27e00b3e9174180a06d96215a46bf799a45e8ef85a46e745c8dcd4dda9492e67. PR: https://github.com/alexalxandrov/AI/pull/7.
-
-- Усилена provenance lineage для дочерних задач: child input provenance ссылается на parent input provenance, а get_trace рекурсивно возвращает предков; существующий retry test проверяет связь.
-
-- Финальная проверка lineage commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7: Actions run 53046959025 — success на Python 3.11–3.14; все 109 unit tests и все setup/doctor/platform/TUI smoke steps прошли.
+## 2026-12-31 — Exact Arithmetic and Expression Parser (PR #8)
+- Созданы origin/math/rational.py и origin/math/parser.py: reduced rational arithmetic, recursive-descent grammar, exact decimal literals, typed syntax/evaluation errors и deterministic resource limits.
+- Добавлен origin/math/audit.py: арифметическая проверка тем же parsed AST через отдельную stdlib Fraction реализацию; формируются связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
+- Добавлен versioned benchmark manifest format 1.0.0 / suite 0.1.0 с позитивными, негативными и resource-limit cases; benchmark повторяет вычисления для проверки детерминизма.
+- Добавлены тесты Rational, parser, audit records и benchmark format.
+- CI ещё не запускался на новой ветке на момент записи; не заявлять проверки пройденными.
+- Известная граница: audit bundle пока возвращается вызывающему коду и не сохраняется в SQLite/не публикуется в DurableEventBus; TUI и main.py не подключены.
+- PR #8 строится поверх PR #7; main не изменён.

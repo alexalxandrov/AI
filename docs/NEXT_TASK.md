@@ -1,7 +1,7 @@
 # Следующая задача ORIGIN
 
 Приоритет: P0
-Статус: ready
+Статус: in progress
 
 ## Task Runtime v0 — реализация в PR #7
 - Сервис: origin/core/task_runtime.py; API экспортируется из origin.core.
@@ -12,8 +12,15 @@
 - Добавлены tests/test_task_runtime.py (20 тестов); полный suite — 109 tests. Проверенный code commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7; GitHub Actions run 53046959025: success на Python 3.11–3.14, 109/109 tests.
 - PR #7 строится поверх PR #6; main не изменён.
 
-## Следующая задача — Mathematical/Symbolic Baseline v0
-Утверждённый пользователем состав:
+## Mathematical/Symbolic Baseline v0 — первый срез в PR #8
+- Созданы собственный Rational, явный рекурсивный парсер арифметических выражений, resource limits и audit bundle.
+- Benchmark manifest format 1.0.0 / suite 0.1.0 фиксирует положительные, ошибочные и resource-limit кейсы.
+- Проверка арифметики использует независимый stdlib Fraction oracle; engine не использует float или Fraction.
+- Audit bundle формирует OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord, но пока не сохраняет их в SQLite и не публикует в DurableEventBus.
+- Добавлено tests/test_math_symbolic.py; фактическое прохождение CI ожидается после push PR #8 и не заявляется заранее.
+- PR #8 строится поверх PR #7; main не изменён.
+
+## Общий утверждённый объём baseline
 1. Точная арифметика и рациональные числа.
 2. Безопасный разбор математических выражений.
 3. Простые уравнения.
@@ -21,14 +28,8 @@
 5. Дедукция по явным правилам.
 6. Поиск пути в графах.
 
-### Первый этап baseline
-- Создать версионированный benchmark format и независимые oracles.
-- Зафиксировать детерминированные test cases, expected outputs/proofs, error cases и resource budgets до сравнения алгоритмов.
-- Реализовать точную арифметику на rational numbers без float drift.
-- Добавить expression parser на явной грамматике; не использовать eval/exec.
-- Записывать OperationRecord, VerificationRecord, EventRecord и provenance для значимых вычислений.
-- Проверять повторным независимым вычислением; измерять correctness, completeness, determinism и resource use.
-- Сначала арифметика/парсер, затем уравнения; логика и graph search — отдельные следующие подэтапы.
+## Следующий этап после проверки первого среза
+Реализовать Simple Equations v0: ограниченный формат линейных уравнений с рациональными коэффициентами, решение точными преобразованиями, независимая проверка подстановкой, явно описанные случаи отсутствия решений/бесконечного множества решений и отдельный versioned benchmark. Не добавлять переменные/уравнения в текущий expression parser.
 
 ## Ограничения
 - Готовые LLM, чужие веса, pretrained models, hidden model APIs, distillation, Gradient Descent и training on corpora запрещены.

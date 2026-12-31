@@ -42,28 +42,25 @@
 | SQLite persistence | Schema v2 and durable delivery ledger implemented in PR #6; CI success on Python 3.11–3.14 |
 | Durable EventBus integration | Implemented in PR #6; CI success |
 | Task Runtime v0 | Implemented in PR #7; commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 verified: 109/109 tests passed on Python 3.11–3.14 |
-| Mathematical/Symbolic baseline | Approved scope; implementation planned |
+| Mathematical/Symbolic baseline | First slice implemented in PR #8; CI pending |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
 - Task Runtime PR #7: GitHub Actions run 53046959025 for commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 — success; 109/109 unit tests by source count on Python 3.11, 3.12, 3.13 and 3.14. All four matrix jobs also passed setup, doctor, platform detection and TUI smoke test.
-- Durable Event Bus PR #6: GitHub Actions run 53031337965 — success on source commit; docs update run 53031463278 — success; Python 3.11, 3.12, 3.13 и 3.14. Во всех четырёх jobs прошли Unit tests, Bootstrap setup, Diagnostics, Runtime platform detection и TUI smoke test.
+- Durable Event Bus PR #6: GitHub Actions run 53031337965 — success on Python 3.11–3.14; all four matrix jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
 - PR #2: run 53027566625 — success на Python 3.11–3.14.
 - Typed models: run 53028585938 — success на Python 3.11–3.14; 40 тестов.
 - Event Bus: run 53029060686 — success на Python 3.11–3.14; 54 теста.
 - SQLite persistence: run 53029744640 для commit 7f63547643f2ff628a6200403fc7470b265575cf6adfbe89a14627cd8e3bb72a — success на Python 3.11–3.14; 75/75 тестов подтверждены по Python 3.14 log, все четыре matrix jobs прошли.
 - Во всех четырёх SQLite matrix jobs также прошли setup, doctor, platform и TUI smoke test.
-- PR #5: https://github.com/alexalxandrov/AI/pull/5. Он основан на PR #4; слияния в main ещё не было.
-
 
 ## Последовательность интеграции
-- PR #2–#7 открыты и не слиты; ветки образуют последовательную цепочку от main.
-- PR #7: https://github.com/alexalxandrov/AI/pull/7; CI run 53046692027 success.
-- PR #7 строится поверх agent/gpt6/durable-event-bus; ни одна из незлитых веток не входит в main.
-- Не считать изменения из цепочки частью main до фактического слияния.
-
+- PR #2–#7 открыты, не слиты; ветки образуют последовательную цепочку от main.
+- PR #7: https://github.com/alexalxandrov/AI/pull/7; проверенный code commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7.
+- PR #8: https://github.com/alexalxandrov/AI/pull/8; ветка agent/gpt6/math-symbolic-baseline-v0 строится поверх PR #7.
+- Не считать изменения из цепочки частью main до фактического последовательного слияния.
 
 ## Новые решения пользователя (DEC-012–DEC-015)
 - FAILED retry создаёт новую дочернюю задачу; родительская история неизменна.
@@ -71,8 +68,5 @@
 - Отмена кооперативная на безопасной контрольной точке; emergency STOP независим.
 - Первая baseline включает точную арифметику/рациональные числа, expression parsing, простые уравнения, propositional logic, explicit-rule deduction и graph path search.
 
-## Интеграция
-- PR #2–#6 открыты, не слиты; PR #7 строится поверх PR #6.
-- Новые runtime изменения не входят в main до последовательного review/merge.
-
-- Проверенный Task Runtime code commit: 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7; PR #7 остаётся открытым и не слитым.
+## Следующий шаг
+После проверки CI первого среза реализовать Simple Equations v0 отдельным модулем и отдельным versioned benchmark. Сохранять точные дроби и независимую проверку подстановкой. Не включать уравнения в арифметическую грамматику.
