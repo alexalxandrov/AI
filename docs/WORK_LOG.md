@@ -87,5 +87,5 @@
 - Добавлен origin/math/logic_benchmark.py и versioned manifest format 1.0.0 / suite 0.1.0 с 28 позитивными, негативными и resource-limit cases; benchmark дважды выполняет каждый кейс.
 - Добавлены tests/test_propositional_logic.py и экспорт API через origin.math.
 - Audit остаётся in-memory; SQLite/DurableEventBus, TUI, proof search и natural-language interpretation не подключены.
-- CI ожидает запуска на PR #10; до завершения четырёх Python jobs не заявлять тесты пройденными.
+- Push CI run 53050169289 и PR CI run 53050187258 завершились success на Python 3.11–3.14; 240/240 тестов подтверждены по Python 3.14 log, все четыре jobs прошли Unit tests, setup, doctor, platform detection и TUI smoke test.
 - PR #10 строится поверх HEAD PR #9; main не изменён.
