@@ -1,13 +1,13 @@
 # Следующая задача ORIGIN
 
 Приоритет: P0
-Статус: ready for implementation after PR #10 CI review.
+Статус: ready for implementation after PR #11 CI review.
 
 ## Task Runtime v0 — реализовано в PR #7
-- Сервис: origin/core/task_runtime.py; API экспортируется из origin.core.
-- Обеспечивает атомарный submit, lifecycle статусов, DAG persistence, event trace и provenance.
+- Сервис: origin/core/task_runtime.py; API экспортируется через origin.core.
+- Атомарный submit, lifecycle статусов, DAG persistence, event trace и provenance.
 - FAILED терминальный; повтор — новая дочерняя задача с parent_task_id.
-- В v0 нет executor/solver и параллельного исполнения; DAG хранит зависимости.
+- DAG хранит зависимости; исполнитель и параллельное выполнение в v0 не реализованы.
 - Отмена кооперативная, вызывается только на безопасной контрольной точке.
 - CI run 53046959025: success на Python 3.11–3.14, 109/109 tests; setup/doctor/platform/TUI smoke test прошли.
 
@@ -24,39 +24,36 @@
 - Benchmark format 1.0.0 / suite 0.1.0.
 - CI runs 53048705246 и 53048838253: success на Python 3.11–3.14; 202/202 теста.
 
-## Propositional Logic v0 — реализовано в PR #10, CI passed
+## Propositional Logic v0 — реализовано в PR #10
 - Parser/AST с операторами NOT, AND, XOR, OR, implication и biconditional.
-- Приоритеты и associativity заданы формальной грамматикой; identifiers case-sensitive.
-- Полный truth-table evaluation с ограничениями на variables, AST, rows и node evaluations.
-- SAT/UNSAT отделено от tautology/contradiction.
-- Независимый semantic verifier сверяет каждую строку truth table на общем AST; возвращаются in-memory OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
-- Versioned benchmark format 1.0.0 / suite 0.1.0 содержит 28 positive, negative и resource cases, каждый запускается дважды.
-- Push CI run 53050169289 и PR CI run 53050187258: success на Python 3.11–3.14; 240/240 тестов по Python 3.14 log, все setup/doctor/platform/TUI smoke test jobs прошли.
-- Подробная грамматика, ресурсные пределы, границы аудита и CLI описаны в docs/PROPOSITIONAL_LOGIC_V0.md.
+- Полный truth-table evaluation с лимитами, SAT/UNSAT и tautology/contradiction.
+- Независимая семантическая проверка всех строк на общем AST; in-memory audit records.
+- Versioned benchmark format 1.0.0 / suite 0.1.0, 28 кейсов.
+- Push CI run 53050270201 и PR CI run 53050272113: success на Python 3.11–3.14; 240/240 тестов.
 
-## Общий утверждённый объём baseline
-1. Точная арифметика и рациональные числа.
-2. Безопасный разбор математических выражений.
-3. Простые уравнения.
-4. Пропозициональная логика.
-5. Дедукция по явным правилам.
-6. Поиск пути в графах.
+## Explicit Rule Deduction v0 — реализовано в PR #11, CI pending
+- Typed Atom и Rule records; входные факты только ground.
+- Положительные range-restricted Horn clauses; переменные обозначаются ?x.
+- Детерминированный round-based forward chaining с canonical rule/fact order и set semantics.
+- Трасса каждого нового факта: применённое правило, binding map, premise fact IDs, round, conclusion fact ID.
+- Повторные выводы дедуплицируются; циклы завершаются без бесконечной генерации.
+- Независимый verifier проверяет каждый вывод и полноту fixed-point closure.
+- In-memory OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord.
+- Versioned benchmark format 1.0.0 / suite 0.1.0: 31 положительный, отрицательный, invalid и resource-limit кейс.
+- CI PR #11 ожидает завершения; не объявлять тесты пройденными до результатов четырёх Python jobs.
+- Подробная семантика, ограничения и границы описаны в docs/EXPLICIT_RULE_DEDUCTION_V0.md.
 
-## Следующий этап — Explicit Rule Deduction v0
-Реализовать минимальный проверяемый механизм вывода по явным правилам:
-- данные факты и правила — typed/declarative records, не интерпретация произвольного текста;
-- начать с ограниченной Horn-clause формы и positive facts;
-- bounded forward chaining с детерминированным порядком применения правил;
-- derivation trace для каждого нового факта: правило, входные факты, шаг, parent links;
-- обработка повторных фактов и циклов без бесконечного исполнения;
-- независимый verifier, который повторно проверяет каждый derivation step;
-- фиксированный versioned benchmark с SAT/UNSAT/derived/not-derived, negative и resource-limit cases;
-- никаких LLM, обучающих корпусов, gradient descent или скрытого model API.
+## Следующий этап — Graph Path Search v0
+Реализовать ограниченную, проверяемую работу с ориентированным/неориентированным графом:
+- typed graph / node / edge data; никаких автоматических действий над ПК;
+- deterministic BFS для невзвешенного shortest path и Dijkstra для неотрицательных весов;
+- явное определение поведения при равных стоимостях и повторных рёбрах;
+- результат содержит путь, суммарный вес, visited/expanded metrics и причину недостижимости;
+- независимый verifier проверяет существование каждого ребра и точную стоимость пути; при shortest-path claim проверяет оптимальность отдельно;
+- versioned benchmark с найденными/ненайденными путями, равными маршрутами, циклами, отрицательными весами, ошибочными входами и resource limits;
+- детерминированные лимиты узлов, рёбер и расширений.
 
-До начала реализации прочитать актуальные AGENTS.md/HANDOFF.md, PROJECT_STATE.md, DECISIONS.md и WORK_LOG.md; проверить состояние PR #10. Новую ветку строить от HEAD текущей PR-цепочки, не от main.
-
-## После Explicit Rule Deduction
-Вернуться к Graph Path Search v0: ограниченный граф, детерминированный BFS/Dijkstra там, где применимо, доказуемый path/cost output, независимая проверка и benchmark. После математической/логической baseline связать solver API с TaskRuntime в отдельном PR; не смешивать реализацию алгоритмов с TUI.
+После Graph Path Search — отдельный PR на Reasoning Integration v0: ограниченный TaskRuntime orchestration, выбор уже существующих solver/deduction/search методов, проверяемые intermediate artifacts, provenance и полный trace. Не смешивать алгоритмы, TUI и Computer Control в одном изменении.
 
 ## Ограничения
 - Готовые LLM, чужие веса, pretrained models, hidden model APIs, distillation, Gradient Descent и training on corpora запрещены.
@@ -68,4 +65,4 @@
 - Audit bundles пока только в памяти; persistence и DurableEventBus integration — отдельная задача.
 
 ## Передача следующему агенту
-Прочитать AGENTS.md/HANDOFF.md и актуальную Git-цепочку. Репозиторий является источником истины; не считать незлитые ветки частью main. Тесты не объявлять пройденными без реального CI/local run. Журнал WORK_LOG.md дополнять, не переписывать.
+Прочитать AGENTS.md/HANDOFF.md и актуальную Git-цепочку. Репозиторий — источник истины; не считать незлитые ветки частью main. Тесты не объявлять пройденными без реального CI/local run. WORK_LOG.md дополнять, не переписывать.
