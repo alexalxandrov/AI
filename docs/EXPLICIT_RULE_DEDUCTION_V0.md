@@ -1,6 +1,6 @@
 # Explicit Rule Deduction v0
 
-Status: implemented in PR #11; CI validation pending.
+Status: implemented in PR #11; push run 53051445689 and PR runs 53051450896 / 53051452027 passed on Python 3.11–3.14 (281 tests).
 
 ## Purpose
 
