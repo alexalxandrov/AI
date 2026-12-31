@@ -62,6 +62,14 @@ class PendingEventDelivery:
     attempt_count: int
 
 
+@dataclass(frozen=True, slots=True)
+class StoredEvent:
+    """An event record paired with its durable database sequence."""
+
+    sequence: int
+    event: EventRecord
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
@@ -427,6 +435,18 @@ class SQLiteStore:
             ).fetchone()
         return None if row is None else TaskGraph.from_json(row["record_json"])
 
+    def list_task_graphs(self, task_id: str) -> tuple[TaskGraph, ...]:
+        """Return a task's graphs in stable creation order."""
+        task_id = _required_filter(task_id, "task_id")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """SELECT record_json FROM task_graphs
+                   WHERE task_id = ? ORDER BY created_at ASC, graph_id ASC""",
+                (task_id,),
+            ).fetchall()
+        return tuple(TaskGraph.from_json(row["record_json"]) for row in rows)
+
     def save_operation(self, record: OperationRecord) -> None:
         if not isinstance(record, OperationRecord):
             raise TypeError("save_operation() accepts OperationRecord.")
@@ -525,6 +545,22 @@ class SQLiteStore:
     def get_provenance(self, provenance_id: str) -> ProvenanceRecord | None:
         provenance_id = _required_filter(provenance_id, "provenance_id")
         return self._get_record("provenance", "provenance_id", provenance_id, ProvenanceRecord)
+
+    def list_provenance(
+        self, *, subject_type: str, subject_id: str
+    ) -> tuple[ProvenanceRecord, ...]:
+        """Return provenance records for one subject in stable creation order."""
+        subject_type = _required_filter(subject_type, "subject_type")
+        subject_id = _required_filter(subject_id, "subject_id")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """SELECT record_json FROM provenance
+                   WHERE subject_type = ? AND subject_id = ?
+                   ORDER BY created_at ASC, provenance_id ASC""",
+                (subject_type, subject_id),
+            ).fetchall()
+        return tuple(ProvenanceRecord.from_json(row["record_json"]) for row in rows)
 
     def append_event(self, record: EventRecord) -> int:
         """Append an event and return its database sequence number."""
@@ -825,6 +861,24 @@ class SQLiteStore:
             rows = self._connection.execute(sql, tuple(parameters)).fetchall()
         return tuple(EventRecord.from_json(row["record_json"]) for row in rows)
 
+    def list_task_event_snapshots(self, task_id: str) -> tuple[StoredEvent, ...]:
+        """Return a task's event records and stable database sequence numbers."""
+        task_id = _required_filter(task_id, "task_id")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """SELECT sequence, record_json FROM events
+                   WHERE task_id = ? ORDER BY sequence ASC""",
+                (task_id,),
+            ).fetchall()
+        return tuple(
+            StoredEvent(
+                sequence=int(row["sequence"]),
+                event=EventRecord.from_json(row["record_json"]),
+            )
+            for row in rows
+        )
+
     def _get_record(self, table: str, key_column: str, key: str, model_type: type[T]) -> T | None:
         # Table and column names are fixed by internal call sites, never user input.
         with self._lock:
@@ -867,6 +921,7 @@ __all__ = [
     "SCHEMA_VERSION",
     "SQLiteStore",
     "PendingEventDelivery",
+    "StoredEvent",
     "StorageClosedError",
     "StorageConflictError",
     "StorageError",

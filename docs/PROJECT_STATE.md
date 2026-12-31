@@ -24,9 +24,8 @@
 ## Реализовано в текущей последовательности веток
 - main.py: bootstrap CLI/TUI, setup, doctor, импорт/список/проверка Markdown Skills.
 - origin/core/models.py: семь frozen data classes в шести контрактах.
-- origin/core/events.py: bounded FIFO in-process EventBus; enqueue-only publish и explicit dispatch.
+- origin/core/events.py: bounded FIFO in-process EventBus и DurableEventBus с SQLite-backed subscriptions/delivery ledger.
 - origin/core/storage.py: SQLiteStore, schema version 2, migration ledger, transactional writes, graph/provenance foreign keys, append-only records, event journal and durable consumer-delivery ledger.
-- origin/core/events.py: DurableEventBus with atomic SQLite publish, stable consumer IDs, explicit replay, persisted acknowledgements and retry; at-least-once delivery.
 - Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core.
 - Core использует только стандартную библиотеку Python; сторонних зависимостей не добавлено.
 - Computer Control остаётся выключенным по умолчанию.
@@ -40,15 +39,16 @@
 | Read-only обнаружение Kali/XFCE/X11 | Implemented; проверено в среде пользователя |
 | Typed core models | Implemented; 40 тестов пройдены в CI |
 | In-process Event Bus | Implemented; 54 теста пройдены в CI |
-| SQLite persistence | Schema v2 and durable delivery ledger are implemented in PR #6; final CI for this PR pending |
+| SQLite persistence | Schema v2 and durable delivery ledger implemented in PR #6; CI success on Python 3.11–3.14 |
 | Durable EventBus integration | Implemented in PR #6; CI success |
-| Reasoning Engine / Symbolic and Mathematical baseline | Planned |
+| Task Runtime v0 | Implemented in PR #7; CI pending |
+| Mathematical/Symbolic baseline | Approved scope; implementation planned |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
-- Durable Event Bus PR #6: GitHub Actions run 53031337965 — success; Python 3.11, 3.12, 3.13 и 3.14. Во всех четырёх jobs прошли Unit tests, Bootstrap setup, Diagnostics, Runtime platform detection и TUI smoke test.
+- Durable Event Bus PR #6: GitHub Actions run 53031337965 — success on source commit; docs update run 53031463278 — success; Python 3.11, 3.12, 3.13 и 3.14. Во всех четырёх jobs прошли Unit tests, Bootstrap setup, Diagnostics, Runtime platform detection и TUI smoke test.
 - PR #2: run 53027566625 — success на Python 3.11–3.14.
 - Typed models: run 53028585938 — success на Python 3.11–3.14; 40 тестов.
 - Event Bus: run 53029060686 — success на Python 3.11–3.14; 54 теста.
@@ -61,3 +61,14 @@
 - PR #2–#5 открыты и не слиты; их ветки образуют цепочку от main.
 - PR #6 строится поверх agent/gpt6/sqlite-persistence и не входит в main до последовательного review/merge.
 - Не считать изменения из цепочки частью main до фактического слияния.
+
+
+## Новые решения пользователя (DEC-012–DEC-015)
+- FAILED retry создаёт новую дочернюю задачу; родительская история неизменна.
+- Task Runtime v0 работает последовательно; параллельное выполнение отложено до baseline.
+- Отмена кооперативная на безопасной контрольной точке; emergency STOP независим.
+- Первая baseline включает точную арифметику/рациональные числа, expression parsing, простые уравнения, propositional logic, explicit-rule deduction и graph path search.
+
+## Интеграция
+- PR #2–#6 открыты, не слиты; PR #7 строится поверх PR #6.
+- Новые runtime изменения не входят в main до последовательного review/merge.

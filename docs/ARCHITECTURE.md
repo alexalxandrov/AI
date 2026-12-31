@@ -36,7 +36,7 @@
 
 ## 4. Поток решения
 
-Пользователь → TUI → Task Model → Reasoning Orchestrator → инструменты/поиск → Verification → результат + Provenance → TUI.
+Пользователь → TUI/CLI → TaskRuntime → SQLite + durable event log → Reasoning Orchestrator → математические/символьные/поисковые engines → Verification → Provenance → результат. TaskRuntime отвечает только за приём задачи, lifecycle, DAG и trace; он не исполняет solver и не запускает параллельные ветви в v0.
 
 Computer Control использует отдельный путь: цель → UI Observation → Action Plan → Preconditions → Policy Check → Approval Gate → OS Adapter → Postcondition Check → Audit.
 
@@ -46,13 +46,13 @@ Computer Control использует отдельный путь: цель → 
 
 Событие содержит ID, время, task/correlation ID, компонент, тип, payload и ссылки provenance. UI отображает только события, созданные реальными операциями.
 
-Типизированные контракты первого ядра расположены в origin/core/models.py. In-process EventBus — origin/core/events.py; publish выполняет enqueue, delivery callbacks — через явный dispatch_pending. Контракт описан в docs/EVENT_BUS.md и docs/CORE_DATA_MODELS.md.
+Типизированные контракты первого ядра расположены в origin/core/models.py. In-process EventBus остаётся тестовым/локальным механизмом. DurableEventBus — origin/core/events.py — записывает событие и fan-out deliveries в SQLite до выдачи publish receipt; consumers подтверждают доставку отдельной транзакцией. Контракт описан в docs/EVENT_BUS.md и docs/DURABLE_EVENT_BUS.md.
 
 ## 6. Хранение
 
-SQLite persistence находится в origin/core/storage.py и экспортируется через origin.core.SQLiteStore. Схема версионируется migration ledger; каждая миграция транзакционная. Typed model JSON хранится вместе с нормализованными indexed columns; graph nodes/edges сохраняются атомарно, события append-only и получают sequence. Внешние связи контролируются foreign keys. Полный контракт и API описаны в docs/SQLITE_STORAGE.md.
+SQLite persistence находится в origin/core/storage.py и экспортируется через origin.core.SQLiteStore. Схема версионируется migration ledger; каждая миграция транзакционная. Typed model JSON хранится вместе с нормализованными indexed columns; graph nodes/edges сохраняются атомарно, события append-only и получают sequence. Durable consumer registry и delivery ledger хранят статусы pending/acknowledged. Внешние связи контролируются foreign keys. Полный контракт и API описаны в docs/SQLITE_STORAGE.md.
 
-EventBus пока не пишет в SQLite автоматически; его in-memory queue/history не являются durable log. Интеграция delivery + persistent event log требует отдельного этапа проектирования и тестов. TUI также пока не подключён к storage/EventBus.
+TaskRuntime в origin/core/task_runtime.py связывает TaskEnvelope, TaskGraph, SQLiteStore, DurableEventBus и ProvenanceRecord. Изменение статуса, создание графа и публикация соответствующего события выполняются в общей SQLite-транзакции. Контракт описан в docs/TASK_RUNTIME.md. TUI и solver пока не подключены.
 
 ## 7. ОС и отказоустойчивость
 

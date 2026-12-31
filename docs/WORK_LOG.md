@@ -47,3 +47,12 @@
 - Добавлен tests/test_durable_events.py. Итоговый test count и CI conclusion будут внесены после выполнения workflow; пока эти тесты не объявлены пройденными.
 
 - CI PR #6: run 53031337965 завершился success на Python 3.11–3.14; все четыре matrix jobs прошли Unit tests, setup, doctor, platform detection и TUI smoke test. Логи не раскрывают сводный test count в доступном API; количество здесь не выдумывается.
+
+
+## 2026-12-31 — Task Runtime v0 (PR #7)
+- Зафиксированы решения пользователя DEC-012–DEC-015: retry FAILED как новая child task, sequential v0, cooperative cancellation, mathematical/symbolic benchmark scope.
+- Добавлен origin/core/task_runtime.py с submit, status lifecycle, child retries, task graph persistence, cancellation-at-safe-checkpoint, ordered trace recovery.
+- Добавлены read APIs SQLiteStore для task graphs, task provenance и event records с DB sequence.
+- Submit, status transition и graph creation связывают storage, provenance и durable event в общей транзакции; ошибки события откатывают изменения.
+- Добавлены 20 тестов в tests/test_task_runtime.py. CI для PR #7 ещё не завершён; до workflow результата тесты не объявляются пройденными.
+- TUI, solver, parallel executor и Computer Control не подключались.
