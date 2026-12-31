@@ -318,6 +318,30 @@ class ForwardChainingTests(unittest.TestCase):
         with self.assertRaises(DeductionLimitError):
             deduce(facts, rules, limits=DeductionLimits(max_derivations=1))
 
+    def test_limits_atom_arity(self):
+        with self.assertRaises(DeductionLimitError):
+            deduce(
+                [Atom("wide", tuple(f"v{index}" for index in range(17)))],
+                [],
+            )
+
+    def test_limits_total_program_terms(self):
+        with self.assertRaises(DeductionLimitError):
+            deduce(
+                [Atom("edge", ("a", "b")), Atom("edge", ("c", "d"))],
+                [],
+                limits=DeductionLimits(max_total_terms=3),
+            )
+
+    def test_metrics_include_program_size(self):
+        result = deduce(
+            [Atom("seed", ("a",))],
+            [Rule("r_seed_p", (Atom("seed", ("?x",)),), Atom("p", ("?x",)))],
+        )
+        self.assertEqual(result.metrics.program_atom_count, 3)
+        self.assertEqual(result.metrics.program_term_count, 3)
+        self.assertEqual(result.metrics.max_atom_arity, 1)
+
     def test_limits_must_be_positive_integers(self):
         with self.assertRaises(ValueError):
             DeductionLimits(max_rounds=0)
@@ -403,9 +427,9 @@ class DeductionBenchmarkTests(unittest.TestCase):
             if not item.passed
         ]
         self.assertTrue(report.success, json.dumps(failures, ensure_ascii=False))
-        self.assertEqual(report.total, 31)
-        self.assertEqual(report.passed, 31)
-        self.assertEqual(report.deterministic, 31)
+        self.assertEqual(report.total, 33)
+        self.assertEqual(report.passed, 33)
+        self.assertEqual(report.deterministic, 33)
 
     def test_rejects_unsupported_format_version(self):
         manifest = load_manifest(MANIFEST)
