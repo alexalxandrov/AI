@@ -3,26 +3,36 @@
 Приоритет: P0
 Статус: ready
 
-## Часть A — проверить текущий platform bootstrap и handoff
-1. Запустить python -m unittest discover -s tests -v.
-2. Запустить python main.py setup, python main.py doctor и python main.py platform.
-3. Проверить миграцию config v2 → v3 на fixture и сохранение пользовательских параметров.
-4. На основной Kali-машине зафиксировать read-only данные: distro ID/PRETTY_NAME из /etc/os-release; XDG_SESSION_TYPE; XDG_CURRENT_DESKTOP/DESKTOP_SESSION; наличие DISPLAY и WAYLAND_DISPLAY.
-5. Не устанавливать пакеты и не менять настройки ОС. Записать реальные результаты в PROJECT_STATE.md и WORK_LOG.md.
+## Завершённая проверка bootstrap на основной машине
+Результаты пользовательского запуска за 2026-12-31 записаны в `PROJECT_STATE.md` и `WORK_LOG.md`.
+- 9/9 unit tests пройдены на Python 3.14.10.
+- setup, doctor, platform и TUI startup/exit выполнены.
+- Среда обнаружена как Kali GNU/Linux Rolling / XFCE / X11.
+- Компьютер не менялся; Computer Control остался выключен.
+- Сырые XDG/DISPLAY/WAYLAND_DISPLAY не были выведены, но фактическая DE/session определена приложением.
+- До начала разработки проверить, что PR CI с checkout/setup-python v7 проходит Python 3.11–3.14. Предыдущий run `53024960588` остановился на checkout из-за несовместимости actions/checkout@v4 с SHA-256 репозиторием.
 
-## Часть B — фундаментальные типизированные модели
-Создать:
-- TaskEnvelope;
-- TaskNode / TaskGraph;
-- OperationRecord;
-- VerificationRecord;
-- ProvenanceRecord;
-- EventRecord.
+## Следующая инженерная задача — фундаментальные типизированные модели
+Создать без внешних LLM и без новых зависимостей, если стандартной библиотеки достаточно:
+- `TaskEnvelope`;
+- `TaskNode` / `TaskGraph`;
+- `OperationRecord`;
+- `VerificationRecord`;
+- `ProvenanceRecord`;
+- `EventRecord`.
 
-Критерии: JSON round-trip; валидация обязательных полей/статусов; стабильные ID/timestamp; тесты корректных и некорректных данных; отсутствие зависимостей от готовых LLM. Затем реализовать Event Bus с task_id/correlation_id и SQLite storage с миграциями.
+Критерии приёмки:
+1. JSON round-trip для каждой модели.
+2. Валидация обязательных полей, типов, статусов и связей между узлами.
+3. Стабильная сериализация ID и timestamp; время в UTC с явной timezone.
+4. Отдельные позитивные и негативные тесты, включая циклические графы и ссылки на отсутствующие узлы.
+5. Модели не импортируют и не вызывают готовые LLM.
+6. Сначала модели и контракты; Event Bus и SQLite storage — следующие отдельные этапы после проверки моделей.
 
 ## Ограничения
-Не реализовывать клики и клавиатурный ввод до общего DesktopAdapter, permission diagnostics и conformance-тестов read-only observation. Не начинать собственную нейросеть раньше измеримой математической/символической baseline.
+- Не реализовывать клики и клавиатурный ввод до общего DesktopAdapter, permission diagnostics и conformance-тестов read-only observation.
+- Не начинать собственную нейросеть раньше измеримой математической/символической baseline.
+- Не добавлять зависимости, если задачу можно решить стандартной библиотекой Python.
 
 ## Передача следующему агенту
 Обновить PROJECT_STATE.md, DECISIONS.md (только при новом решении), WORK_LOG.md и NEXT_TASK.md. Указать тесты, branch, commit и PR. Не заявлять о проверках, которые не запускались.

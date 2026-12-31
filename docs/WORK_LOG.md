@@ -21,3 +21,17 @@
 - Добавляются переносимые handoff-файлы для ChatGPT, Claude и иных агентов.
 - Конфигурация обновляется до schema v3 с сохранением пользовательских параметров.
 - После сохранения текущего пакета тесты должны быть запущены; до фактического запуска результат неизвестен.
+
+## 2026-12-31 — Приём результатов проверки основной Kali-машины
+Источник: пользовательский файл `OUT.txt`, сохранённый в репозитории коммитом `a0a5eb32b1e945367935f523f048ec8b4cf6d05b55ff04b4b0b565ae61960ba9`.
+- Подтверждён локальный clone репозитория и чистое состояние ветки `main` на SHA `fa40bba` в момент запуска.
+- Python 3.14.10.
+- `python3 -m unittest discover -s tests -v`: 9/9 tests passed, включая обнаружение Kali/X11, приоритет Wayland над XWayland, TTY, macOS, миграцию v2→v3 и импорт Skills.
+- `python3 main.py setup`: каталоги и базовая конфигурация созданы; системные пакеты/настройки ОС не изменялись.
+- `doctor`: конфигурация, registry, целевые платформы, Python и текущая среда диагностированы; reasoning engine отсутствует ожидаемо; Computer Control disabled.
+- `platform`: Linux / Kali GNU/Linux Rolling; DE=XFCE; session=x11; GUI=yes.
+- TUI startup и штатный `exit` проверены.
+- По выводу приложения подтверждена реальная среда Kali/XFCE/X11. Сырые значения XDG/DISPLAY/WAYLAND_DISPLAY не присутствуют в OUT.txt и отдельно не фиксировались.
+- GitHub Actions run `53024960588`: все три job остановились на checkout до установки Python/тестов с ошибкой `mismatched algorithms: client sha1; server sha256`. Это ошибка совместимости checkout action с SHA-256 Git repository, а не провал тестов.
+- В PR workflow обновляется до `actions/checkout@v7` и `actions/setup-python@v7`, в матрицу добавляется Python 3.14. Результат нового CI ожидать; pass заранее не заявлять.
+
