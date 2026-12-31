@@ -258,6 +258,7 @@ class _Parser:
         self.index = 0
         self.nesting = 0
         self.node_count = 0
+        self.implication_depth = 0
         self.variables: set[str] = set()
 
     @property
@@ -305,11 +306,20 @@ class _Parser:
         return node
 
     def _implication(self) -> FormulaNode:
-        node = self._disjunction()
-        if self.current.kind == "IMPLIES":
-            operator = self._advance().lexeme
-            node = self._new_node(BinaryNode(operator, node, self._implication()))
-        return node
+        self.implication_depth += 1
+        if self.implication_depth > self.limits.max_ast_depth:
+            self.implication_depth -= 1
+            raise LogicLimitError(
+                f"implication nesting exceeds limit {self.limits.max_ast_depth}."
+            )
+        try:
+            node = self._disjunction()
+            if self.current.kind == "IMPLIES":
+                operator = self._advance().lexeme
+                node = self._new_node(BinaryNode(operator, node, self._implication()))
+            return node
+        finally:
+            self.implication_depth -= 1
 
     def _disjunction(self) -> FormulaNode:
         node = self._exclusive()
