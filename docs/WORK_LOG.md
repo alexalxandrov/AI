@@ -101,6 +101,6 @@
 - Добавлен origin/math/deduction_benchmark.py и manifest format 1.0.0 / suite 0.1.0 с 33 positive, negative, invalid-program и resource-limit case; каждый case выполняется дважды.
 - Добавлены tests/test_deduction.py, API exports через origin.math и docs/EXPLICIT_RULE_DEDUCTION_V0.md.
 - Обновлены README, PROJECT_STATE.md и NEXT_TASK.md; следующий этап — Graph Path Search v0.
-- CI PR #11 ожидает запуска/завершения; тесты пока не объявлять пройденными.
+- Push CI run 53051445689 и PR CI runs 53051450896 / 53051452027 завершились success на Python 3.11–3.14; 281/281 тестов подтверждены по Python 3.14 log, во всех четырёх jobs прошли setup, doctor, platform detection и TUI smoke test.
 - Audit records возвращаются в памяти; SQLite/DurableEventBus, TaskRuntime и TUI не интегрированы.
 - PR #11 строится поверх PR #10; main не изменён.
