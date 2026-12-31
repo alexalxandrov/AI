@@ -115,6 +115,8 @@ class DeductionLimits:
     max_facts: int = 4096
     max_rules: int = 256
     max_rule_premises: int = 16
+    max_atom_arity: int = 16
+    max_total_terms: int = 65536
     max_rounds: int = 128
     max_rule_matches: int = 65536
     max_rule_applications: int = 32768
@@ -125,6 +127,8 @@ class DeductionLimits:
             "max_facts",
             "max_rules",
             "max_rule_premises",
+            "max_atom_arity",
+            "max_total_terms",
             "max_rounds",
             "max_rule_matches",
             "max_rule_applications",
@@ -202,6 +206,9 @@ class DerivationStep:
 class DeductionMetrics:
     initial_fact_count: int
     rule_count: int
+    program_atom_count: int
+    program_term_count: int
+    max_atom_arity: int
     final_fact_count: int
     derivation_count: int
     rounds: int
@@ -212,6 +219,9 @@ class DeductionMetrics:
         return {
             "initial_fact_count": self.initial_fact_count,
             "rule_count": self.rule_count,
+            "program_atom_count": self.program_atom_count,
+            "program_term_count": self.program_term_count,
+            "max_atom_arity": self.max_atom_arity,
             "final_fact_count": self.final_fact_count,
             "derivation_count": self.derivation_count,
             "rounds": self.rounds,
@@ -288,6 +298,27 @@ def _check_program(
         if len(rule.premises) > limits.max_rule_premises:
             raise DeductionLimitError(
                 f"rule {rule.rule_id!r} has more than {limits.max_rule_premises} premises."
+            )
+
+    program_atoms = [
+        *fact_items,
+        *(
+            atom
+            for rule in rule_items
+            for atom in (*rule.premises, rule.conclusion)
+        ),
+    ]
+    total_terms = 0
+    for atom in program_atoms:
+        arity = len(atom.arguments)
+        if arity > limits.max_atom_arity:
+            raise DeductionLimitError(
+                f"atom arity {arity} exceeds limit {limits.max_atom_arity}."
+            )
+        total_terms += arity
+        if total_terms > limits.max_total_terms:
+            raise DeductionLimitError(
+                f"program term count exceeds limit {limits.max_total_terms}."
             )
 
     arities: dict[str, int] = {}
@@ -439,9 +470,20 @@ def deduce(
             known_by_atom[atom] = record
             derivations.append(step)
 
+    program_atoms = [
+        *initial_facts,
+        *(
+            atom
+            for rule in ordered_rules
+            for atom in (*rule.premises, rule.conclusion)
+        ),
+    ]
     metrics = DeductionMetrics(
         initial_fact_count=len(initial_facts),
         rule_count=len(ordered_rules),
+        program_atom_count=len(program_atoms),
+        program_term_count=sum(len(atom.arguments) for atom in program_atoms),
+        max_atom_arity=max((len(atom.arguments) for atom in program_atoms), default=0),
         final_fact_count=len(records),
         derivation_count=len(derivations),
         rounds=rounds,
