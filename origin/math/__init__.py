@@ -1,6 +1,26 @@
-"""Exact arithmetic, symbolic equations, and propositional logic for ORIGIN."""
+"""Exact arithmetic, symbolic solvers, logic, and deduction for ORIGIN."""
 
 from .audit import AuditedEvaluation, AuditVerificationError, evaluate_audited
+from .deduction import (
+    Atom,
+    DeductionError,
+    DeductionLimitError,
+    DeductionMetrics,
+    DeductionResult,
+    DeductionSyntaxError,
+    DeductionLimits,
+    DerivationStep,
+    FactRecord,
+    Rule,
+    deduce,
+    fact_identifier,
+)
+from .deduction_audit import (
+    AuditedDeduction,
+    DeductionAuditError,
+    deduce_audited,
+    verify_deduction_result,
+)
 from .equation_audit import (
     AuditedEquationSolution,
     EquationAuditError,
@@ -61,11 +81,21 @@ from .parser import (
 from .rational import Rational, RationalError
 
 __all__ = [
+    "Atom",
+    "AuditedDeduction",
     "AuditedEquationSolution",
     "AuditedEvaluation",
     "AuditedLogicResult",
     "AuditVerificationError",
     "BinaryNode",
+    "DeductionAuditError",
+    "DeductionError",
+    "DeductionLimitError",
+    "DeductionMetrics",
+    "DeductionResult",
+    "DeductionSyntaxError",
+    "DeductionLimits",
+    "DerivationStep",
     "DivisionByZeroError",
     "EquationAuditError",
     "EquationDivisionByZeroError",
@@ -85,6 +115,7 @@ __all__ = [
     "ExpressionEvaluationError",
     "ExpressionLimitError",
     "ExpressionSyntaxError",
+    "FactRecord",
     "FormulaClassification",
     "FormulaNode",
     "LinearForm",
@@ -100,11 +131,15 @@ __all__ = [
     "ParsedLinearEquation",
     "Rational",
     "RationalError",
+    "Rule",
     "Token",
     "TruthTableRow",
     "VariableNode",
+    "deduce",
+    "deduce_audited",
     "evaluate_audited",
     "evaluate_expression",
+    "fact_identifier",
     "parse_expression",
     "parse_formula",
     "parse_linear_equation",
@@ -112,5 +147,6 @@ __all__ = [
     "solve_linear_equation",
     "solve_logic_audited",
     "solve_propositional_logic",
+    "verify_deduction_result",
     "verify_logic_result",
 ]
