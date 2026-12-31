@@ -125,6 +125,20 @@ class ForwardChainingTests(unittest.TestCase):
         self.assertEqual(len(step.premise_fact_ids), 2)
         self.assertEqual(step.conclusion_fact_id, fact_identifier(Atom("eligible", ("alice",))))
 
+    def test_same_fact_may_satisfy_multiple_rule_premises(self):
+        result = deduce(
+            [Atom("parent", ("alice", "bob"))],
+            [
+                Rule(
+                    "r_shared_parent",
+                    (Atom("parent", ("?x", "?z")), Atom("parent", ("?y", "?z"))),
+                    Atom("sibling", ("?x", "?y")),
+                )
+            ],
+        )
+        self.assertTrue(result.contains(Atom("sibling", ("alice", "alice"))))
+        self.assertEqual(result.metrics.derivation_count, 1)
+
     def test_repeated_variable_must_match_same_term(self):
         result = deduce(
             [Atom("pair", ("alice", "bob"))],
