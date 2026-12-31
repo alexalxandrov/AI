@@ -97,7 +97,8 @@
 - Resource limits: facts, rules, premises per rule, rounds, match attempts, successful rule applications, derivations.
 - Добавлен origin/math/deduction_audit.py: отдельный reference matcher проверяет все derivation steps и premise provenance, затем независимо проверяет fixed-point closure.
 - Добавлены in-memory OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
-- Добавлен origin/math/deduction_benchmark.py и manifest format 1.0.0 / suite 0.1.0 с 31 positive, negative, invalid-program и resource-limit case; каждый case выполняется дважды.
+- Дополнительно ограничены max atom arity и total program term count; program-size metrics включены в результат и independent verifier.
+- Добавлен origin/math/deduction_benchmark.py и manifest format 1.0.0 / suite 0.1.0 с 33 positive, negative, invalid-program и resource-limit case; каждый case выполняется дважды.
 - Добавлены tests/test_deduction.py, API exports через origin.math и docs/EXPLICIT_RULE_DEDUCTION_V0.md.
 - Обновлены README, PROJECT_STATE.md и NEXT_TASK.md; следующий этап — Graph Path Search v0.
 - CI PR #11 ожидает запуска/завершения; тесты пока не объявлять пройденными.
