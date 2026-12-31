@@ -17,7 +17,7 @@
 
 ## Mathematical/Symbolic Baseline
 
-Текущий первый срез содержит точную рациональную арифметику, ограниченный парсер выражений и versioned benchmark:
+Текущий первый срез содержит точную рациональную арифметику, ограниченный парсер арифметических выражений и versioned benchmark:
 
     python -m origin.math.benchmark --manifest benchmarks/math-v0/manifest.json
 
@@ -25,7 +25,11 @@
 
     python -m origin.math.equation_benchmark --manifest benchmarks/equations-v0/manifest.json
 
-Форматы, грамматики, ограничения и статусы реализации описаны в docs/MATH_SYMBOLIC_BASELINE.md и docs/SIMPLE_EQUATIONS_V0.md. Логика, дедукция и графовый поиск добавляются отдельными проверяемыми этапами.
+Пропозициональная логика с полным перебором таблицы истинности и независимой проверкой:
+
+    python -m origin.math.logic_benchmark --manifest benchmarks/propositional-logic-v0/manifest.json
+
+Форматы, грамматики, ограничения и статусы реализации описаны в docs/MATH_SYMBOLIC_BASELINE.md, docs/SIMPLE_EQUATIONS_V0.md и docs/PROPOSITIONAL_LOGIC_V0.md. Дедукция и графовый поиск добавляются отдельными проверяемыми этапами.
 
 ## Интерфейс
 
@@ -70,7 +74,7 @@ Kali Linux — основная Linux-среда разработки и пер�
 - CONSTITUTION.md — конституция.
 - REQUIREMENTS.md — технические требования.
 - ARCHITECTURE.md — архитектура.
-- MATH_SYMBOLIC_BASELINE.md и SIMPLE_EQUATIONS_V0.md — математика, уравнения, грамматики и benchmark.
+- MATH_SYMBOLIC_BASELINE.md, SIMPLE_EQUATIONS_V0.md и PROPOSITIONAL_LOGIC_V0.md — математика, уравнения, логика, грамматики и benchmarks.
 - REASONING_PROTOCOL.md — протокол рассуждения.
 - TUI_SPEC.md — спецификация TUI.
 - ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.
