@@ -29,11 +29,13 @@
 - GitHub Actions первоначально не смог выполнить checkout из-за SHA-1 client / SHA-256 server. Исправление внесено в PR #2.
 - PR #2 CI run 53027566625 прошёл Python 3.11–3.14 полностью.
 
-## 2026-12-31 — Типизированные модели ядра данных (пакет в отдельном PR)
-- Добавлены origin/core/models.py и экспорт моделей из origin.core.
-- Реализованы TaskEnvelope, TaskNode, TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
-- Модели используют только стандартную библиотеку Python; JSON поля ограничены безопасными JSON-типами и рекурсивно заморожены.
-- Реализованы детерминированные JSON методы, UUID4 ID при создании, UTC нормализация timestamp, SHA-256 checks, enum/status validation, временные инварианты OperationRecord, проверка ссылок и циклов TaskGraph.
-- Добавлены отдельные позитивные/негативные тесты в tests/test_models.py.
-- Обновлены ARCHITECTURE.md, PROJECT_STATE.md, NEXT_TASK.md; полный контракт вынесен в CORE_DATA_MODELS.md.
-- CI и локальный прогон моделей для этого commit на момент записи ещё не завершены; не считать модели verified до получения результатов.
+## 2026-12-31 — Типизированные модели ядра данных
+- Добавлены origin/core/models.py и публичные экспорты из origin.core.
+- Реализованы семь frozen dataclasses: TaskEnvelope, TaskNode, TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord.
+- Модели используют только стандартную библиотеку Python; JSON-поля проверяются и рекурсивно замораживаются.
+- Реализованы JSON round-trip, канонически стабильная сериализация, UUID4 ID при создании, UTC-нормализация timestamp, SHA-256 checks, enum/status validation, временные инварианты OperationRecord, проверка ссылок и циклов TaskGraph.
+- Добавлены 31 тест модели (положительные/отрицательные кейсы); вместе с 9 bootstrap-тестами полный набор составляет 40 тестов.
+- Обновлены ARCHITECTURE.md, PROJECT_STATE.md, NEXT_TASK.md; контракт описан в CORE_DATA_MODELS.md.
+- CI run 53028585938 завершился success на Python 3.11, 3.12, 3.13 и 3.14. Все 40 тестов пройдены; setup, doctor, platform и TUI smoke test также успешны.
+- Кодовый commit: 1dbc56ea6859646a5cb1601d22f9318f8e0f212ff98978b6ee3f5b9b2aa8a6d1; workflow включения agent-веток: 8da2c4fb35407519fb28d4fe9f74db2a089116bcf766e031790082e5ac343924.
+- PR #3: https://github.com/alexalxandrov/AI/pull/3, branch agent/gpt6/typed-core-models. Основан на PR #2, поэтому порядок интеграции: сначала PR #2 в main, затем обновить base PR #3 на main и провести его финальную проверку.
