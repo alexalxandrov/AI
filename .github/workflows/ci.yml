@@ -18,10 +18,14 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - name: Checkout
+      - name: Checkout main on push
+        if: github.event_name == 'push'
         uses: actions/checkout@v4
         with:
           ref: main
+      - name: Checkout pull request code
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
