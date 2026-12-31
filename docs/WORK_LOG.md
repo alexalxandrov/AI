@@ -6,18 +6,12 @@
 - Создан root main.py с setup, doctor, базовым русским TUI и импортом Markdown Skills.
 - Добавлены конституция, архитектура, требования, security, provenance, reasoning/TUI, action protocol и roadmap.
 - Создан и слит PR #1.
-- Базовый bootstrap ранее был описан как проверенный тремя тестами; это относится только к предыдущему состоянию.
-
-## 2026-12-31 — Целевые платформы Computer Control
-- В main записаны Linux X11, Linux Wayland и macOS.
-- Добавлена спецификация DesktopAdapter и Platform Support.
-- Конфигурация обновлена до schema v2; Computer Control остаётся выключенным.
 
 ## 2026-12-31 — Kali Linux и межагентная передача
 - Подтверждена основная Linux-машина Kali Linux.
 - Read-only runtime detection определила Kali GNU/Linux Rolling / XFCE / X11.
 - Пользовательская проверка: Python 3.14.10, 9/9 bootstrap tests, setup/doctor/platform и TUI startup/exit.
-- PR #2 обновил CI на SHA-256-совместимые GitHub Actions; Python 3.11–3.14 проверены.
+- PR #2 исправил SHA-256 checkout; CI Python 3.11–3.14 прошёл.
 
 ## 2026-12-31 — Типизированные модели ядра данных
 - Реализованы TaskEnvelope, TaskNode, TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
@@ -25,15 +19,18 @@
 - PR #3: https://github.com/alexalxandrov/AI/pull/3.
 
 ## 2026-12-31 — In-process Event Bus
-- Реализован bounded FIFO EventBus с enqueue-only publish, explicit dispatch, фильтрами, изоляцией callback failures, close/drain и ограниченной in-memory history.
+- Реализован bounded FIFO EventBus с enqueue-only publish, explicit dispatch, фильтрами, изоляцией callback failures, close/drain и bounded in-memory history.
 - 54/54 теста CI прошли на Python 3.11–3.14; setup, doctor, platform и TUI smoke test прошли.
 - PR #4: https://github.com/alexalxandrov/AI/pull/4.
 
-## 2026-12-31 — SQLite persistence (пакет в PR #5)
+## 2026-12-31 — SQLite persistence
 - Добавлен origin/core/storage.py с SQLiteStore и schema migration v1.
-- Реализованы транзакции BEGIN IMMEDIATE, вложенные SAVEPOINT, миграционный ledger, FK и индексы.
-- Typed records хранятся как canonical JSON плюс нормализованные индексные поля.
-- Добавлены round-trip, atomic graph writes, append-only operations/verifications/provenance/events, explicit overwrite for TaskEnvelope, sequence ordering for events, integrity checks.
-- Добавлены тесты тестовой БД, rollback, nested transactions, reopen, concurrent event appends, FK and schema-version compatibility.
-- SQLite не подключён автоматически к EventBus и TUI.
-- Код/тесты/документы отправляются отдельным PR поверх PR #4; CI результата пока нет.
+- Реализованы миграционный ledger, внешние ключи, индексы, BEGIN IMMEDIATE и вложенные SAVEPOINT.
+- Typed records сохраняются как canonical JSON плюс индексируемые SQL-поля.
+- TaskGraph и все relations записываются атомарно; operations/verifications/provenance/events append-only; TaskEnvelope перезаписывается только с overwrite=True.
+- Event records получают возрастающий database sequence; доступны фильтры по task_id/correlation_id/event_type.
+- Добавлены integrity_check и foreign_key_check; протестированы rollback, reopen и параллельная запись событий.
+- Добавлены 21 storage tests; полный набор — 75 тестов.
+- GitHub Actions run 53029744640 завершился success на Python 3.11, 3.12, 3.13 и 3.14. На Python 3.14 log подтверждает 75/75 tests; все четыре matrix jobs также успешно выполнили setup, doctor, platform и TUI smoke test.
+- Commit проверенного кода: 7f63547643f2ff628a6200403fc7470b265575cf6adfbe89a14627cd8e3bb72a.
+- PR #5: https://github.com/alexalxandrov/AI/pull/5, branch agent/gpt6/sqlite-persistence. Основан на PR #4; слияния ещё не было.

@@ -26,8 +26,8 @@
 - origin/core/models.py: семь frozen data classes в шести контрактах.
 - origin/core/events.py: bounded FIFO in-process EventBus; enqueue-only publish и explicit dispatch.
 - origin/core/storage.py: SQLiteStore, schema version 1, migration ledger, transactional writes, graph and provenance foreign keys, append-only records and sequence-ordered event journal.
-- Публичные API экспортируются из origin.core.
-- Стандартная библиотека Python; сторонних зависимостей для core не добавлено.
+- Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core.
+- Core использует только стандартную библиотеку Python; сторонних зависимостей не добавлено.
 - Computer Control остаётся выключенным по умолчанию.
 
 ## Статус компонентов
@@ -39,14 +39,17 @@
 | Read-only обнаружение Kali/XFCE/X11 | Implemented; проверено в среде пользователя |
 | Typed core models | Implemented; 40 тестов пройдены в CI |
 | In-process Event Bus | Implemented; 54 теста пройдены в CI |
-| SQLite persistence | Implemented in code; storage tests/CI pending |
+| SQLite persistence | Implemented; 75 тестов пройдены в CI на Python 3.11–3.14 |
+| Durable EventBus integration | Planned |
 | Reasoning Engine / Symbolic and Mathematical baseline | Planned |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
-## Проверенные CI результаты
+## CI
 - PR #2: run 53027566625 — success на Python 3.11–3.14.
 - Typed models: run 53028585938 — success на Python 3.11–3.14; 40 тестов.
 - Event Bus: run 53029060686 — success на Python 3.11–3.14; 54 теста.
-- SQLite storage PR #5: проверки ожидают завершения; до результата не объявлять storage verified.
+- SQLite persistence: run 53029744640 для commit 7f63547643f2ff628a6200403fc7470b265575cf6adfbe89a14627cd8e3bb72a — success на Python 3.11–3.14; 75/75 тестов подтверждены по Python 3.14 log, все четыре matrix jobs прошли.
+- Во всех четырёх SQLite matrix jobs также прошли setup, doctor, platform и TUI smoke test.
+- PR #5: https://github.com/alexalxandrov/AI/pull/5. Он основан на PR #4; слияния в main ещё не было.
