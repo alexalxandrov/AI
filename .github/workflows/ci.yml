@@ -1,0 +1,36 @@
+name: ORIGIN validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    name: Python \${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: \${{ matrix.python-version }}
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Bootstrap setup
+        run: python main.py setup
+      - name: Diagnostics
+        run: python main.py doctor
+      - name: Runtime platform detection
+        run: python main.py platform
+      - name: TUI smoke test
+        run: printf 'status\ntrace\nexit\n' | python main.py
