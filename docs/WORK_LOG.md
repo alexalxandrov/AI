@@ -89,3 +89,17 @@
 - Audit остаётся in-memory; SQLite/DurableEventBus, TUI, proof search и natural-language interpretation не подключены.
 - Push CI run 53050169289 и PR CI run 53050187258 завершились success на Python 3.11–3.14; 240/240 тестов подтверждены по Python 3.14 log, все четыре jobs прошли Unit tests, setup, doctor, platform detection и TUI smoke test.
 - PR #10 строится поверх HEAD PR #9; main не изменён.
+
+## 2026-12-31 — Explicit Rule Deduction v0 (PR #11)
+- Добавлен origin/math/deduction.py: typed Atom и Rule, ground facts, positive range-restricted Horn clauses.
+- Реализован bounded round-based forward chaining; правила и факты канонизируются, conclusion set deduplicates repeated heads, cycles terminate by set semantics.
+- Каждая derivation step сохраняет rule_id, variable bindings, ordered premise fact IDs, round number и stable conclusion fact ID.
+- Resource limits: facts, rules, premises per rule, rounds, match attempts, successful rule applications, derivations.
+- Добавлен origin/math/deduction_audit.py: отдельный reference matcher проверяет все derivation steps и premise provenance, затем независимо проверяет fixed-point closure.
+- Добавлены in-memory OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
+- Добавлен origin/math/deduction_benchmark.py и manifest format 1.0.0 / suite 0.1.0 с 31 positive, negative, invalid-program и resource-limit case; каждый case выполняется дважды.
+- Добавлены tests/test_deduction.py, API exports через origin.math и docs/EXPLICIT_RULE_DEDUCTION_V0.md.
+- Обновлены README, PROJECT_STATE.md и NEXT_TASK.md; следующий этап — Graph Path Search v0.
+- CI PR #11 ожидает запуска/завершения; тесты пока не объявлять пройденными.
+- Audit records возвращаются в памяти; SQLite/DurableEventBus, TaskRuntime и TUI не интегрированы.
+- PR #11 строится поверх PR #10; main не изменён.
