@@ -52,13 +52,13 @@
 | Mathematical/Symbolic baseline | Rational and expression parser in PR #8; 153/153 tests passed on Python 3.11–3.14 |
 | Simple Equations v0 | Implemented in PR #9; 202/202 tests passed in CI on Python 3.11–3.14 |
 | Propositional Logic v0 | Implemented in PR #10; 240/240 tests passed in CI on Python 3.11–3.14 |
-| Explicit Rule Deduction v0 | Implemented in PR #11; CI pending |
+| Explicit Rule Deduction v0 | Implemented in PR #11; 281/281 tests passed in CI on Python 3.11–3.14 |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
-- Explicit Rule Deduction PR #11: CI pending; do not claim test completion until all four Python matrix jobs pass.
+- Explicit Rule Deduction PR #11: push run 53051445689 and PR runs 53051450896 / 53051452027 — success on Python 3.11, 3.12, 3.13 and 3.14; 281/281 tests on the Python 3.14 log; every job passed setup, doctor, platform detection and TUI smoke test.
 - Propositional Logic PR #10: push run 53050169289 and PR run 53050187258 — success on Python 3.11, 3.12, 3.13 and 3.14; 240/240 tests on the Python 3.14 log; all four jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
 - Simple Equations PR #9: run 53048705246 for final code commit a079a8f8c244e78ae26b82a06849e4667fa5d5d301c73afdf9bd74e9f9e53b16 — success on Python 3.11, 3.12, 3.13 and 3.14; 202/202 tests on Python 3.14 log, all setup/doctor/platform/TUI smoke steps passed.
 - Mathematical/Symbolic Baseline PR #8: run 53047650522 for commit 6562e2f80f175bf09c2851e5a884c353ba430654fdd7fa0958f0aa31cd9703fd — success on Python 3.11, 3.12, 3.13 and 3.14; 153/153 tests on the Python 3.14 log, and Unit tests/setup/doctor/platform/TUI smoke steps passed in all four jobs.
