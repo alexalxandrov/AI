@@ -41,13 +41,14 @@
 | In-process Event Bus | Implemented; 54 теста пройдены в CI |
 | SQLite persistence | Schema v2 and durable delivery ledger implemented in PR #6; CI success on Python 3.11–3.14 |
 | Durable EventBus integration | Implemented in PR #6; CI success |
-| Task Runtime v0 | Implemented in PR #7; CI pending |
+| Task Runtime v0 | Implemented in PR #7; 109/109 tests passed in CI on Python 3.11–3.14 |
 | Mathematical/Symbolic baseline | Approved scope; implementation planned |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
+- Task Runtime PR #7: GitHub Actions run 53046692027 — success; 109/109 unit tests by source count on Python 3.11, 3.12, 3.13 and 3.14. All four matrix jobs also passed setup, doctor, platform detection and TUI smoke test.
 - Durable Event Bus PR #6: GitHub Actions run 53031337965 — success on source commit; docs update run 53031463278 — success; Python 3.11, 3.12, 3.13 и 3.14. Во всех четырёх jobs прошли Unit tests, Bootstrap setup, Diagnostics, Runtime platform detection и TUI smoke test.
 - PR #2: run 53027566625 — success на Python 3.11–3.14.
 - Typed models: run 53028585938 — success на Python 3.11–3.14; 40 тестов.
@@ -58,8 +59,9 @@
 
 
 ## Последовательность интеграции
-- PR #2–#5 открыты и не слиты; их ветки образуют цепочку от main.
-- PR #6 строится поверх agent/gpt6/sqlite-persistence и не входит в main до последовательного review/merge.
+- PR #2–#7 открыты и не слиты; ветки образуют последовательную цепочку от main.
+- PR #7: https://github.com/alexalxandrov/AI/pull/7; CI run 53046692027 success.
+- PR #7 строится поверх agent/gpt6/durable-event-bus; ни одна из незлитых веток не входит в main.
 - Не считать изменения из цепочки частью main до фактического слияния.
 
 

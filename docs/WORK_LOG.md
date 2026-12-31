@@ -54,5 +54,8 @@
 - Добавлен origin/core/task_runtime.py с submit, status lifecycle, child retries, task graph persistence, cancellation-at-safe-checkpoint, ordered trace recovery.
 - Добавлены read APIs SQLiteStore для task graphs, task provenance и event records с DB sequence.
 - Submit, status transition и graph creation связывают storage, provenance и durable event в общей транзакции; ошибки события откатывают изменения.
-- Добавлены 20 тестов в tests/test_task_runtime.py. CI для PR #7 ещё не завершён; до workflow результата тесты не объявляются пройденными.
+- Добавлены 20 тестов в tests/test_task_runtime.py; полный suite содержит 109 тестов по source count.
+- GitHub Actions run 53046692027 завершился success на Python 3.11, 3.12, 3.13 и 3.14; все 109 unit tests прошли, также прошли setup, doctor, platform detection и TUI smoke test.
 - TUI, solver, parallel executor и Computer Control не подключались.
+
+- Кодовый commit PR #7: 27e00b3e9174180a06d96215a46bf799a45e8ef85a46e745c8dcd4dda9492e67. PR: https://github.com/alexalxandrov/AI/pull/7.

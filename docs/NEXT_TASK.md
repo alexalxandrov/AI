@@ -9,7 +9,7 @@
 - FAILED терминальный; повтор — новая дочерняя задача с parent_task_id.
 - В v0 нет executor/solver и параллельного исполнения; DAG хранит зависимости.
 - Отмена кооперативная, вызывается только на безопасной контрольной точке.
-- Добавлены tests/test_task_runtime.py (20 тестов); результат CI будет внесён после workflow PR #7.
+- Добавлены tests/test_task_runtime.py (20 тестов); полный suite — 109 tests. GitHub Actions run 53046692027: success на Python 3.11–3.14, 109/109 tests.
 - PR #7 строится поверх PR #6; main не изменён.
 
 ## Следующая задача — Mathematical/Symbolic Baseline v0
