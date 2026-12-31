@@ -177,6 +177,13 @@ class PropositionalLogicSolverTests(unittest.TestCase):
         with self.assertRaises(LogicLimitError):
             solve_propositional_logic("!!!A", limits=LogicLimits(max_ast_depth=2))
 
+    def test_resource_limit_right_associative_implication_depth(self):
+        chain = " -> ".join(["A"] * 40)
+        with self.assertRaises(LogicLimitError):
+            solve_propositional_logic(
+                chain, limits=LogicLimits(max_ast_depth=20)
+            )
+
     def test_resource_limit_variable_count(self):
         with self.assertRaises(LogicLimitError):
             solve_propositional_logic("A & B", limits=LogicLimits(max_variables=1))
