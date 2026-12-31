@@ -30,6 +30,8 @@
 - origin/math/equations.py: решатель линейных уравнений одной переменной на Rational; PR #9.
 - origin/math/logic.py: ограниченный parser/AST, полный truth-table evaluator, SAT/UNSAT classification; PR #10, CI pending.
 - origin/math/logic_audit.py: независимый semantic evaluator поверх того же AST и связанные in-memory audit records.
+- origin/math/deduction.py: bounded forward-chaining engine для typed positive Horn facts/rules; round-based, deterministic, range-restricted, set semantics; PR #11, CI pending.
+- origin/math/deduction_audit.py: независимая проверка derivation steps, premise provenance и fixed-point closure; in-memory audit bundle.
 - Audit paths создают связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord в памяти; SQLite/DurableEventBus интеграция ещё не подключена.
 - Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core; математические API экспортируются через origin.math.
 - Core использует только стандартную библиотеку Python; сторонних зависимостей не добавлено.
@@ -50,11 +52,13 @@
 | Mathematical/Symbolic baseline | Rational and expression parser in PR #8; 153/153 tests passed on Python 3.11–3.14 |
 | Simple Equations v0 | Implemented in PR #9; 202/202 tests passed in CI on Python 3.11–3.14 |
 | Propositional Logic v0 | Implemented in PR #10; 240/240 tests passed in CI on Python 3.11–3.14 |
+| Explicit Rule Deduction v0 | Implemented in PR #11; CI pending |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
+- Explicit Rule Deduction PR #11: CI pending; do not claim test completion until all four Python matrix jobs pass.
 - Propositional Logic PR #10: push run 53050169289 and PR run 53050187258 — success on Python 3.11, 3.12, 3.13 and 3.14; 240/240 tests on the Python 3.14 log; all four jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
 - Simple Equations PR #9: run 53048705246 for final code commit a079a8f8c244e78ae26b82a06849e4667fa5d5d301c73afdf9bd74e9f9e53b16 — success on Python 3.11, 3.12, 3.13 and 3.14; 202/202 tests on Python 3.14 log, all setup/doctor/platform/TUI smoke steps passed.
 - Mathematical/Symbolic Baseline PR #8: run 53047650522 for commit 6562e2f80f175bf09c2851e5a884c353ba430654fdd7fa0958f0aa31cd9703fd — success on Python 3.11, 3.12, 3.13 and 3.14; 153/153 tests on the Python 3.14 log, and Unit tests/setup/doctor/platform/TUI smoke steps passed in all four jobs.
@@ -67,11 +71,12 @@
 - Во всех четырёх SQLite matrix jobs также прошли setup, doctor, platform и TUI smoke test.
 
 ## Последовательность интеграции
-- PR #2–#10 открываются как последовательная цепочка от main; PR #2–#9 остаются отдельными PR и не считаются частью main.
+- PR #2–#11 образуют последовательную цепочку от main; PR #2–#10 остаются отдельными PR и не считаются частью main.
 - PR #7: https://github.com/alexalxandrov/AI/pull/7; строится поверх PR #6.
 - PR #8: https://github.com/alexalxandrov/AI/pull/8; строится поверх PR #7.
 - PR #9: https://github.com/alexalxandrov/AI/pull/9; строится поверх PR #8.
 - PR #10: https://github.com/alexalxandrov/AI/pull/10; branch agent/gpt6/propositional-logic-v0 строится поверх HEAD PR #9.
+- PR #11: https://github.com/alexalxandrov/AI/pull/11; branch agent/gpt6/explicit-rule-deduction-v0 строится поверх HEAD PR #10.
 - Не считать изменения из цепочки частью main до фактического последовательного слияния.
 
 ## Новые решения пользователя (DEC-012–DEC-015)
@@ -81,4 +86,4 @@
 - Первая baseline включает точную арифметику/рациональные числа, expression parsing, простые уравнения, propositional logic, explicit-rule deduction и graph path search.
 
 ## Следующий шаг
-Реализовать Explicit Rule Deduction v0: явные факты и правила, bounded forward chaining, trace каждой выведенной формулы, независимая проверка каждого шага и versioned benchmark. Не использовать LLM или обучение.
+После проверки PR #11 реализовать Graph Path Search v0: bounded graph, детерминированный BFS/Dijkstra, path/cost output, независимая проверка и versioned benchmark. После этого связать математические/логические solvers, deduction и graph search с TaskRuntime в отдельном PR.
