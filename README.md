@@ -21,7 +21,11 @@
 
     python -m origin.math.benchmark --manifest benchmarks/math-v0/manifest.json
 
-Формат, грамматика, границы и статус реализации описаны в docs/MATH_SYMBOLIC_BASELINE.md. Уравнения, логика, дедукция и графовый поиск добавляются отдельными проверяемыми этапами.
+Линейные уравнения одной переменной с независимой проверкой:
+
+    python -m origin.math.equation_benchmark --manifest benchmarks/equations-v0/manifest.json
+
+Форматы, грамматики, ограничения и статусы реализации описаны в docs/MATH_SYMBOLIC_BASELINE.md и docs/SIMPLE_EQUATIONS_V0.md. Логика, дедукция и графовый поиск добавляются отдельными проверяемыми этапами.
 
 ## Интерфейс
 
@@ -66,7 +70,7 @@ Kali Linux — основная Linux-среда разработки и пер�
 - CONSTITUTION.md — конституция.
 - REQUIREMENTS.md — технические требования.
 - ARCHITECTURE.md — архитектура.
-- MATH_SYMBOLIC_BASELINE.md — математическая baseline, грамматика и benchmark.
+- MATH_SYMBOLIC_BASELINE.md и SIMPLE_EQUATIONS_V0.md — математика, уравнения, грамматики и benchmark.
 - REASONING_PROTOCOL.md — протокол рассуждения.
 - TUI_SPEC.md — спецификация TUI.
 - ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.

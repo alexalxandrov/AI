@@ -65,3 +65,15 @@
 - Известная граница: audit bundle пока возвращается вызывающему коду и не сохраняется в SQLite/не публикуется в DurableEventBus; TUI и main.py не подключены.
 - PR #8 строится поверх PR #7; main не изменён.
 - Итоговый CI для code commit 6562e2f80f175bf09c2851e5a884c353ba430654fdd7fa0958f0aa31cd9703fd: run 53047650522 завершился success на Python 3.11–3.14; 153/153 теста, setup, doctor, platform detection и TUI smoke test прошли во всех четырёх jobs.
+
+
+## 2026-12-31 — Simple Equations v0 (PR #9)
+- Добавлен отдельный parser/solver origin/math/equations.py для линейных уравнений одной переменной без расширения arithmetic expression grammar.
+- Все коэффициенты и результаты представлены Rational; преобразование сводит обе стороны к (a_left-a_right)*x = b_right-b_left.
+- Различаются unique, none и infinite; выдаются явные шаги преобразования и детерминированные счётчики.
+- Добавлен отдельный audit path с независимым Fraction oracle и substitution verification; формируются OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord.
+- Добавлен отдельный benchmark format 1.0.0 / suite 0.1.0 с фиксированными корректными, ошибочными и ресурсными кейсами.
+- Добавлены тесты парсера, solver, audit bundle и manifest runner.
+- CI ещё не подтверждён на момент записи; не заявлять проверки пройденными.
+- Audit bundle пока возвращается в памяти и не сохраняется в SQLite/не публикуется через DurableEventBus.
+- PR #9 строится поверх PR #8; main не изменён.

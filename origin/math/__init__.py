@@ -1,6 +1,27 @@
-"""Exact arithmetic and expression parsing for ORIGIN."""
+"""Exact arithmetic, expression parsing, and linear equation solving for ORIGIN."""
 
 from .audit import AuditedEvaluation, AuditVerificationError, evaluate_audited
+from .equation_audit import (
+    AuditedEquationSolution,
+    EquationAuditError,
+    solve_equation_audited,
+)
+from .equations import (
+    EquationDivisionByZeroError,
+    EquationError,
+    EquationLimitError,
+    EquationMetrics,
+    EquationSolution,
+    EquationSolutionStatus,
+    EquationStep,
+    EquationSyntaxError,
+    EquationVariableMismatchError,
+    EquationLimits,
+    LinearForm,
+    ParsedLinearEquation,
+    parse_linear_equation,
+    solve_linear_equation,
+)
 from .parser import (
     DivisionByZeroError,
     EvaluationLimits,
@@ -16,9 +37,21 @@ from .parser import (
 from .rational import Rational, RationalError
 
 __all__ = [
+    "AuditedEquationSolution",
     "AuditedEvaluation",
     "AuditVerificationError",
     "DivisionByZeroError",
+    "EquationAuditError",
+    "EquationDivisionByZeroError",
+    "EquationError",
+    "EquationLimitError",
+    "EquationLimits",
+    "EquationMetrics",
+    "EquationSolution",
+    "EquationSolutionStatus",
+    "EquationStep",
+    "EquationSyntaxError",
+    "EquationVariableMismatchError",
     "EvaluationLimits",
     "EvaluationMetrics",
     "EvaluationResult",
@@ -26,9 +59,14 @@ __all__ = [
     "ExpressionEvaluationError",
     "ExpressionLimitError",
     "ExpressionSyntaxError",
+    "LinearForm",
+    "ParsedLinearEquation",
     "Rational",
     "RationalError",
     "evaluate_audited",
     "evaluate_expression",
     "parse_expression",
+    "parse_linear_equation",
+    "solve_equation_audited",
+    "solve_linear_equation",
 ]

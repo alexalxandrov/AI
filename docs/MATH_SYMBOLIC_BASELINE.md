@@ -94,7 +94,7 @@ silence a regression.
 
 ## Not implemented yet
 
-- Simple equation solving.
+- Simple equation solving is implemented as a separate module in PR #9; see docs/SIMPLE_EQUATIONS_V0.md.
 - Propositional logic.
 - Explicit-rule deduction.
 - Graph path search.

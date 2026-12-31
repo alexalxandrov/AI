@@ -1,0 +1,233 @@
+{
+  "benchmark_id": "origin.math.symbolic.single-variable-linear-equations",
+  "format_version": "1.0.0",
+  "suite_version": "0.1.0",
+  "resource_limits": {
+    "max_source_chars": 2048,
+    "max_tokens": 512,
+    "max_terms": 128,
+    "max_integer_bits": 4096
+  },
+  "cases": [
+    {
+      "case_id": "eq-basic-unique",
+      "kind": "solve",
+      "input": {"equation": "2*x + 3 = 7"},
+      "expected": {"status": "unique", "value": {"numerator": 2, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-variable-on-both-sides",
+      "kind": "solve",
+      "input": {"equation": "3*x + 2 = x + 8"},
+      "expected": {"status": "unique", "value": {"numerator": 3, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-negative-coefficient",
+      "kind": "solve",
+      "input": {"equation": "-2*x + 4 = 0"},
+      "expected": {"status": "unique", "value": {"numerator": 2, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-negative-solution",
+      "kind": "solve",
+      "input": {"equation": "3*x + 1 = 0"},
+      "expected": {"status": "unique", "value": {"numerator": -1, "denominator": 3}}
+    },
+    {
+      "case_id": "eq-fraction-coefficient",
+      "kind": "solve",
+      "input": {"equation": "1/2*x + 1/3 = 5/6"},
+      "expected": {"status": "unique", "value": {"numerator": 1, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-decimal-coefficient",
+      "kind": "solve",
+      "input": {"equation": "0.25*x = 1/2"},
+      "expected": {"status": "unique", "value": {"numerator": 2, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-variable-divided-by-constant",
+      "kind": "solve",
+      "input": {"equation": "x/2 + 1 = 4"},
+      "expected": {"status": "unique", "value": {"numerator": 6, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-fractions-on-both-sides",
+      "kind": "solve",
+      "input": {"equation": "1/2*x + 1/3 = 2/3*x - 1/6"},
+      "expected": {"status": "unique", "value": {"numerator": 3, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-arbitrary-single-letter-variable",
+      "kind": "solve",
+      "input": {"equation": "3*t = 9"},
+      "expected": {"status": "unique", "value": {"numerator": 3, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-leading-unary-plus",
+      "kind": "solve",
+      "input": {"equation": "+x + 2 = 5"},
+      "expected": {"status": "unique", "value": {"numerator": 3, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-constant-on-left",
+      "kind": "solve",
+      "input": {"equation": "4 = x + 1"},
+      "expected": {"status": "unique", "value": {"numerator": 3, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-zero-coefficient-identity",
+      "kind": "solve",
+      "input": {"equation": "0*x + 1 = 1"},
+      "expected": {"status": "infinite"}
+    },
+    {
+      "case_id": "eq-zero-coefficient-contradiction",
+      "kind": "solve",
+      "input": {"equation": "0*x + 1 = 2"},
+      "expected": {"status": "none"}
+    },
+    {
+      "case_id": "eq-same-expression-infinite",
+      "kind": "solve",
+      "input": {"equation": "2*x + 1 = 2*x + 1"},
+      "expected": {"status": "infinite"}
+    },
+    {
+      "case_id": "eq-same-coefficient-no-solution",
+      "kind": "solve",
+      "input": {"equation": "2*x + 1 = 2*x + 3"},
+      "expected": {"status": "none"}
+    },
+    {
+      "case_id": "eq-negative-variable",
+      "kind": "solve",
+      "input": {"equation": "-x = -5"},
+      "expected": {"status": "unique", "value": {"numerator": 5, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-many-constant-terms",
+      "kind": "solve",
+      "input": {"equation": "x + 2 - 1 + 3 = 10"},
+      "expected": {"status": "unique", "value": {"numerator": 6, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-decimal-constant",
+      "kind": "solve",
+      "input": {"equation": "0.5*x + 0.25 = 1.25"},
+      "expected": {"status": "unique", "value": {"numerator": 2, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-negative-fraction",
+      "kind": "solve",
+      "input": {"equation": "-1/3*x = 2/3"},
+      "expected": {"status": "unique", "value": {"numerator": -2, "denominator": 1}}
+    },
+    {
+      "case_id": "eq-empty-source",
+      "kind": "invalid_equation",
+      "input": {"equation": ""},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-missing-equals",
+      "kind": "invalid_equation",
+      "input": {"equation": "2*x + 3"},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-multiple-equals",
+      "kind": "invalid_equation",
+      "input": {"equation": "x = 2 = 3"},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-multiple-variables",
+      "kind": "invalid_equation",
+      "input": {"equation": "x + y = 3"},
+      "expected_error": "EquationVariableMismatchError"
+    },
+    {
+      "case_id": "eq-nonlinear-product",
+      "kind": "invalid_equation",
+      "input": {"equation": "x*x = 4"},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-division-by-variable",
+      "kind": "invalid_equation",
+      "input": {"equation": "1/x = 2"},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-zero-denominator",
+      "kind": "invalid_equation",
+      "input": {"equation": "x/0 = 1"},
+      "expected_error": "EquationDivisionByZeroError"
+    },
+    {
+      "case_id": "eq-implicit-multiplication",
+      "kind": "invalid_equation",
+      "input": {"equation": "2x = 6"},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-parentheses-not-in-grammar",
+      "kind": "invalid_equation",
+      "input": {"equation": "(x + 1) = 2"},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-power-not-in-grammar",
+      "kind": "invalid_equation",
+      "input": {"equation": "x^2 = 4"},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-no-variable",
+      "kind": "invalid_equation",
+      "input": {"equation": "2 = 2"},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-multi-character-symbol",
+      "kind": "invalid_equation",
+      "input": {"equation": "xx = 2"},
+      "expected_error": "EquationSyntaxError"
+    },
+    {
+      "case_id": "eq-zero-fraction-denominator",
+      "kind": "invalid_equation",
+      "input": {"equation": "1/0*x = 2"},
+      "expected_error": "EquationDivisionByZeroError"
+    },
+    {
+      "case_id": "eq-resource-source-length",
+      "kind": "resource_equation",
+      "input": {"equation": "12345*x = 1"},
+      "limits_override": {"max_source_chars": 4},
+      "expected_error": "EquationLimitError"
+    },
+    {
+      "case_id": "eq-resource-token-count",
+      "kind": "resource_equation",
+      "input": {"equation": "2*x + 1 = 3"},
+      "limits_override": {"max_tokens": 5},
+      "expected_error": "EquationLimitError"
+    },
+    {
+      "case_id": "eq-resource-term-count",
+      "kind": "resource_equation",
+      "input": {"equation": "x + 1 + 2 = 3"},
+      "limits_override": {"max_terms": 2},
+      "expected_error": "EquationLimitError"
+    },
+    {
+      "case_id": "eq-resource-integer-bits",
+      "kind": "resource_equation",
+      "input": {"equation": "300*x = 1"},
+      "limits_override": {"max_integer_bits": 8},
+      "expected_error": "EquationLimitError"
+    }
+  ]
+}
