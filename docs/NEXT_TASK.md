@@ -35,7 +35,7 @@ Implemented deltas:
 - Reject DEL and all other ASCII control characters in Skill metadata/lifecycle actor fields.
 - Add tests that durable_import=true cannot be used without an SQLite skill.imported event and that durable_import must be a boolean.
 - Preserve main's nuanced proposal classification: missing sections/unsupported capabilities are incompatible; high/critical policy findings are blocked.
-- Current Skill-specific test files: 36 unit tests and 3 CLI tests; run full CI before claiming validation.
+- Current Skill-specific test files: 36 unit tests and 4 CLI tests; run full CI before claiming validation.
 - Earlier PR #18 branch is superseded; do not use its divergent base.
 
 ## Следующая задача после PR #17: PR #18 — Capability Reporting and Read-only Computer Control
