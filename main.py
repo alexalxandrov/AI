@@ -457,7 +457,7 @@ def run_tui(root: Path = ROOT) -> int:
                     renderer = StreamRenderer()
                     result = ReasoningEngine(store).execute(request, on_event=renderer.render)
                     for graph in store.list_task_graphs(result.task_id):
-                        print("\\n".join(render_graph(
+                        print("\n".join(render_graph(
                             graph, store.list_operations(task_id=result.task_id),
                             store.list_verifications(task_id=result.task_id),
                         )))
@@ -558,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
                 renderer = StreamRenderer()
                 result = ReasoningEngine(store).execute(request, on_event=renderer.render)
                 for graph in store.list_task_graphs(result.task_id):
-                    print("\\n".join(render_graph(
+                    print("\n".join(render_graph(
                         graph, store.list_operations(task_id=result.task_id),
                         store.list_verifications(task_id=result.task_id),
                     )))
