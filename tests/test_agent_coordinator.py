@@ -316,6 +316,22 @@ class AgentCoordinatorTests(unittest.TestCase):
             for event in events
         ))
 
+    def test_verifier_must_echo_exact_target_output_hash(self):
+        plan = self.verified_plan(workflow_id="wrong-output-hash")
+        verifier = next(step for step in plan["steps"] if step["step_id"] == "verify")
+        verifier["inputs"]["output_sha256"] = "f" * 64
+        result = self.coordinator.execute(plan)
+        self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+        events = self.store.list_events(correlation_id="wrong-output-hash")
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_verification_completed" for event in events
+        ))
+        self.assertTrue(any(
+            event.event_type == "agent.workflow_step_failed"
+            and event.payload.get("step_id") == "verify"
+            for event in events
+        ))
+
     def test_inconclusive_verification_is_not_accepted(self):
         result = self.coordinator.execute(
             self.verified_plan(expression="2+(", workflow_id="inconclusive-verification"),
