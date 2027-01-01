@@ -133,4 +133,5 @@
 - Добавлены versioned end-to-end benchmark format 1.0.0 / suite 0.1.0 с all-five-capabilities и dependency-reference cases, каждый выполняется дважды.
 - Добавлены docs/REASONING_INTEGRATION_V0.md, examples/reasoning-request.json, tests/test_reasoning_integration.py и tests/test_reasoning_benchmark.py.
 - Обновлены README, AGENTS, HANDOFF, PROJECT_STATE и NEXT_TASK. Следующий этап после CI — PR #14 Reasoning Stream TUI v0, затем PR #15 Agent Factory v0.
-- CI для PR #13 ещё не запущен/не завершён; тесты не объявляются пройденными.
+- Initial CI run 53119421794 выявил единственную ошибку тестового ожидания: arithmetic output уже является Rational dict, без дополнительного ключа value. Исправлено в тесте; production solver/API не менялся.
+- Push run 53119460501 и PR run 53119464541 завершились success на Python 3.11–3.14; 310/310 tests подтверждены в Python 3.14 log; все четыре matrix jobs прошли setup, doctor, platform detection и TUI smoke test.
