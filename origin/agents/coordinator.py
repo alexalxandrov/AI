@@ -597,7 +597,7 @@ class AgentCoordinator:
         rows = artifact.get("truth_table")
         formula = artifact.get("formula")
         query = artifact.get("query", {})
-        if not isinstance(rows, list) or not isinstance(formula, str) or not isinstance(query, Mapping):
+        if not isinstance(rows, (list, tuple)) or not isinstance(formula, str) or not isinstance(query, Mapping):
             artifact_keys = ",".join(sorted(str(key) for key in artifact.keys())[:24])
             raise AgentWorkflowError(
                 "Truth-table branch evidence is malformed; workflow stopped fail-closed "
