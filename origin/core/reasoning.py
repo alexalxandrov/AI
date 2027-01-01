@@ -661,6 +661,14 @@ class ReasoningEngine:
                              "version": capability.version, "input_sha256": _digest(arguments)},
                 )
                 sequence = _publish(self.runtime, started, on_event)
+                if cancellation is not None and cancellation.is_cancelled():
+                    cancelled = True
+                    persist_cancelled(node_id, arguments, started=True)
+                    for pending_id in order[position + 1:]:
+                        persist_cancelled(
+                            pending_id, item_by_id[pending_id]["arguments"], started=False,
+                        )
+                    break
                 bundle = _run_capability(capability.capability_id, arguments, task_id, correlation_id)
                 output, operation, verification, provenance, event = _bundle_records(bundle)
                 if verification.status is not VerificationStatus.PASSED:
