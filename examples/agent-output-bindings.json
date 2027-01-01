@@ -1,0 +1,14 @@
+{
+  "numerator": {
+    "$ref": "calculate",
+    "path": ["numerator"]
+  },
+  "denominator": {
+    "$ref": "calculate",
+    "path": ["denominator"]
+  },
+  "canonical": {
+    "$ref": "calculate",
+    "path": ["canonical"]
+  }
+}

@@ -82,3 +82,12 @@ ORIGIN может готовить кандидатов модулей в отд
 - Активный агент может подготовить typed ReasoningEngine request: input contract, capability allowlist, exact capability version, max_operations и max_input_bytes проверяются; явный `$input` позволяет ссылаться на данные входного объекта.
 - Выход может проверяться по output contract и max_output_bytes. Само исполнение остаётся у существующего ReasoningEngine; Agent Factory не исполняет код агента.
 - Activation требует human approval; новые версии immutable; rollback возвращает указатель на ранее активированный артефакт только после повторной проверки references/hash.
+
+
+## 12. Границы Agent Runtime v0
+
+- Runtime исполняет только active Agent Spec через существующий ReasoningEngine; candidate code и Markdown никогда не исполняются.
+- Входы/выходы ограничиваются Agent Spec contracts и budgets. Operation capabilities/version проверяются до task intake, а output binding получает только данные из результатов проверенных узлов.
+- Runtime создаёт собственный VerificationRecord для output contract, связанный ProvenanceRecord и durable event. Структурная проверка контракта не заменяет независимый verifier математического результата.
+- Завершённый invocation идемпотентен; внутри одного runtime instance вызовы сериализуются. Cross-process locks/leases и параллельный DAG executor не реализованы.
+- Прерванная задача в RUNNING не возобновляется автоматически; её trace сохраняется, успешный результат не предполагается.

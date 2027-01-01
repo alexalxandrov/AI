@@ -1,0 +1,11 @@
+[
+  {
+    "node_id": "calculate",
+    "capability": "math.evaluate",
+    "arguments": {
+      "expression": {
+        "$input": "expression"
+      }
+    }
+  }
+]

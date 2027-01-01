@@ -59,10 +59,19 @@ Agent Factory builds immutable declarative agent candidates from existing verifi
     python main.py agents list
     python main.py agents prepare arithmetic-helper inputs.json operations.json
     python main.py reason request.json
+    python main.py agents execute arithmetic-helper examples/agent-inputs.json examples/agent-operations.json examples/agent-output-bindings.json
     python main.py agents check-output arithmetic-helper output.json
     python main.py agents rollback arithmetic-helper --target-version 0.1.0 --rolled-back-by "<operator>"
 
 The six fixed regression suites cover exact math, equations, propositional logic, Horn deduction, graph search and integrated reasoning. Agent input/output contracts and operation budgets are enforced when preparing a typed request. Skill references require an active registry entry with matching version and SHA-256. Declared capability scopes are audit metadata only; they do not grant OS permissions. Memory policy is declarative only. See docs/AGENT_FACTORY_V0.md.
+
+## Agent Runtime v0
+
+Agent Runtime invokes an active declarative agent through the existing ReasoningEngine. The caller provides JSON inputs, a typed operation plan and explicit output bindings; the runtime checks the input/output contracts and budgets, persists the final verification/provenance/event and returns an idempotent execution record.
+
+The output binding format uses `{"$ref":"node_id","path":["field"]}`. It only extracts fields from verified operation outputs; it does not evaluate expressions or run code. Failed reasoning produces a NOT_RUN output verification; output-contract failure produces a FAILED verification.
+
+See `docs/AGENT_RUNTIME_V0.md` and the example inputs/operations/bindings above. The runtime does not spawn agents or use subprocesses, LLMs, external models or Computer Control.
 
 ## Интерфейс
 
@@ -114,4 +123,5 @@ Kali Linux — основная Linux-среда разработки и пер�
 - ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.
 - SKILL_LIFECYCLE.md — жизненный цикл Skills.
 - AUTONOMY_MODEL.md — автономность и самоулучшение.
+- AGENT_FACTORY_V0.md и AGENT_RUNTIME_V0.md — создание, проверка, активация и исполнение декларативных агентов.
 - PROJECT_STATE.md, DECISIONS.md, WORK_LOG.md, NEXT_TASK.md — текущее состояние и межагентная память.
