@@ -358,8 +358,11 @@ def _validate_contract_value(contract: Mapping[str, Any], value: Any, field: str
         if missing:
             raise AgentFactoryError(f"{field} is missing required fields: {', '.join(sorted(missing))}.")
         for key, child in value.items():
-            _validate_contract_value(properties[key], child, f"{field}.{key}",
-                                     depth=depth + 1, budget=budget)
+            if key in properties:
+                _validate_contract_value(properties[key], child, f"{field}.{key}",
+                                         depth=depth + 1, budget=budget)
+            else:
+                _validate_open_json(child, f"{field}.{key}", depth=depth + 1, budget=budget)
     elif kind == "array":
         if not isinstance(value, list):
             raise AgentFactoryError(f"{field} must be an array.")
