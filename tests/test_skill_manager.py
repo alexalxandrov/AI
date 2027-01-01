@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from origin.core.storage import SQLiteStore
+from origin.skills import REQUIRED_SKILL_SECTIONS
 from origin.skills.manager import (
     SkillConflictError,
     SkillManager,
@@ -132,6 +133,11 @@ class SkillManagerTests(unittest.TestCase):
             "Knowledge / Rules", "Procedure", "Verification", "Constraints",
             "Examples", "Tests", "Provenance requirements",
         })
+        self.assertEqual(REQUIRED_SKILL_SECTIONS, (
+            "Purpose", "Scope", "Inputs", "Outputs", "Preconditions",
+            "Knowledge / Rules", "Procedure", "Verification", "Constraints",
+            "Examples", "Tests", "Provenance requirements",
+        ))
 
     def test_parse_rejects_duplicate_unknown_and_malformed_metadata(self):
         duplicate = skill_markdown().replace(
@@ -161,6 +167,14 @@ class SkillManagerTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(SkillManagerError, "Некорректный capability ID"):
             parse_skill_markdown(malformed_capability_id)
+
+
+    def test_parser_rejects_ascii_control_characters_and_del_in_metadata(self):
+        for control in ("\\t", "\\x7f", "\\x01"):
+            content = skill_markdown().replace("language: ru", "language: ru" + control)
+            with self.subTest(control=repr(control)):
+                with self.assertRaisesRegex(SkillManagerError, "управляющие символы"):
+                    parse_skill_markdown(content)
 
     def test_parse_rejects_duplicate_headings_and_unclosed_code_fences(self):
         duplicate = skill_markdown(extra_body=("## Purpose", "Второе назначение."))
