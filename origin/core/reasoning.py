@@ -280,7 +280,7 @@ def _run_capability(capability_id: str, arguments: dict[str, Any], task_id: str,
 
 def _bundle_records(bundle: Any) -> tuple[Any, OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord]:
     if hasattr(bundle, "evaluation"):
-        output = bundle.evaluation.to_dict()
+        output = bundle.evaluation.value.to_dict()
     elif hasattr(bundle, "solution"):
         output = bundle.solution.to_dict()
     else:
