@@ -3,7 +3,7 @@
 Дата актуализации: 2027-01-01  
 Репозиторий: https://github.com/alexalxandrov/AI  
 Каноническая ветка: `main`  
-Проверенный HEAD: `39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0`
+Проверенный HEAD: `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`
 
 ## Последние интеграции
 
@@ -15,6 +15,7 @@
 - PR #28 — обязательный independent verifier gate в AgentCoordinator. Merge `39439fa265a93d661a17526acdacfec216241f87ccf6a1b4b776a92dba7f9764`; PR CI `53155890859`, push CI `53155888788`, post-merge main CI `53155969631`: все success на Python 3.11–3.14.
 - PR #29 — синхронизация состояния и handoff после verifier gate. Merge `06651a09b0374a17f688e3a43932feddac000b2d3ff2c00db0abdf4189a56ea6`; PR CI success.
 - PR #30 — Agent Planner & Explicit Approval Gate v0. Squash merge `39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0`; PR CI `53158005715`, push CI `53158003555`, post-merge main CI `53158080740`: success Python 3.11–3.14.
+- PR #32 — Independent STOP & Workflow Cancellation v0. Squash merge `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`; PR CI `53161362632`, push CI `53161357760`, post-merge main CI `53161505987`: success Python 3.11–3.14.
 
 ## Продуктовые приоритеты
 
@@ -48,7 +49,8 @@
 - Agent Planner v0: typed recipe math.evaluate, deterministic candidate selection by capability/contracts/autonomy, Russian live candidate-check stream, durable proposal/approval/rejection/cancellation lifecycle.
 - Proposal plan hash включает immutable agent_pins: candidate ID, version, spec SHA-256 и capability IDs. Pins проверяются при approval и перед запуском; AgentCoordinator повторно сверяет их до workflow_started.
 - Исполнение proposal возможно только после explicit approval, связанного с тем же plan hash. Missing agents дают recommendation, но автоматически не создаются и не активируются.
-- CLI: agents plan, show-plan, approve-plan, reject-plan, cancel-plan, execute-plan; прямой agents coordinate остаётся низкоуровневым явным запуском.
+- CLI: agents plan, show-plan, approve-plan, reject-plan, cancel-plan, execute-plan, stop; прямой agents coordinate остаётся низкоуровневым явным запуском.
+- Independent STOP: CancellationToken и StopController отделены от reasoning/agent callbacks; durable stop request с provenance, идемпотентность, terminal race arbitration, cooperative cancellation через AgentCoordinator → AgentRuntime → ReasoningEngine. Все незапущенные workflow steps получают cancelled events; завершённые outputs сохраняются. Ctrl+C/SIGTERM поддерживаются в TUI, execute-plan и coordinate; TUI-команда stop <workflow_id> и CLI agents stop доступны из отдельного процесса. См. [INDEPENDENT_STOP_V0.md](INDEPENDENT_STOP_V0.md).
 - Эталонные спецификации: examples/agents/math-specialist.json, examples/agents/math-verifier.json; запрос: examples/tasks/math-evaluate.json.
 - Документация: [AGENT_WORKFLOW_V0.md](AGENT_WORKFLOW_V0.md), [AGENT_PLANNER_V0.md](AGENT_PLANNER_V0.md).
 
@@ -83,4 +85,4 @@
 
 ## Следующая задача
 
-Independent STOP & Workflow Cancellation v0. Требования в [NEXT_TASK.md](NEXT_TASK.md).
+Расширение deterministic reasoning recipes и independent verifier coverage для equations, propositional logic, Horn deduction и graph search. Требования в [NEXT_TASK.md](NEXT_TASK.md).

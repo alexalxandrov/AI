@@ -82,3 +82,10 @@ The first desktop integration stage exposes typed environment/capability reports
 
 ## DEC-023 — Approval binds immutable agent versions
 Статус: implemented in PR #30. Plan hash включает agent_pins для каждого агента: candidate ID, version, spec SHA-256 и capability IDs. Pins проверяются при approval и перед запуском; AgentCoordinator проверяет их ещё раз до workflow start. Изменение активной версии после proposal/approval требует нового proposal и нового approval.
+
+
+## DEC-024 — STOP is an independent host/runtime control plane
+Статус: implemented in PR #32. STOP не является reasoning capability и не принадлежит агенту. CancellationToken и durable StopController позволяют останавливать workflow независимо от agent code и stream callbacks. Durable request agent.workflow_stop_requested имеет user-input provenance, идемпотентен и не принимается после terminal event. Coordinator сериализует STOP request против workflow terminal commit; если STOP зафиксирован первым, workflow завершается cancelled. Все незапущенные шаги получают cancelled events, завершённые outputs сохраняются.
+
+## DEC-025 — STOP is cooperative at safe execution boundaries
+Статус: implemented in PR #32. Произвольный Python/native код не прерывается насильно. ReasoningEngine и AgentRuntime проверяют token на безопасных границах; долгие capabilities должны реализовывать собственный cooperative cancellation contract. Stream callbacks — presentation-only и не могут блокировать STOP. Автоматического restart после STOP нет.

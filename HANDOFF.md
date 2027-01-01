@@ -33,7 +33,7 @@ ORIGIN — независимая русскоязычная система ра
 
 ## Текущий Git
 
-- Main HEAD: `39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0`.
+- Main HEAD: `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`.
 - PR #23: продуктовые приоритеты — merged.
 - PR #24: поток жизненного цикла агента — merged.
 - PR #25: AgentCoordinator / multi-agent workflow v0 — merged.
@@ -42,6 +42,7 @@ ORIGIN — независимая русскоязычная система ра
 - PR #28: независимый verifier gate — merged.
 - PR #29: актуализация состояния и handoff — merged.
 - PR #30: Agent Planner & Explicit Approval Gate v0 — merged; PR/push/post-merge CI Python 3.11–3.14 success.
+- PR #32: Independent STOP & Workflow Cancellation v0 — squash-merged as `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`; PR CI `53161362632`, push CI `53161357760`, post-merge CI `53161505987` all success Python 3.11–3.14.
 - PR #28 PR/push/post-merge CI: Python 3.11–3.14 success.
 - PR #21 desktop observation и PR #22 skill hardening остаются открытыми и не включены в main; проверяй актуальность и CI отдельно.
 
@@ -60,13 +61,17 @@ ORIGIN — независимая русскоязычная система ра
 - Proposal execution requires explicit approval; missing agents are recommended, never auto-created/activated.
 - Reference specs and request are in `examples/agents/` and `examples/tasks/math-evaluate.json`; planner commands and limits are in `docs/AGENT_PLANNER_V0.md`.
 
+## Независимый STOP — реализован
+
+CancellationToken и StopController работают вне reasoning/agent callback plane. Durable STOP request имеет provenance и идемпотентность; Coordinator атомарно арбитрирует STOP против terminal commit, сохраняет завершённые outputs и помечает незапущенные шаги cancelled. AgentRuntime/ReasoningEngine кооперативно проверяют token. CLI: `agents stop <workflow_id>`; TUI: `stop <workflow_id>`; Ctrl+C/SIGTERM поддерживаются. Ограничение: произвольный native-код не прерывается насильно, STOP применяется на ближайшей безопасной границе. Спецификация: `docs/INDEPENDENT_STOP_V0.md`.
+
 ## Следующая задача
 
-Independent STOP & Workflow Cancellation v0. STOP должен находиться в host/runtime control plane, быть независимым от reasoning и agent callbacks, блокировать новые шаги и сохранять durable cancellation на безопасной границе. Planner v0 сейчас умеет отменять только proposed/approved, но не прерывает running workflow. См. `docs/NEXT_TASK.md`.
+P0 — Deterministic Reasoning Recipes & Independent Verifier Coverage v0: расширить Planner recipes на equations, propositional logic, Horn deduction и graph search; обеспечить независимую проверку, bounded execution, явные hypotheses/branches и русский live stream. См. `docs/NEXT_TASK.md`.
 
 ## Текущее состояние Computer Observation
 
-Пользовательская проверка на Kali XFCE/X11 подтвердила нативное подключение и получение 17 оконных записей, но выявила дефекты EWMH/focus/visibility/window metadata. Исправить их после P0 STOP и расширения agent reasoning. Все действия мышью/клавиатурой и мутации окон пока disabled_by_policy.
+Пользовательская проверка на Kali XFCE/X11 подтвердила нативное подключение и получение 17 оконных записей, но выявила дефекты EWMH/focus/visibility/window metadata. Исправлять после P0 reasoning recipes; Computer Control остаётся P2. Все действия мышью/клавиатурой и мутации окон пока disabled_by_policy.
 
 ## Git workflow
 
@@ -74,4 +79,4 @@ Independent STOP & Workflow Cancellation v0. STOP должен находить�
 
 ## Готовая инструкция следующему агенту
 
-«Продолжай ORIGIN строго по актуальному main. Сначала изучи AGENTS.md, PRIORITIES.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md. Реализуй следующую P0 задачу: Agent Planner & Explicit Approval Gate v0. Используй существующие AgentFactory, AgentRuntime, AgentCoordinator, TaskRuntime, SQLite и DurableEventBus. План должен быть детерминированным, typed, bounded, explainable и immutable после approval. Не исполняй его до явного разрешения. Не создавай и не активируй агента без разрешения. Отображай реальные стадии на русском. Добавь тесты, запусти полный CI, обнови документы и не сливай при красном CI».
+«Продолжай ORIGIN строго по актуальному main. Сначала изучи AGENTS.md, PRIORITIES.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md, WORK_LOG.md, AGENT_WORKFLOW_V0.md, AGENT_PLANNER_V0.md и INDEPENDENT_STOP_V0.md. Следующая P0 задача — Deterministic Reasoning Recipes & Independent Verifier Coverage v0 для equations, propositional logic, Horn deduction и graph search. Используй существующие AgentFactory, AgentRuntime, AgentCoordinator, TaskRuntime, SQLite и DurableEventBus; не создавай второй planner/runtime. Планируй typed bounded workflows с immutable agent pins и explicit approval. Для каждого recipe создай независимую проверку; only passed открывает downstream. Показывай реальные операции, hypotheses/branches как явные typed objects и live stream на русском. STOP не обходить. Не используй готовые LLM, чужие веса, distillation, Gradient Descent или обучение на корпусах. Добавь тесты, запусти полный CI, обнови документы и не сливай при красном CI».

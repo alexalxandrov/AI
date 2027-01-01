@@ -334,3 +334,19 @@
 - PR #30 squash-merged: 39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0.
 - PR CI 53158005715, push CI 53158003555, post-merge main CI 53158080740: success Python 3.11–3.14.
 - Next: Independent STOP & Workflow Cancellation v0.
+
+
+## 2027-01-01 — Independent STOP & Workflow Cancellation v0 (PR #32)
+- Добавлен thread-safe CancellationToken и независимый durable StopController поверх SQLite/DurableEventBus.
+- STOP request фиксируется как agent.workflow_stop_requested с provenance типа user_input; повторный запрос идемпотентен, запрос после terminal event отклоняется.
+- AgentCoordinator проверяет STOP до workflow start, перед шагами и перед terminal commit; STOP/terminal success/failure сериализованы транзакцией.
+- Завершённые outputs сохраняются; все незапущенные workflow steps получают agent.workflow_step_cancelled и статус cancelled.
+- AgentRuntime передаёт token в ReasoningEngine; ReasoningEngine фиксирует cancelled operations и TaskStatus.CANCELLED.
+- AgentPlanner.cancel для RUNNING proposal делегирует STOP; terminal proposal event — agent.plan_execution_cancelled.
+- CLI: Ctrl+C/SIGTERM для execute-plan и coordinate, agents stop <workflow_id>; TUI: stop <workflow_id> и Ctrl+C для reasoning.
+- Stream callbacks стали presentation-only и не могут заблокировать STOP при исключении renderer.
+- SQLite schema v3: миграция operations.status для cancelled records.
+- Добавлены тесты stop-before-start, между executor/verifier, terminal race, callback failure, idempotency, fail-closed token, reasoning cancellation и schema migration.
+- PR #32 squash-merged: 2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6.
+- PR CI 53161362632, push CI 53161357760, post-merge main CI 53161505987: success Python 3.11–3.14; Python 3.14 — 449 tests.
+- Next: Deterministic Reasoning Recipes & Independent Verifier Coverage v0.
