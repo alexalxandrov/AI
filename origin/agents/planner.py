@@ -12,6 +12,7 @@ from threading import RLock
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
+from ..core.cancellation import CancellationToken, StopController
 from ..core.events import DurableEventBus
 from ..core.models import EventRecord, ProvenanceRecord, ProvenanceType
 from ..core.reasoning import StreamEvent
@@ -187,6 +188,7 @@ class AgentPlanner:
         self.factory = factory or AgentFactory(root, store)
         self.coordinator = coordinator or AgentCoordinator(root, store, factory=self.factory)
         self.events = DurableEventBus(store)
+        self.stop_controller = StopController(store)
         self._lock = RLock()
 
     def _publish(
@@ -478,7 +480,7 @@ class AgentPlanner:
                 status = AgentPlanStatus.APPROVED
             elif event.event_type == "agent.plan_rejected":
                 status = AgentPlanStatus.REJECTED
-            elif event.event_type == "agent.plan_cancelled":
+            elif event.event_type in {"agent.plan_cancelled", "agent.plan_execution_cancelled"}:
                 status = AgentPlanStatus.CANCELLED
             elif event.event_type == "agent.plan_execution_started":
                 status = AgentPlanStatus.RUNNING
