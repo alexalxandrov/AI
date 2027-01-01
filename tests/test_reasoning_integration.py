@@ -6,13 +6,13 @@ from origin.core import CapabilityRegistry, ReasoningEngine, ReasoningExecutionE
 
 
 class CapabilityRegistryTests(unittest.TestCase):
-    def test_registry_is_closed_and_lists_five_capabilities(self):
+    def test_registry_is_closed_and_lists_six_capabilities(self):
         registry = CapabilityRegistry()
-        self.assertEqual(len(registry.list()), 5)
+        self.assertEqual(len(registry.list()), 6)
         self.assertEqual(
             [item.capability_id for item in registry.list()],
             ["graph.shortest_path", "logic.horn_deduction", "logic.propositional",
-             "math.evaluate", "math.solve_equation"],
+             "math.evaluate", "math.solve_equation", "math.verify_rational"],
         )
 
     def test_unknown_capability_is_rejected_before_task_creation(self):
@@ -105,6 +105,44 @@ class ReasoningExecutionTests(unittest.TestCase):
             started = [event.payload["node_id"] for event in result.events
                        if event.event_type == "reasoning.operation_started"]
             self.assertEqual(started, ["first", "second"])
+
+    def test_independent_rational_verifier_checks_agent_claim_and_persists_evidence(self):
+        request = {
+            "title": "Независимая проверка результата агента",
+            "operations": [
+                {
+                    "node_id": "calculate",
+                    "capability": "math.evaluate",
+                    "arguments": {"expression": "(2+3)*4"},
+                },
+                {
+                    "node_id": "verify",
+                    "capability": "math.verify_rational",
+                    "depends_on": ["calculate"],
+                    "arguments": {
+                        "expression": "(2+3)*4",
+                        "numerator": {"$ref": "calculate", "path": ["numerator"]},
+                        "denominator": {"$ref": "calculate", "path": ["denominator"]},
+                        "output_sha256": "a" * 64,
+                    },
+                },
+            ],
+        }
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(request)
+            verified = result.outputs["verify"]
+            self.assertEqual(verified["verdict"], "passed")
+            self.assertEqual(verified["checked_output_sha256"], "a" * 64)
+            self.assertEqual(verified["expected_numerator"], 20)
+            self.assertEqual(verified["expected_denominator"], 1)
+            verification = next(
+                item for item in result.verifications
+                if item.subject_type == "math_rational_claim"
+            )
+            self.assertEqual(verification.status.value, "passed")
+            self.assertTrue(verification.independent)
+            self.assertIn("method=stdlib_fraction_oracle.v1", verification.evidence[-1])
+            self.assertEqual(result.status, TaskStatus.SUCCEEDED)
 
     def test_failed_operation_blocks_dependents_and_persists_trace(self):
         request = {

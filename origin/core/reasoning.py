@@ -16,7 +16,7 @@ from .models import (
 from .storage import SQLiteStore
 from .task_runtime import TaskRuntime
 
-from ..math.audit import evaluate_audited
+from ..math.audit import evaluate_audited, verify_rational_audited
 from ..math.deduction import Atom, Rule
 from ..math.deduction_audit import deduce_audited
 from ..math.equation_audit import solve_equation_audited
@@ -74,6 +74,10 @@ StreamCallback = Callable[[StreamEvent], None]
 
 _CAPABILITIES = (
     Capability("math.evaluate", "0.1.0", "Точная арифметика", ("expression",)),
+    Capability(
+        "math.verify_rational", "0.1.0", "Независимая проверка точного рационального результата",
+        ("expression", "numerator", "denominator", "output_sha256"),
+    ),
     Capability("math.solve_equation", "0.1.0", "Линейное уравнение с одной переменной", ("equation",)),
     Capability("logic.propositional", "0.1.0", "Пропозициональная логика", ("formula",)),
     Capability("logic.horn_deduction", "0.1.0", "Дедукция по положительным Horn-правилам", ("facts", "rules")),
@@ -173,6 +177,22 @@ def _validate_arguments(capability: Capability, arguments: Any) -> dict[str, Any
                "logic.propositional": "formula"}[capability.capability_id]
         if not isinstance(data[key], str) or not data[key].strip():
             raise ReasoningRequestError(f"{key} должен быть непустой строкой.")
+    if capability.capability_id == "math.verify_rational":
+        if not isinstance(data["expression"], str) or not data["expression"].strip():
+            raise ReasoningRequestError("expression должен быть непустой строкой.")
+        if isinstance(data["numerator"], bool) or not isinstance(data["numerator"], int):
+            raise ReasoningRequestError("numerator должен быть целым числом.")
+        if (
+            isinstance(data["denominator"], bool) or not isinstance(data["denominator"], int)
+            or data["denominator"] <= 0
+        ):
+            raise ReasoningRequestError("denominator должен быть положительным целым числом.")
+        digest = data["output_sha256"]
+        if (
+            not isinstance(digest, str) or len(digest) != 64
+            or any(char not in "0123456789abcdef" for char in digest)
+        ):
+            raise ReasoningRequestError("output_sha256 должен быть SHA-256 в lowercase hex.")
     if capability.capability_id == "logic.horn_deduction":
         if not isinstance(data["facts"], list) or not isinstance(data["rules"], list):
             raise ReasoningRequestError("facts и rules должны быть массивами.")
@@ -287,6 +307,11 @@ def _atom(data: Any, field: str) -> Atom:
 def _run_capability(capability_id: str, arguments: dict[str, Any], task_id: str, correlation_id: str) -> Any:
     if capability_id == "math.evaluate":
         return evaluate_audited(arguments["expression"], task_id=task_id, correlation_id=correlation_id)
+    if capability_id == "math.verify_rational":
+        return verify_rational_audited(
+            arguments["expression"], arguments["numerator"], arguments["denominator"],
+            arguments["output_sha256"], task_id=task_id, correlation_id=correlation_id,
+        )
     if capability_id == "math.solve_equation":
         return solve_equation_audited(arguments["equation"], task_id=task_id, correlation_id=correlation_id)
     if capability_id == "logic.propositional":
@@ -321,6 +346,8 @@ def _run_capability(capability_id: str, arguments: dict[str, Any], task_id: str,
 def _bundle_records(bundle: Any) -> tuple[Any, OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord]:
     if hasattr(bundle, "evaluation"):
         output = bundle.evaluation.value.to_dict()
+    elif hasattr(bundle, "output"):
+        output = dict(bundle.output)
     elif hasattr(bundle, "solution"):
         output = bundle.solution.to_dict()
     else:
