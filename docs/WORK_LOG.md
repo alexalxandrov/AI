@@ -6,18 +6,132 @@
 - Создан root main.py с setup, doctor, базовым русским TUI и импортом Markdown Skills.
 - Добавлены конституция, архитектура, требования, security, provenance, reasoning/TUI, action protocol и roadmap.
 - Создан и слит PR #1.
-- Базовый bootstrap ранее был описан как проверенный тремя тестами; это относится только к предыдущему состоянию.
-
-## 2026-12-31 — Целевые платформы Computer Control
-- В main записаны Linux X11, Linux Wayland и macOS.
-- Добавлена спецификация DesktopAdapter и Platform Support.
-- Конфигурация обновлена до schema v2; Computer Control остаётся выключенным.
-- Добавлены тесты целевых платформ и миграции. Полный повторный запуск после этого изменения не подтверждён.
 
 ## 2026-12-31 — Kali Linux и межагентная передача
-- Пользователь сообщил: основная Linux-машина — Kali Linux.
-- Сохранён охват Kali X11, Kali Wayland и macOS.
-- Добавляется read-only определение дистрибутива, DE и session type; добавляется CLI-команда platform.
-- Добавляются переносимые handoff-файлы для ChatGPT, Claude и иных агентов.
-- Конфигурация обновляется до schema v3 с сохранением пользовательских параметров.
-- После сохранения текущего пакета тесты должны быть запущены; до фактического запуска результат неизвестен.
+- Подтверждена основная Linux-машина Kali Linux.
+- Read-only runtime detection определила Kali GNU/Linux Rolling / XFCE / X11.
+- Пользовательская проверка: Python 3.14.10, 9/9 bootstrap tests, setup/doctor/platform и TUI startup/exit.
+- PR #2 исправил SHA-256 checkout; CI Python 3.11–3.14 прошёл.
+
+## 2026-12-31 — Типизированные модели ядра данных
+- Реализованы TaskEnvelope, TaskNode, TaskGraph, OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
+- 40/40 тестов CI прошли на Python 3.11–3.14; setup, doctor, platform, TUI smoke test также прошли.
+- PR #3: https://github.com/alexalxandrov/AI/pull/3.
+
+## 2026-12-31 — In-process Event Bus
+- Реализован bounded FIFO EventBus с enqueue-only publish, explicit dispatch, фильтрами, изоляцией callback failures, close/drain и bounded in-memory history.
+- 54/54 теста CI прошли на Python 3.11–3.14; setup, doctor, platform и TUI smoke test прошли.
+- PR #4: https://github.com/alexalxandrov/AI/pull/4.
+
+## 2026-12-31 — SQLite persistence
+- Добавлен origin/core/storage.py с SQLiteStore и schema migration v1.
+- Реализованы миграционный ledger, внешние ключи, индексы, BEGIN IMMEDIATE и вложенные SAVEPOINT.
+- Typed records сохраняются как canonical JSON плюс индексируемые SQL-поля.
+- TaskGraph и все relations записываются атомарно; operations/verifications/provenance/events append-only; TaskEnvelope перезаписывается только с overwrite=True.
+- Event records получают возрастающий database sequence; доступны фильтры по task_id/correlation_id/event_type.
+- Добавлены integrity_check и foreign_key_check; протестированы rollback, reopen и параллельная запись событий.
+- Добавлены 21 storage tests; полный набор — 75 тестов.
+- GitHub Actions run 53029744640 завершился success на Python 3.11, 3.12, 3.13 и 3.14. На Python 3.14 log подтверждает 75/75 tests; все четыре matrix jobs также успешно выполнили setup, doctor, platform и TUI smoke test.
+- Commit проверенного кода: 7f63547643f2ff628a6200403fc7470b265575cf6adfbe89a14627cd8e3bb72a.
+- PR #5: https://github.com/alexalxandrov/AI/pull/5, branch agent/gpt6/sqlite-persistence. Основан на PR #4; слияния ещё не было.
+
+## 2026-12-31 — Durable Event Bus (PR #6)
+- Создана SQLite schema migration v2: durable consumer registry и delivery ledger.
+- Добавлена атомарная публикация event log + fan-out deliveries; commit завершается до выдачи publish receipt.
+- Добавлены event_id idempotency и conflict detection при повторном ID с другим содержимым.
+- Добавлены stable consumer IDs, immutable filters, explicit historical replay, persisted acknowledgement и retry attempts.
+- Добавлен DurableEventBus отдельным от in-memory EventBus API.
+- Гарантия at-least-once: crash после callback side effect, но до acknowledgement, может привести к повтору; exactly-once не заявляется.
+- Ограничение: один активный dispatcher process на БД; межпроцессные leases/claims не реализованы.
+- Добавлен tests/test_durable_events.py. Итоговый test count и CI conclusion будут внесены после выполнения workflow; пока эти тесты не объявлены пройденными.
+- CI PR #6: run 53031337965 завершился success на Python 3.11–3.14; все четыре matrix jobs прошли Unit tests, setup, doctor, platform detection и TUI smoke test.
+
+## 2026-12-31 — Task Runtime v0 (PR #7)
+- Зафиксированы решения пользователя DEC-012–DEC-015: retry FAILED как новая child task, sequential v0, cooperative cancellation, mathematical/symbolic benchmark scope.
+- Добавлен origin/core/task_runtime.py с submit, status lifecycle, child retries, task graph persistence, cancellation-at-safe-checkpoint, ordered trace recovery.
+- Добавлены read APIs SQLiteStore для task graphs, task provenance и event records с DB sequence.
+- Submit, status transition и graph creation связывают storage, provenance и durable event в общей транзакции; ошибки события откатывают изменения.
+- Добавлены 20 тестов в tests/test_task_runtime.py; полный suite содержит 109 тестов по source count.
+- GitHub Actions run 53046959025 завершился success на Python 3.11, 3.12, 3.13 и 3.14; все 109 unit tests прошли, также прошли setup, doctor, platform detection и TUI smoke test.
+- TUI, solver, parallel executor и Computer Control не подключались.
+- PR #7: https://github.com/alexalxandrov/AI/pull/7.
+
+## 2026-12-31 — Exact Arithmetic and Expression Parser (PR #8)
+- Созданы origin/math/rational.py и origin/math/parser.py: reduced rational arithmetic, recursive-descent grammar, exact decimal literals, typed syntax/evaluation errors и deterministic resource limits.
+- Добавлен origin/math/audit.py: арифметическая проверка тем же parsed AST через отдельную stdlib Fraction реализацию; формируются связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
+- Добавлен versioned benchmark manifest format 1.0.0 / suite 0.1.0 с позитивными, негативными и resource-limit cases; benchmark повторяет вычисления для проверки детерминизма.
+- Добавлены тесты Rational, parser, audit records и benchmark format.
+- CI ещё не запускался на новой ветке на момент записи; не заявлять проверки пройденными.
+- Известная граница: audit bundle пока возвращается вызывающему коду и не сохраняется в SQLite/не публикуется в DurableEventBus; TUI и main.py не подключены.
+- PR #8 строится поверх PR #7; main не изменён.
+- Итоговый CI для code commit 6562e2f80f175bf09c2851e5a884c353ba430654fdd7fa0958f0aa31cd9703fd: run 53047650522 завершился success на Python 3.11–3.14; 153/153 теста, setup, doctor, platform detection и TUI smoke test прошли во всех четырёх jobs.
+
+
+## 2026-12-31 — Simple Equations v0 (PR #9)
+- Добавлен отдельный parser/solver origin/math/equations.py для линейных уравнений одной переменной без расширения arithmetic expression grammar.
+- Все коэффициенты и результаты представлены Rational; преобразование сводит обе стороны к (a_left-a_right)*x = b_right-b_left.
+- Различаются unique, none и infinite; выдаются явные шаги преобразования и детерминированные счётчики.
+- Добавлен отдельный audit path с независимым Fraction oracle и substitution verification; формируются OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord.
+- Добавлен отдельный benchmark format 1.0.0 / suite 0.1.0 с фиксированными корректными, ошибочными и ресурсными кейсами.
+- Добавлены тесты парсера, solver, audit bundle и manifest runner.
+- GitHub Actions run 53048705246 завершился success на Python 3.11–3.14; 202/202 теста, setup, doctor, platform detection и TUI smoke test прошли во всех четырёх jobs. Повторный запуск run 53048705246 относится к финальному commit после уточнения статуса применимости подстановки.
+- Audit bundle пока возвращается в памяти и не сохраняется в SQLite/не публикуется через DurableEventBus.
+- PR #9 строится поверх PR #8; main не изменён.
+
+## 2026-12-31 — Propositional Logic v0 (PR #10)
+- Добавлен origin/math/logic.py: bounded tokenizer, recursive-descent parser, immutable AST, deterministic variable order и exhaustive truth-table evaluation.
+- Зафиксирована грамматика: NOT (!), AND (&), XOR (^), OR (|), implication (->), biconditional (<->); приоритеты и associativity описаны в docs/PROPOSITIONAL_LOGIC_V0.md.
+- Классификация SAT/UNSAT отделена от tautology/contradiction; вывод включает полную truth table, satisfying assignments, source SHA-256 и resource metrics.
+- Ресурсные пределы: source 4096 chars, tokens 2048, nesting 128, AST nodes 2048, AST depth 256, variables 12, truth-table rows 4096, AST node evaluations 262144.
+- Добавлен origin/math/logic_audit.py: независимый reference evaluator на общем AST сверяет все строки таблицы и classification; создаёт связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord в памяти.
+- Добавлен origin/math/logic_benchmark.py и versioned manifest format 1.0.0 / suite 0.1.0 с 28 позитивными, негативными и resource-limit cases; benchmark дважды выполняет каждый кейс.
+- Добавлены tests/test_propositional_logic.py и экспорт API через origin.math.
+- Audit остаётся in-memory; SQLite/DurableEventBus, TUI, proof search и natural-language interpretation не подключены.
+- Push CI run 53050169289 и PR CI run 53050187258 завершились success на Python 3.11–3.14; 240/240 тестов подтверждены по Python 3.14 log, все четыре jobs прошли Unit tests, setup, doctor, platform detection и TUI smoke test.
+- PR #10 строится поверх HEAD PR #9; main не изменён.
+
+## 2026-12-31 — Explicit Rule Deduction v0 (PR #11)
+- Добавлен origin/math/deduction.py: typed Atom и Rule, ground facts, positive range-restricted Horn clauses.
+- Реализован bounded round-based forward chaining; правила и факты канонизируются, conclusion set deduplicates repeated heads, cycles terminate by set semantics.
+- Каждая derivation step сохраняет rule_id, variable bindings, ordered premise fact IDs, round number и stable conclusion fact ID.
+- Resource limits: facts, rules, premises per rule, rounds, match attempts, successful rule applications, derivations.
+- Добавлен origin/math/deduction_audit.py: отдельный reference matcher проверяет все derivation steps и premise provenance, затем независимо проверяет fixed-point closure.
+- Добавлены in-memory OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
+- Дополнительно ограничены max atom arity и total program term count; program-size metrics включены в результат и independent verifier.
+- Добавлен origin/math/deduction_benchmark.py и manifest format 1.0.0 / suite 0.1.0 с 33 positive, negative, invalid-program и resource-limit case; каждый case выполняется дважды.
+- Добавлены tests/test_deduction.py, API exports через origin.math и docs/EXPLICIT_RULE_DEDUCTION_V0.md.
+- Обновлены README, PROJECT_STATE.md и NEXT_TASK.md; следующий этап — Graph Path Search v0.
+- Push CI run 53051445689 и PR CI runs 53051450896 / 53051452027 завершились success на Python 3.11–3.14; 281/281 тестов подтверждены по Python 3.14 log, во всех четырёх jobs прошли setup, doctor, platform detection и TUI smoke test.
+- Audit records возвращаются в памяти; SQLite/DurableEventBus, TaskRuntime и TUI не интегрированы.
+- PR #11 строится поверх PR #10; main не изменён.
+
+
+## 2027-01-01 — Graph Path Search v0 (PR #12)
+- Создана ветка agent/gpt6/graph-path-search-v0 от точного HEAD PR #11 (b91ec17787f01cf64a05dfb2551cb61ed10f72394d4fd1b88a21706be42d7429); PR #11 остаётся незлитым.
+- Добавлены typed immutable Graph и Edge records; проверка идентификаторов, endpoints, уникальности, directed/undirected режима и однородности весов.
+- Реализован BFS для невзвешенных графов и Dijkstra для неотрицательных целочисленных весов; равные пути разрешаются лексикографически по полной последовательности узлов, затем edge IDs.
+- Поддерживаются параллельные рёбра, циклы, self-loops, нулевые веса, undirected traversal, source=target и unreachable без частичного пути.
+- Добавлены deterministic limits на nodes, edges и expanded nodes.
+- Добавлен независимый Bellman-Ford-style verifier: проверка edge certificate, точной стоимости, достижимости и оптимальности.
+- Добавлены in-memory OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
+- Добавлен versioned benchmark format 1.0.0 / suite 0.1.0 с 20 кейсами; каждый кейс выполняется дважды.
+- Добавлены tests/test_graph_path.py, exports через origin.math и docs/GRAPH_PATH_SEARCH_V0.md.
+- Обновлены README, PROJECT_STATE и NEXT_TASK. Следующая задача — PR #13 Reasoning Integration v0; полный контракт и критерии приёмки записаны в NEXT_TASK.md.
+- Push CI run 53118460200 и PR CI run 53118461742 завершились success на Python 3.11–3.14; 301/301 тестов подтверждены по Python 3.14 log, все четыре jobs прошли setup, doctor, platform detection и TUI smoke test.
+
+
+## 2027-01-01 — Reasoning Integration v0 (PR #13, CI pending)
+- Создана stacked branch agent/gpt6/reasoning-integration-v0 от финального проверенного HEAD PR #12: e401d451e6d73ee3f0c469ba3e3f3eb64b101ba3197726ffc451b1d8d2f696af. PR #12 остаётся открытым и незлитым.
+- Добавлен закрытый CapabilityRegistry с пятью стабильными механизмами: math.evaluate, math.solve_equation, logic.propositional, logic.horn_deduction, graph.shortest_path.
+- Добавлена строгая валидация typed JSON request: лимит 1 MiB / 64 узла, unknown fields/capabilities, duplicate IDs, missing dependencies и cycles; статическая проверка аргументов выполняется до durable task intake, если аргументы не содержат refs.
+- Добавлен детерминированный TaskEnvelope / TaskGraph identity из canonical request hash.
+- Реализован последовательный topological executor с явными $ref + depends_on и запретом выдавать output зависимому узлу до независимого PASSED verification.
+- При ошибке downstream операции блокируются; сохраняются FAILED/BLOCKED OperationRecord и NOT_RUN VerificationRecord. Повтор не перезаписывает failed task; применяется child-task policy TaskRuntime.
+- Использованы существующие TaskRuntime, TaskGraph, schema v2, SQLiteStore и DurableEventBus. Добавлены task-scoped list_operations/list_verifications; новая таблица/миграция не добавлялась.
+- Для каждой операции сохраняются input/result hashes, capability/version, algorithm, output, verifier, provenance lineage и durable event sequence.
+- Добавлен русский CLI: capabilities, reason request.json, trace task_id. TUI получил команды «возможности» и «выполнить request.json» с потоковой печатью реальных persisted events. Естественный язык не имитируется и не объявляется распознанным.
+- Добавлены versioned end-to-end benchmark format 1.0.0 / suite 0.1.0 с all-five-capabilities и dependency-reference cases, каждый выполняется дважды.
+- Добавлены docs/REASONING_INTEGRATION_V0.md, examples/reasoning-request.json, tests/test_reasoning_integration.py и tests/test_reasoning_benchmark.py.
+- Обновлены README, AGENTS, HANDOFF, PROJECT_STATE и NEXT_TASK. Следующий этап после CI — PR #14 Reasoning Stream TUI v0, затем PR #15 Agent Factory v0.
+- Initial CI run 53119421794 выявил единственную ошибку тестового ожидания: arithmetic output уже является Rational dict, без дополнительного ключа value. Исправлено в тесте; production solver/API не менялся.
+- Push run 53119460501 и PR run 53119464541 завершились success на Python 3.11–3.14; 310/310 tests подтверждены в Python 3.14 log; все четыре matrix jobs прошли setup, doctor, platform detection и TUI smoke test.

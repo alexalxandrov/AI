@@ -14,12 +14,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from origin.core.reasoning import ReasoningEngine, ReasoningError, CapabilityRegistry
+from origin.core.storage import SQLiteStore
+
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
     "schema_version": 3,
     "language": "ru",
     "ui": {"theme": "mono_white_on_black", "mode": "tui"},
-    "reasoning": {"enabled": False, "note": "Ядро рассуждений ещё не подключено."},
+    "reasoning": {"enabled": True, "note": "Последовательный проверяемый reasoning v0."},
     "computer_control": {
         "enabled": False,
         "mode": "observe",
@@ -331,7 +334,10 @@ def doctor(root: Path = ROOT) -> list[tuple[str, bool, str]]:
         isinstance(configured_platforms, list) and expected_platforms.issubset(set(configured_platforms)),
         "Linux X11, Linux Wayland, macOS (цели конфигурации; адаптеры ещё не реализованы)",
     ))
-    checks.append(("Reasoning Engine", False, "ещё не реализован — ожидаемо для bootstrap"))
+    try:
+        checks.append(("Reasoning Engine", True, f"{len(CapabilityRegistry().list())} зарегистрированных возможностей; последовательное исполнение"))
+    except Exception as exc:
+        checks.append(("Reasoning Engine", False, str(exc)))
     runtime = detect_host_environment()
     checks.append(("Текущая среда", True, format_host_environment(runtime)))
     checks.append(("Основная Linux-цель", True, "Kali Linux; фактическая DE/session определяется автоматически"))
@@ -372,9 +378,9 @@ def run_tui(root: Path = ROOT) -> int:
     print(_paint(color) + "ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ")
     print("=" * 58)
     print("Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном")
-    print("Состояние: bootstrap — ядро reasoning ещё не подключено")
+    print("Состояние: reasoning v0 — последовательное исполнение с независимой проверкой")
     print("Трассировка: отображаются только реальные события программы")
-    print("Команды: help, status, trace, skills, ask <задача>, clear, exit")
+    print("Команды: помощь, статус, trace, skills, выполнить <request.json>, возможности, clear, выход")
     print("-" * 58)
 
     while True:
@@ -389,10 +395,11 @@ def run_tui(root: Path = ROOT) -> int:
             print(_reset(color) + "Завершение ORIGIN.")
             return 0
         if command in {"help", "помощь"}:
-            print("help — команды; status — состояние; trace — журнал событий; skills — реестр скиллов;")
-            print("ask <текст> — принять запрос (решатель пока не подключён); clear — очистить экран; exit — выход.")
+            print("помощь — справка; статус — состояние; trace — журнал событий; skills — реестр скиллов;")
+            print("возможности — список механизмов; выполнить <request.json> — исполнить типизированный план;")
+            print("clear — очистить экран; выход — завершить ORIGIN.")
         elif command in {"status", "статус"}:
-            print("Режим: bootstrap. Reasoning Engine: не реализован. Управление ПК: выключено.")
+            print("Режим: reasoning v0. Реестр возможностей активен; исполнение последовательное, результаты проверяются.")
             print("Целевые платформы: Kali Linux (X11/Wayland), macOS.")
             print("Среда: " + format_host_environment(detect_host_environment()))
             print(f"Путь проекта: {root}")
@@ -404,14 +411,32 @@ def run_tui(root: Path = ROOT) -> int:
                 print("Реестр пуст. Импорт: python main.py skills import путь/к/скиллу.md")
             for item in entries:
                 print(f"{item['id']} | {item['name']} | {item['status']} | {item['sha256'][:12]}")
+        elif command in {"возможности", "capabilities"}:
+            for item in CapabilityRegistry().list():
+                print(f"{item.capability_id} v{item.version} — {item.description_ru}; поля: {', '.join(item.required_arguments)}")
+        elif command.startswith("выполнить "):
+            request_path = Path(command.split(" ", 1)[1].strip()).expanduser()
+            if not request_path.is_absolute():
+                request_path = root / request_path
+            try:
+                request = json.loads(request_path.read_text(encoding="utf-8"))
+                with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                    def stream(item: Any) -> None:
+                        print(f"[{item.sequence:05d}] {item.event.event_type}: {item.event.message or ''}", flush=True)
+                    result = ReasoningEngine(store).execute(request, on_event=stream)
+                print(f"Задача: {result.task_id} | статус: {result.status.value}")
+                for node_id, output in result.outputs.items():
+                    print(f"РЕЗУЛЬТАТ {node_id}: {json.dumps(output, ensure_ascii=False, indent=2)}")
+            except (OSError, json.JSONDecodeError, ReasoningError, ValueError, RuntimeError) as exc:
+                print(f"Ошибка reasoning: {exc}")
         elif command.startswith("ask ") or command.startswith("задача "):
             task = command.split(" ", 1)[1].strip()
             if not task:
                 print("Задача пуста.")
                 continue
-            emit_event("task.received", "Получен запрос пользователя; выполнение не запускалось.", root,
+            emit_event("task.received", "Получен текстовый запрос; для исполнения нужен типизированный план JSON.", root,
                        character_count=len(task), input_sha256=hashlib.sha256(task.encode("utf-8")).hexdigest())
-            print("Запрос зарегистрирован. Вычислительное ядро пока не подключено; решение не имитируется.")
+            print("Текст принят. Автоматическое понимание естественного языка пока не заявляется; сформируйте request.json и используйте «выполнить».")
         elif command in {"clear", "очистить"}:
             _clear(color)
             print(_paint(color) + "ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ")
@@ -427,6 +452,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("doctor", help="проверить окружение и состояние модулей")
     sub.add_parser("platform", help="показать обнаруженную ОС, дистрибутив и графическую сессию")
     sub.add_parser("run", help="запустить TUI")
+    reason = sub.add_parser("reason", help="исполнить типизированный план рассуждения из JSON")
+    reason.add_argument("request", type=Path, help="путь к request.json")
+    sub.add_parser("capabilities", help="показать зарегистрированные reasoning-механизмы")
+    trace = sub.add_parser("trace", help="показать сохранённую трассу задачи")
+    trace.add_argument("task_id")
     skills = sub.add_parser("skills", help="управление Markdown-скиллами")
     skills_sub = skills.add_subparsers(dest="skills_command", required=True)
     skills_import = skills_sub.add_parser("import", help="импортировать скилл в очередь проверки")
@@ -462,6 +492,47 @@ def main(argv: list[str] | None = None) -> int:
         for name, ok, detail in results:
             print(f"{'[OK]' if ok else '[--]'} {name}: {detail}")
         return 0 if all(ok or name in {"Reasoning Engine", "Управление ПК"} for name, ok, _ in results) else 1
+    if args.command == "capabilities":
+        for item in CapabilityRegistry().list():
+            print(f"{item.capability_id} v{item.version} — {item.description_ru}; аргументы: {', '.join(item.required_arguments)}")
+        return 0
+    if args.command == "trace":
+        try:
+            setup(root)
+            with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                task = store.get_task(args.task_id)
+                if task is None:
+                    print("Задача не найдена.", file=sys.stderr)
+                    return 2
+                print(f"Задача {task.task_id} | {task.status.value} | {task.task_type}")
+                for event in store.list_task_event_snapshots(args.task_id):
+                    print(f"[{event.sequence:05d}] {event.event.event_type}: {event.event.message or ''}")
+                for operation in store.list_operations(task_id=args.task_id):
+                    print(f"ОПЕРАЦИЯ {operation.node_id} | {operation.engine_id} | {operation.status.value} | sha256={operation.result_hash or '-'}")
+                for verification in store.list_verifications(task_id=args.task_id):
+                    print(f"ПРОВЕРКА {verification.subject_id} | {verification.status.value} | {verification.verifier}")
+            return 0
+        except (ReasoningError, RuntimeError, ValueError) as exc:
+            print(f"Ошибка трассы: {exc}", file=sys.stderr)
+            return 2
+    if args.command == "reason":
+        try:
+            setup(root)
+            request_path = args.request.expanduser()
+            if not request_path.is_absolute():
+                request_path = root / request_path
+            request = json.loads(request_path.read_text(encoding="utf-8"))
+            with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                def stream(item: Any) -> None:
+                    print(f"[{item.sequence:05d}] {item.event.event_type}: {item.event.message or ''}", flush=True)
+                result = ReasoningEngine(store).execute(request, on_event=stream)
+            print(f"Задача {result.task_id}: {result.status.value}")
+            for node_id, output in result.outputs.items():
+                print(f"РЕЗУЛЬТАТ {node_id}: {json.dumps(output, ensure_ascii=False, indent=2)}")
+            return 0
+        except (OSError, json.JSONDecodeError, ReasoningError, ValueError, RuntimeError) as exc:
+            print(f"Ошибка reasoning: {exc}", file=sys.stderr)
+            return 2
     if args.command == "skills":
         try:
             if args.skills_command == "import":

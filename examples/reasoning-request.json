@@ -1,0 +1,58 @@
+{
+  "title": "Пример: последовательный графовый поиск",
+  "operations": [
+    {
+      "node_id": "segment_1",
+      "capability": "graph.shortest_path",
+      "arguments": {
+        "graph": {
+          "nodes": [
+            "start",
+            "middle"
+          ],
+          "edges": [
+            {
+              "edge_id": "e1",
+              "source": "start",
+              "target": "middle"
+            }
+          ],
+          "directed": true
+        },
+        "source": "start",
+        "target": "middle"
+      }
+    },
+    {
+      "node_id": "segment_2",
+      "capability": "graph.shortest_path",
+      "depends_on": [
+        "segment_1"
+      ],
+      "arguments": {
+        "graph": {
+          "nodes": [
+            "middle",
+            "finish"
+          ],
+          "edges": [
+            {
+              "edge_id": "e2",
+              "source": "middle",
+              "target": "finish"
+            }
+          ],
+          "directed": true
+        },
+        "source": {
+          "$ref": "segment_1",
+          "path": [
+            "path",
+            1
+          ]
+        },
+        "target": "finish"
+      }
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+{
+  "benchmark_id": "origin.reasoning_integration.v0",
+  "format_version": "1.0.0",
+  "suite_version": "0.1.0",
+  "cases": [
+    {
+      "case_id": "all-five-capabilities",
+      "request": {
+        "request_id": "reasoning-baseline-v0",
+        "title": "Сквозная проверка пяти механизмов ORIGIN",
+        "operations": [
+          {
+            "node_id": "arithmetic",
+            "capability": "math.evaluate",
+            "arguments": {
+              "expression": "(2+3)*4"
+            }
+          },
+          {
+            "node_id": "equation",
+            "capability": "math.solve_equation",
+            "arguments": {
+              "equation": "2*x+3=11"
+            }
+          },
+          {
+            "node_id": "logic",
+            "capability": "logic.propositional",
+            "arguments": {
+              "formula": "(p&q)->p"
+            }
+          },
+          {
+            "node_id": "deduction",
+            "capability": "logic.horn_deduction",
+            "arguments": {
+              "facts": [
+                {
+                  "predicate": "parent",
+                  "arguments": [
+                    "ann",
+                    "bob"
+                  ]
+                }
+              ],
+              "rules": [
+                {
+                  "rule_id": "r1",
+                  "premises": [
+                    {
+                      "predicate": "parent",
+                      "arguments": [
+                        "?x",
+                        "?y"
+                      ]
+                    }
+                  ],
+                  "conclusion": {
+                    "predicate": "known_parent",
+                    "arguments": [
+                      "?x",
+                      "?y"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "node_id": "path",
+            "capability": "graph.shortest_path",
+            "arguments": {
+              "graph": {
+                "nodes": [
+                  "a",
+                  "b",
+                  "c"
+                ],
+                "edges": [
+                  {
+                    "edge_id": "ab",
+                    "source": "a",
+                    "target": "b"
+                  },
+                  {
+                    "edge_id": "bc",
+                    "source": "b",
+                    "target": "c"
+                  }
+                ],
+                "directed": true
+              },
+              "source": "a",
+              "target": "c"
+            }
+          }
+        ]
+      },
+      "expected_status": "succeeded",
+      "expected_operation_count": 5,
+      "expected_verification_count": 5
+    },
+    {
+      "case_id": "dependency-reference",
+      "request": {
+        "title": "Проверка передачи результата",
+        "operations": [
+          {
+            "node_id": "second",
+            "capability": "graph.shortest_path",
+            "depends_on": [
+              "first"
+            ],
+            "arguments": {
+              "graph": {
+                "nodes": [
+                  "b",
+                  "c"
+                ],
+                "edges": [
+                  {
+                    "edge_id": "bc",
+                    "source": "b",
+                    "target": "c"
+                  }
+                ],
+                "directed": true
+              },
+              "source": {
+                "$ref": "first",
+                "path": [
+                  "path",
+                  1
+                ]
+              },
+              "target": "c"
+            }
+          },
+          {
+            "node_id": "first",
+            "capability": "graph.shortest_path",
+            "arguments": {
+              "graph": {
+                "nodes": [
+                  "a",
+                  "b"
+                ],
+                "edges": [
+                  {
+                    "edge_id": "ab",
+                    "source": "a",
+                    "target": "b"
+                  }
+                ],
+                "directed": true
+              },
+              "source": "a",
+              "target": "b"
+            }
+          }
+        ]
+      },
+      "expected_status": "succeeded",
+      "expected_operation_count": 2,
+      "expected_verification_count": 2
+    }
+  ]
+}

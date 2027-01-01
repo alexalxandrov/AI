@@ -36,7 +36,7 @@
 
 ## 4. Поток решения
 
-Пользователь → TUI → Task Model → Reasoning Orchestrator → инструменты/поиск → Verification → результат + Provenance → TUI.
+Пользователь → TUI/CLI → TaskRuntime → SQLite + durable event log → Reasoning Orchestrator → математические/символьные/поисковые engines → Verification → Provenance → результат. TaskRuntime отвечает только за приём задачи, lifecycle, DAG и trace; он не исполняет solver и не запускает параллельные ветви в v0.
 
 Computer Control использует отдельный путь: цель → UI Observation → Action Plan → Preconditions → Policy Check → Approval Gate → OS Adapter → Postcondition Check → Audit.
 
@@ -46,9 +46,13 @@ Computer Control использует отдельный путь: цель → 
 
 Событие содержит ID, время, task/correlation ID, компонент, тип, payload и ссылки provenance. UI отображает только события, созданные реальными операциями.
 
+Типизированные контракты первого ядра расположены в origin/core/models.py. In-process EventBus остаётся тестовым/локальным механизмом. DurableEventBus — origin/core/events.py — записывает событие и fan-out deliveries в SQLite до выдачи publish receipt; consumers подтверждают доставку отдельной транзакцией. Контракт описан в docs/EVENT_BUS.md и docs/DURABLE_EVENT_BUS.md.
+
 ## 6. Хранение
 
-Сначала JSON-конфигурация и JSONL-журнал, затем SQLite для задач, трасс, знаний, реестров и provenance. Артефакты хранятся с контрольными суммами.
+SQLite persistence находится в origin/core/storage.py и экспортируется через origin.core.SQLiteStore. Схема версионируется migration ledger; каждая миграция транзакционная. Typed model JSON хранится вместе с нормализованными indexed columns; graph nodes/edges сохраняются атомарно, события append-only и получают sequence. Durable consumer registry и delivery ledger хранят статусы pending/acknowledged. Внешние связи контролируются foreign keys. Полный контракт и API описаны в docs/SQLITE_STORAGE.md.
+
+TaskRuntime в origin/core/task_runtime.py связывает TaskEnvelope, TaskGraph, SQLiteStore, DurableEventBus и ProvenanceRecord. Изменение статуса, создание графа и публикация соответствующего события выполняются в общей SQLite-транзакции. Контракт описан в docs/TASK_RUNTIME.md. TUI и solver пока не подключены.
 
 ## 7. ОС и отказоустойчивость
 

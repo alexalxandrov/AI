@@ -15,6 +15,39 @@
 
 Корневой main.py — единая точка входа и оркестратор. Он связывает подсистемы из origin/, а не заменяет их монолитной реализацией.
 
+## Mathematical/Symbolic Baseline
+
+Текущий первый срез содержит точную рациональную арифметику, ограниченный парсер арифметических выражений и versioned benchmark:
+
+    python -m origin.math.benchmark --manifest benchmarks/math-v0/manifest.json
+
+Линейные уравнения одной переменной с независимой проверкой:
+
+    python -m origin.math.equation_benchmark --manifest benchmarks/equations-v0/manifest.json
+
+Пропозициональная логика с полным перебором таблицы истинности и независимой проверкой:
+
+    python -m origin.math.logic_benchmark --manifest benchmarks/propositional-logic-v0/manifest.json
+
+Дедукция по явным положительным Horn-правилам с трассировкой каждого вывода и независимой проверкой замыкания:
+
+    python -m origin.math.deduction_benchmark --manifest benchmarks/deduction-v0/manifest.json
+
+Поиск кратчайшего пути в типизированном графе (BFS/Dijkstra) с независимой проверкой оптимальности:
+
+    python -m origin.math.graph_benchmark --manifest benchmarks/graph-path-v0/manifest.json
+
+Интегрированный reasoning v0: реестр из пяти механизмов, последовательный DAG executor, независимые verification gates, SQLite provenance и потоковые русские события:
+
+    python -m origin.core.reasoning_benchmark --manifest benchmarks/reasoning-integration-v0/manifest.json
+    python main.py capabilities
+    python main.py reason examples/reasoning-request.json
+    python main.py trace <task_id>
+
+В TUI: команда «возможности» показывает реестр, «выполнить examples/reasoning-request.json» запускает типизированный план, а «trace» показывает журнал событий.
+
+Форматы, грамматики, ограничения и статусы реализации описаны в docs/MATH_SYMBOLIC_BASELINE.md, docs/SIMPLE_EQUATIONS_V0.md и docs/PROPOSITIONAL_LOGIC_V0.md. Дедукция и графовый поиск добавляются отдельными проверяемыми этапами.
+
 ## Интерфейс
 
 Первый интерфейс — русский TUI: белый текст на чёрном фоне. Планируемые режимы: Stream, Graph, Task, Verify, Provenance, Desktop, Skills и Agents.
@@ -58,6 +91,7 @@ Kali Linux — основная Linux-среда разработки и пер�
 - CONSTITUTION.md — конституция.
 - REQUIREMENTS.md — технические требования.
 - ARCHITECTURE.md — архитектура.
+- MATH_SYMBOLIC_BASELINE.md, SIMPLE_EQUATIONS_V0.md, PROPOSITIONAL_LOGIC_V0.md EXPLICIT_RULE_DEDUCTION_V0.md и GRAPH_PATH_SEARCH_V0.md и REASONING_INTEGRATION_V0.md — математика, уравнения, логика, дедукция, графовый поиск и интегрированный reasoning.
 - REASONING_PROTOCOL.md — протокол рассуждения.
 - TUI_SPEC.md — спецификация TUI.
 - ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.

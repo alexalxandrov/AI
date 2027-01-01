@@ -1,0 +1,307 @@
+{
+  "benchmark_id": "origin.math.symbolic.propositional-logic",
+  "format_version": "1.0.0",
+  "suite_version": "0.1.0",
+  "resource_limits": {
+    "max_source_chars": 4096,
+    "max_tokens": 2048,
+    "max_nesting": 128,
+    "max_ast_nodes": 2048,
+    "max_ast_depth": 256,
+    "max_variables": 12,
+    "max_truth_table_rows": 4096,
+    "max_node_evaluations": 262144
+  },
+  "cases": [
+    {
+      "case_id": "pl-tautology-identity",
+      "kind": "solve",
+      "input": {
+        "formula": "A -> A"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 2,
+        "tautology": true
+      }
+    },
+    {
+      "case_id": "pl-contradiction",
+      "kind": "solve",
+      "input": {
+        "formula": "A & !A"
+      },
+      "expected": {
+        "classification": "UNSAT",
+        "satisfying_assignments": 0,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-disjunction",
+      "kind": "solve",
+      "input": {
+        "formula": "A | B"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 3,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-exclusive-or",
+      "kind": "solve",
+      "input": {
+        "formula": "A ^ B"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 2,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-implication-right-associative",
+      "kind": "solve",
+      "input": {
+        "formula": "A -> B -> C"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 7,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-contrapositive",
+      "kind": "solve",
+      "input": {
+        "formula": "(A -> B) <-> (!B -> !A)"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 4,
+        "tautology": true
+      }
+    },
+    {
+      "case_id": "pl-biconditional",
+      "kind": "solve",
+      "input": {
+        "formula": "A <-> B"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 2,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-xor-before-or-precedence",
+      "kind": "solve",
+      "input": {
+        "formula": "A ^ B | C"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 6,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-sorted-variable-order",
+      "kind": "solve",
+      "input": {
+        "formula": "Z & A"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 1,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-modus-ponens-consistency",
+      "kind": "solve",
+      "input": {
+        "formula": "(A -> B) & A"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 1,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-modus-ponens-contradiction",
+      "kind": "solve",
+      "input": {
+        "formula": "(A -> B) & A & !B"
+      },
+      "expected": {
+        "classification": "UNSAT",
+        "satisfying_assignments": 0,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-double-negation",
+      "kind": "solve",
+      "input": {
+        "formula": "!!A"
+      },
+      "expected": {
+        "classification": "SAT",
+        "satisfying_assignments": 1,
+        "tautology": false
+      }
+    },
+    {
+      "case_id": "pl-empty-source",
+      "kind": "invalid_formula",
+      "input": {
+        "formula": ""
+      },
+      "expected_error": "LogicSyntaxError"
+    },
+    {
+      "case_id": "pl-trailing-operator",
+      "kind": "invalid_formula",
+      "input": {
+        "formula": "A ->"
+      },
+      "expected_error": "LogicSyntaxError"
+    },
+    {
+      "case_id": "pl-unclosed-parenthesis",
+      "kind": "invalid_formula",
+      "input": {
+        "formula": "(A & B"
+      },
+      "expected_error": "LogicSyntaxError"
+    },
+    {
+      "case_id": "pl-extra-closing-parenthesis",
+      "kind": "invalid_formula",
+      "input": {
+        "formula": "A & B)"
+      },
+      "expected_error": "LogicSyntaxError"
+    },
+    {
+      "case_id": "pl-double-operator",
+      "kind": "invalid_formula",
+      "input": {
+        "formula": "A && B"
+      },
+      "expected_error": "LogicSyntaxError"
+    },
+    {
+      "case_id": "pl-adjacent-identifiers",
+      "kind": "invalid_formula",
+      "input": {
+        "formula": "A B"
+      },
+      "expected_error": "LogicSyntaxError"
+    },
+    {
+      "case_id": "pl-numeric-constant-not-supported",
+      "kind": "invalid_formula",
+      "input": {
+        "formula": "1"
+      },
+      "expected_error": "LogicSyntaxError"
+    },
+    {
+      "case_id": "pl-unsupported-plus",
+      "kind": "invalid_formula",
+      "input": {
+        "formula": "A + B"
+      },
+      "expected_error": "LogicSyntaxError"
+    },
+    {
+      "case_id": "pl-empty-parentheses",
+      "kind": "invalid_formula",
+      "input": {
+        "formula": "()"
+      },
+      "expected_error": "LogicSyntaxError"
+    },
+    {
+      "case_id": "pl-resource-source-length",
+      "kind": "resource_formula",
+      "input": {
+        "formula": "A & B"
+      },
+      "limits_override": {
+        "max_source_chars": 3
+      },
+      "expected_error": "LogicLimitError"
+    },
+    {
+      "case_id": "pl-resource-token-count",
+      "kind": "resource_formula",
+      "input": {
+        "formula": "A & B"
+      },
+      "limits_override": {
+        "max_tokens": 3
+      },
+      "expected_error": "LogicLimitError"
+    },
+    {
+      "case_id": "pl-resource-parenthesis-depth",
+      "kind": "resource_formula",
+      "input": {
+        "formula": "(((A)))"
+      },
+      "limits_override": {
+        "max_nesting": 2
+      },
+      "expected_error": "LogicLimitError"
+    },
+    {
+      "case_id": "pl-resource-ast-nodes",
+      "kind": "resource_formula",
+      "input": {
+        "formula": "A & B"
+      },
+      "limits_override": {
+        "max_ast_nodes": 2
+      },
+      "expected_error": "LogicLimitError"
+    },
+    {
+      "case_id": "pl-resource-variable-count",
+      "kind": "resource_formula",
+      "input": {
+        "formula": "A0 & A1 & A2 & A3 & A4 & A5 & A6 & A7 & A8 & A9 & A10 & A11 & A12"
+      },
+      "expected_error": "LogicLimitError"
+    },
+    {
+      "case_id": "pl-resource-truth-table-rows",
+      "kind": "resource_formula",
+      "input": {
+        "formula": "A | B"
+      },
+      "limits_override": {
+        "max_truth_table_rows": 2
+      },
+      "expected_error": "LogicLimitError"
+    },
+    {
+      "case_id": "pl-resource-node-evaluations",
+      "kind": "resource_formula",
+      "input": {
+        "formula": "A & B"
+      },
+      "limits_override": {
+        "max_node_evaluations": 3
+      },
+      "expected_error": "LogicLimitError"
+    }
+  ]
+}
