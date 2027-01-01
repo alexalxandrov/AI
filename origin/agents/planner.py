@@ -549,6 +549,19 @@ class AgentPlanner:
                 return replace(proposal, duplicate=True)
             if proposal.status is not AgentPlanStatus.PROPOSED:
                 raise AgentPlannerError(f"Proposal cannot be rejected from status {proposal.status.value}.")
+            provenance = ProvenanceRecord(
+                subject_type="agent_plan_rejection",
+                subject_id=proposal_id,
+                origin_type=ProvenanceType.USER_INPUT,
+                source=f"rejected_by:{actor}",
+                provenance_id=_stable_id("rejection_provenance", proposal_id),
+                method="AgentPlanner.reject",
+                method_version=AGENT_PLANNER_VERSION,
+                parent_ids=(_stable_id("proposal_provenance", proposal_id),),
+                artifact_sha256=proposal.plan_sha256 or proposal.request_sha256,
+                details={"rejected_by": actor, "reason": rejection_reason},
+                created_at=_now(),
+            )
             self._publish(
                 proposal_id, "agent.plan_rejected", "rejection",
                 f"План отклонён: {actor}.",
@@ -557,7 +570,7 @@ class AgentPlanner:
                     "reason": rejection_reason, "plan_sha256": proposal.plan_sha256,
                     "status": "rejected",
                 },
-                on_event=on_event,
+                provenance=provenance, on_event=on_event,
             )
             return self.get_proposal(proposal_id)
 
@@ -580,6 +593,19 @@ class AgentPlanner:
                     f"Proposal cannot be cancelled from status {proposal.status.value}; "
                     "running workflows require the independent STOP control."
                 )
+            provenance = ProvenanceRecord(
+                subject_type="agent_plan_cancellation",
+                subject_id=proposal_id,
+                origin_type=ProvenanceType.USER_INPUT,
+                source=f"cancelled_by:{actor}",
+                provenance_id=_stable_id("cancellation_provenance", proposal_id),
+                method="AgentPlanner.cancel",
+                method_version=AGENT_PLANNER_VERSION,
+                parent_ids=(_stable_id("proposal_provenance", proposal_id),),
+                artifact_sha256=proposal.plan_sha256 or proposal.request_sha256,
+                details={"cancelled_by": actor, "reason": cancellation_reason},
+                created_at=_now(),
+            )
             self._publish(
                 proposal_id, "agent.plan_cancelled", "cancellation",
                 f"План отменён до исполнения: {actor}.",
@@ -588,7 +614,7 @@ class AgentPlanner:
                     "reason": cancellation_reason, "plan_sha256": proposal.plan_sha256,
                     "status": "cancelled",
                 },
-                on_event=on_event,
+                provenance=provenance, on_event=on_event,
             )
             return self.get_proposal(proposal_id)
 
