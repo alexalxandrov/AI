@@ -724,10 +724,29 @@ class AgentPlanner:
             proposal = self.get_proposal(proposal_id)
             if proposal.status is AgentPlanStatus.CANCELLED:
                 return replace(proposal, duplicate=True)
+            if proposal.status is AgentPlanStatus.RUNNING:
+                plan_data = _thaw(proposal.plan)
+                stop_result = self.stop_controller.request_stop(
+                    plan_data["workflow_id"], requested_by=actor, reason=cancellation_reason,
+                )
+                if not stop_result.accepted:
+                    raise AgentPlannerError(
+                        f"Workflow is already terminal ({stop_result.terminal_event_type}); inspect the saved plan."
+                    )
+                self._publish(
+                    proposal_id, "agent.plan_stop_requested", "stop-requested",
+                    f"Независимый STOP запрошен для running workflow: {actor}.",
+                    {
+                        "proposal_id": proposal_id, "workflow_id": plan_data["workflow_id"],
+                        "requested_by": actor, "reason": cancellation_reason,
+                        "stop_event_id": stop_result.event_id, "status": "stop_requested",
+                    },
+                    on_event=on_event,
+                )
+                return self.get_proposal(proposal_id)
             if proposal.status not in {AgentPlanStatus.PROPOSED, AgentPlanStatus.APPROVED}:
                 raise AgentPlannerError(
-                    f"Proposal cannot be cancelled from status {proposal.status.value}; "
-                    "Planner v0 cannot interrupt a running workflow; independent STOP integration is separate."
+                    f"Proposal cannot be cancelled from status {proposal.status.value}."
                 )
             provenance = ProvenanceRecord(
                 subject_type="agent_plan_cancellation",
