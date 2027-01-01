@@ -1,0 +1,234 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from origin.agents.factory import AgentFactory, CandidateStatus
+from origin.agents.planner import AgentPlanStatus, AgentPlanner, AgentPlannerError
+from origin.agents.coordinator import AgentWorkflowStatus
+from origin.core.storage import SQLiteStore
+
+
+def regression_success():
+    return {
+        "success": True,
+        "suite_count": 1,
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "results": [{"suite_id": "planner-smoke", "success": True, "checks": []}],
+    }
+
+
+def executor_spec(agent_id="math-specialist"):
+    return {
+        "format_version": "1.0.0",
+        "agent_id": agent_id,
+        "name": "Точный вычислитель",
+        "version": "0.1.0",
+        "description": "Вычисляет точные рациональные выражения.",
+        "purpose": "Выполнять точную арифметику.",
+        "autonomy_level": "A0",
+        "memory_policy": {"mode": "none", "max_bytes": 0, "retention_seconds": 0},
+        "capabilities": [{
+            "capability_id": "math.evaluate", "version": "0.1.0",
+            "scope": ["typed_json_request"],
+        }],
+        "skill_refs": [],
+        "input_contract": {
+            "type": "object",
+            "required": ["expression"],
+            "properties": {"expression": {"type": "string", "maxLength": 4096}},
+        },
+        "output_contract": {
+            "type": "object",
+            "required": ["numerator", "denominator"],
+            "properties": {
+                "numerator": {"type": "integer"},
+                "denominator": {"type": "integer", "minimum": 1},
+            },
+        },
+        "budgets": {
+            "max_operations": 2, "max_input_bytes": 8192, "max_output_bytes": 8192,
+        },
+    }
+
+
+def verifier_spec():
+    return {
+        "format_version": "1.0.0",
+        "agent_id": "math-verifier",
+        "name": "Независимый математический верификатор",
+        "version": "0.1.0",
+        "description": "Проверяет рациональные результаты отдельным Fraction oracle.",
+        "purpose": "Независимо проверить результат вычисления.",
+        "autonomy_level": "A0",
+        "memory_policy": {"mode": "none", "max_bytes": 0, "retention_seconds": 0},
+        "capabilities": [{
+            "capability_id": "math.verify_rational", "version": "0.1.0",
+            "scope": ["typed_json_request"],
+        }],
+        "skill_refs": [],
+        "input_contract": {
+            "type": "object",
+            "required": ["expression", "numerator", "denominator", "output_sha256"],
+            "properties": {
+                "expression": {"type": "string", "maxLength": 4096},
+                "numerator": {"type": "integer"},
+                "denominator": {"type": "integer", "minimum": 1},
+                "output_sha256": {"type": "string", "maxLength": 64},
+            },
+        },
+        "output_contract": {
+            "type": "object",
+            "required": ["verdict", "checked_output_sha256", "evidence", "method_id"],
+            "properties": {
+                "verdict": {"type": "string"},
+                "checked_output_sha256": {"type": "string", "maxLength": 64},
+                "evidence": {"type": "string", "maxLength": 4096},
+                "method_id": {"type": "string", "maxLength": 128},
+            },
+        },
+        "budgets": {
+            "max_operations": 2, "max_input_bytes": 8192, "max_output_bytes": 8192,
+        },
+    }
+
+
+class AgentPlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.store = SQLiteStore(":memory:")
+        self.factory = AgentFactory(self.root, self.store)
+        self._activate(executor_spec())
+        self._activate(verifier_spec())
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+
+    def tearDown(self):
+        self.store.close()
+        self.temp.cleanup()
+
+    def _activate(self, spec):
+        candidate = self.factory.create_candidate(spec)
+        with patch("origin.agents.factory.run_regression_suite", return_value=regression_success()):
+            tested = self.factory.validate_candidate(candidate.candidate_id)
+        self.assertEqual(tested.status, CandidateStatus.TESTED)
+        self.factory.approve_candidate(
+            candidate.candidate_id, approved_by="test-reviewer", note="Unit test approval.",
+        )
+        return self.factory.activate_candidate(candidate.candidate_id, activated_by="test-operator")
+
+    def request(self, **overrides):
+        request = {
+            "request_id": "calc-request-001",
+            "task_type": "math.evaluate",
+            "title": "Вычислить 2+2 и проверить результат",
+            "inputs": {"expression": "2+2"},
+            "requires_verification": True,
+        }
+        request.update(overrides)
+        return request
+
+    def test_proposal_selects_distinct_agents_and_does_not_execute(self):
+        streamed = []
+        proposal = self.planner.propose(self.request(), on_event=streamed.append)
+        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+        self.assertIsNotNone(proposal.plan_sha256)
+        self.assertEqual(
+            {item["agent_id"] for item in proposal.selections},
+            {"math-specialist", "math-verifier"},
+        )
+        self.assertEqual(
+            {item["capability_ids"][0] for item in proposal.selections},
+            {"math.evaluate", "math.verify_rational"},
+        )
+        self.assertEqual(len(streamed), 1)
+        self.assertEqual(streamed[0].event.event_type, "agent.plan_proposed")
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_started"
+            for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
+        ))
+
+    def test_execution_is_impossible_before_explicit_approval(self):
+        proposal = self.planner.propose(self.request())
+        with self.assertRaisesRegex(AgentPlannerError, "explicit approval"):
+            self.planner.execute_approved(proposal.proposal_id)
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_started"
+            for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
+        ))
+
+    def test_approved_immutable_plan_executes_and_completes(self):
+        proposal = self.planner.propose(self.request())
+        with self.assertRaises(TypeError):
+            proposal.plan["title"] = "tampered"
+        approved = self.planner.approve(
+            proposal.proposal_id, approved_by="local_user", note="Разрешаю вычислить и проверить.",
+        )
+        self.assertEqual(approved.status, AgentPlanStatus.APPROVED)
+        result = self.planner.execute_approved(proposal.proposal_id)
+        self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+        self.assertTrue(next(step for step in result.steps if step.step_id == "compute").verification_independent)
+        self.assertEqual(self.planner.get_proposal(proposal.proposal_id).status, AgentPlanStatus.COMPLETED)
+        events = self.store.list_events(correlation_id=proposal.proposal_id)
+        self.assertTrue(any(event.event_type == "agent.plan_approved" for event in events))
+        self.assertTrue(any(event.event_type == "agent.plan_completed" for event in events))
+
+    def test_approval_and_execution_replay_are_idempotent(self):
+        proposal = self.planner.propose(self.request())
+        approved = self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        replayed_approval = self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        self.assertTrue(replayed_approval.duplicate)
+        first = self.planner.execute_approved(proposal.proposal_id)
+        second = self.planner.execute_approved(proposal.proposal_id)
+        self.assertEqual(first.status, AgentWorkflowStatus.SUCCEEDED)
+        self.assertTrue(second.duplicate)
+        events = self.store.list_events(correlation_id=proposal.proposal_id)
+        self.assertEqual(sum(event.event_type == "agent.plan_completed" for event in events), 1)
+
+    def test_same_request_id_cannot_be_reused_for_changed_content(self):
+        proposal = self.planner.propose(self.request())
+        changed = self.request(inputs={"expression": "2+3"})
+        with self.assertRaisesRegex(AgentPlannerError, "different immutable task content"):
+            self.planner.propose(changed)
+        self.assertEqual(self.planner.get_proposal(proposal.proposal_id).request_sha256, proposal.request_sha256)
+
+    def test_blocked_proposal_does_not_create_or_activate_missing_verifier(self):
+        self.factory.rollback_agent("math-verifier", target_version="0.1.0", rolled_back_by="test")
+        before = {item.candidate_id for item in self.factory.list_candidates()}
+        proposal = self.planner.propose(self.request(request_id="missing-verifier-001"))
+        after = {item.candidate_id for item in self.factory.list_candidates()}
+        self.assertEqual(proposal.status, AgentPlanStatus.BLOCKED)
+        self.assertIn("independent_verifier_pair", proposal.missing_capabilities)
+        self.assertEqual(before, after)
+        with self.assertRaises(AgentPlannerError):
+            self.planner.approve(proposal.proposal_id, approved_by="local_user")
+
+    def test_rejected_plan_cannot_be_approved_or_executed(self):
+        proposal = self.planner.propose(self.request())
+        rejected = self.planner.reject(
+            proposal.proposal_id, rejected_by="local_user", reason="Не запускать.",
+        )
+        self.assertEqual(rejected.status, AgentPlanStatus.REJECTED)
+        with self.assertRaises(AgentPlannerError):
+            self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        with self.assertRaises(AgentPlannerError):
+            self.planner.execute_approved(proposal.proposal_id)
+
+    def test_proposal_is_idempotent_for_same_request(self):
+        request = self.request()
+        first = self.planner.propose(request)
+        before = self.store.list_events(correlation_id=first.proposal_id)
+        second = self.planner.propose(request)
+        after = self.store.list_events(correlation_id=first.proposal_id)
+        self.assertEqual(first.proposal_id, second.proposal_id)
+        self.assertTrue(second.duplicate)
+        self.assertEqual(first.plan_sha256, second.plan_sha256)
+        self.assertEqual(before, after)
+
+
+if __name__ == "__main__":
+    unittest.main()
