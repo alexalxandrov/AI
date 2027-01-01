@@ -232,6 +232,29 @@ class AgentPlannerTests(unittest.TestCase):
         with self.assertRaises(AgentPlannerError):
             self.planner.execute_approved(proposal.proposal_id)
 
+    def test_plan_can_be_cancelled_before_execution_but_not_while_running(self):
+        proposal = self.planner.propose(self.request(request_id="cancel-proposal-001"))
+        cancelled = self.planner.cancel(
+            proposal.proposal_id, cancelled_by="local_user", reason="Не запускать сейчас.",
+        )
+        self.assertEqual(cancelled.status, AgentPlanStatus.CANCELLED)
+        with self.assertRaises(AgentPlannerError):
+            self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        with self.assertRaises(AgentPlannerError):
+            self.planner.execute_approved(proposal.proposal_id)
+
+        running = self.planner.propose(self.request(request_id="running-cancel-001"))
+        self.planner.approve(running.proposal_id, approved_by="local_user")
+        self.planner._publish(
+            running.proposal_id, "agent.plan_execution_started", "execution-start",
+            "test running state",
+            {"proposal_id": running.proposal_id, "plan_sha256": running.plan_sha256, "status": "running"},
+        )
+        with self.assertRaisesRegex(AgentPlannerError, "independent STOP control"):
+            self.planner.cancel(
+                running.proposal_id, cancelled_by="local_user", reason="Остановить.",
+            )
+
     def test_proposal_is_idempotent_for_same_request(self):
         request = self.request()
         first = self.planner.propose(request)
