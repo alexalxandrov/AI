@@ -1182,11 +1182,15 @@ class AgentFactory:
             or spec.agent_id != agent_id or spec.version != pointer.get("version")
         ):
             raise AgentFactoryError("Active pointer does not match its immutable artifact.")
+        candidate = self._load(pointer["candidate_id"])
+        if candidate.status is not CandidateStatus.ACTIVE or candidate.spec.spec_sha256 != spec.spec_sha256:
+            raise AgentFactoryError("Active pointer does not reference an active candidate with matching provenance.")
         return {"pointer": pointer, "artifact": artifact}
 
 
 __all__ = [
     "AGENT_SPEC_FORMAT_VERSION", "AgentCandidate", "AgentFactory",
-    "AgentFactoryError", "AgentSpec", "CandidateStatus", "CapabilityReference",
-    "SkillReference", "load_agent_spec", "run_regression_suite",
+    "AgentFactoryError", "AgentSpec", "CandidateConflictError", "CandidateNotFoundError",
+    "CandidateStatus", "CandidateTransition", "CandidateTransitionError",
+    "CapabilityReference", "SkillReference", "load_agent_spec", "run_regression_suite",
 ]
