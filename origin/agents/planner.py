@@ -360,7 +360,19 @@ class AgentPlanner:
             "operations": executor_ops,
             "output_bindings": _executor_bindings(),
         })
-        plan = {"workflow_id": workflow_id, "title": request["title"], "steps": steps}
+        agent_pins = {
+            candidate.spec.agent_id: {
+                "candidate_id": candidate.candidate_id,
+                "version": candidate.spec.version,
+                "spec_sha256": candidate.spec.spec_sha256,
+                "capability_ids": sorted(capability_ids),
+            }
+            for _step_id, candidate, _active, capability_ids, _rationale in selected
+        }
+        plan = {
+            "workflow_id": workflow_id, "title": request["title"],
+            "steps": steps, "agent_pins": agent_pins,
+        }
         selections = []
         for step_id, candidate, active, capability_ids, rationale in selected:
             selections.append({
@@ -508,6 +520,20 @@ class AgentPlanner:
             plan_data = _thaw(proposal.plan)
             if _digest(plan_data) != proposal.plan_sha256:
                 raise AgentPlannerError("Proposal plan hash does not match its immutable contents.")
+            for agent_id, expected_pin in plan_data.get("agent_pins", {}).items():
+                active = self.factory.get_active_agent(agent_id)
+                if (
+                    active is None
+                    or active["pointer"]["candidate_id"] != expected_pin["candidate_id"]
+                    or active["pointer"]["version"] != expected_pin["version"]
+                    or active["artifact"]["spec_sha256"] != expected_pin["spec_sha256"]
+                    or sorted(
+                        item["capability_id"] for item in active["artifact"]["spec"]["capabilities"]
+                    ) != sorted(expected_pin["capability_ids"])
+                ):
+                    raise AgentPlannerError(
+                        f"Active agent {agent_id!r} changed after proposal; create a new proposal."
+                    )
             provenance = ProvenanceRecord(
                 subject_type="agent_plan_approval",
                 subject_id=proposal_id,
