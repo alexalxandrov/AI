@@ -155,8 +155,16 @@ class AgentRuntimeTests(unittest.TestCase):
                 )
         self.assertEqual(self.store.list_events(event_type="agent.execution_completed"), ())
         self.assertEqual(
-            self.store.list_provenance(subject_type="agent_execution", subject_id="missing"),
-            (),
+            self.store._connection.execute(
+                "SELECT COUNT(*) FROM provenance WHERE subject_type = 'agent_execution'"
+            ).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.store._connection.execute(
+                "SELECT COUNT(*) FROM verifications WHERE subject_type = 'agent_execution'"
+            ).fetchone()[0],
+            0,
         )
 
         recovered = self.runtime.execute(
