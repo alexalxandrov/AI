@@ -524,6 +524,10 @@ def build_parser() -> argparse.ArgumentParser:
     agents_reject_plan.add_argument("proposal_id")
     agents_reject_plan.add_argument("--rejected-by", required=True)
     agents_reject_plan.add_argument("--reason", required=True)
+    agents_cancel_plan = agents_sub.add_parser("cancel-plan", help="отменить предложение до начала исполнения")
+    agents_cancel_plan.add_argument("proposal_id")
+    agents_cancel_plan.add_argument("--cancelled-by", required=True)
+    agents_cancel_plan.add_argument("--reason", required=True)
     agents_execute_plan = agents_sub.add_parser("execute-plan", help="исполнить только ранее одобренный workflow")
     agents_execute_plan.add_argument("proposal_id")
     agents_coordinate = agents_sub.add_parser("coordinate", help="низкоуровневый запуск явно предоставленного workflow JSON")
@@ -665,6 +669,12 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.agents_command == "reject-plan":
                     proposal = planner.reject(
                         args.proposal_id, rejected_by=args.rejected_by, reason=args.reason,
+                    )
+                    print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
+                    return 0
+                elif args.agents_command == "cancel-plan":
+                    proposal = planner.cancel(
+                        args.proposal_id, cancelled_by=args.cancelled_by, reason=args.reason,
                     )
                     print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
                     return 0
