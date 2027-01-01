@@ -183,6 +183,39 @@ class AgentFactoryTests(unittest.TestCase):
             for item in tested.validation_report["static_checks"]
         ))
 
+
+    def test_skill_references_select_exact_version_when_same_id_has_history(self):
+        sources = {
+            "1.0.0": b"# first immutable version\n",
+            "2.0.0": b"# second immutable version\n",
+        }
+        records = []
+        hashes = {}
+        for version, raw in sources.items():
+            digest = hashlib.sha256(raw).hexdigest()
+            hashes[version] = digest
+            path = self.root / "skills" / "active" / "calculator" / version / "skill.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(raw)
+            records.append({
+                "id": "calculator", "version": version, "sha256": digest,
+                "stored_path": str(path.relative_to(self.root)), "status": "active",
+            })
+        (self.root / "skills" / "registry.json").write_text(
+            json.dumps(records), encoding="utf-8",
+        )
+        candidate = self.factory.create_candidate(spec(skill_refs=[{
+            "skill_id": "calculator", "version": "2.0.0",
+            "sha256": hashes["2.0.0"],
+        }]))
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            tested = self.factory.validate_candidate(candidate.candidate_id)
+        self.assertEqual(tested.status, CandidateStatus.TESTED)
+        checks = tested.validation_report["static_checks"]
+        exact_ref = next(item for item in checks if item["check"] == "skill_reference")
+        self.assertEqual(exact_ref["version"], "2.0.0")
+        self.assertEqual(exact_ref["sha256"], hashes["2.0.0"])
+
     def test_pending_skill_is_blocked_and_never_activated(self):
         skill_path = self.root / "skills" / "inbox" / "pending.md"
         skill_path.parent.mkdir(parents=True)

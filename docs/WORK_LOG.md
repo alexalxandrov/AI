@@ -205,3 +205,40 @@
 - Added runtime and CLI tests for successful execution, provenance, idempotency, engine failure, binding/contract failure, retry after journal failure, active-version changes, concurrent invocations and CLI.
 - CI has not yet run for PR #16; do not claim this branch validated until final Python 3.11–3.14 matrix and full smoke checks pass.
 - Boundaries: no separate agent process/worker/scheduler, no cross-process leases, no automatic resume of interrupted RUNNING tasks, no parallel DAG and no candidate/Skill code execution.
+
+
+## 2027-01-01 — Agent Factory v0 and Agent Runtime v0 merged to main
+
+- PR #15 Agent Factory v0 merged to main: merge commit `db38910ee6d1bd29377bae01359a36714805075f1c52cf6bfe94611f88fed095`. Final PR validation run `53140792703`: Python 3.11–3.14 success; 344/344 tests on Python 3.14.
+- PR #16 Agent Runtime v0 merged to main: merge commit `ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98`. Final PR validation run `53142459152`: Python 3.11–3.14 success; 356/356 tests on Python 3.14.
+- Main push runs `53142537819` and `53142576958` both passed Python 3.11–3.14. Run `53142537819` confirms 356/356 tests on Python 3.14.
+- The main branch is now current through Agent Runtime v0; its root CLI, declarative Agent Factory and Agent Runtime are integrated.
+
+## 2027-01-01 — Safe Skill Analysis / Integration v0 implementation (PR #17 in progress)
+
+- Created branch `agent/gpt6/skill-integration-v0` directly from main head `ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98`.
+- Added `origin/skills/manager.py` and package exports. Strict parser supports bounded front matter plus a closed set of required Markdown sections. Unknown/duplicate fields, malformed capability arrays, duplicate canonical sections and unclosed code fences are rejected.
+- Skill identity is ID + semantic version + SHA-256. Different versions of one ID coexist; duplicate ID/version pairs are rejected.
+- Static analysis verifies source hash/path containment, requested capability ID/version references, mandatory section coverage, external links and active HTML. External links are reported only; no remote fetches.
+- Added deterministic lexical policy findings for instruction override, safety/policy disablement, approval bypass, privilege escalation, arbitrary shell use, secret exfiltration, download/execute, protected-core mutation, hosted/pretrained model requirements, remote shell pipelines and active HTML embeds.
+- Proposal states distinguish ready, incompatible and blocked. Unsupported capabilities and missing required sections do not become granted permissions; critical/high policy findings prevent candidate creation.
+- Candidate artifact is immutable declarative JSON only. Static checks verify source, proposal and candidate identity/hash, root containment and exact capability versions. Markdown Examples/Tests, code fences and templates are never executed.
+- Added explicit approval and activation, version-specific active source copy/manifest, rejection and deprecation. Lifecycle transitions persist SQLite EventRecord and linked ProvenanceRecord; registry JSON is restored when durable journal writes fail.
+- Updated AgentFactory to resolve Skill references by exact (id, version) rather than unique ID only; source SHA-256 remains independently checked.
+- Integrated root `main.py skills` commands: import/list/validate/analyze/propose/build-candidate/test/approve/activate/reject/deprecate/show.
+- Added `docs/SAFE_SKILL_INTEGRATION_V0.md`, parser/lifecycle/CLI tests and updated README, AGENTS, HANDOFF, PROJECT_STATE, NEXT_TASK, DECISIONS and SKILL_LIFECYCLE.
+- CI has not yet been run for PR #17 at this log point. Do not claim the new Skill pipeline or tests passed until the matrix run completes.
+- Limits: policy scan is lexical, not a general semantic classifier; links are not fetched; Skill content is not auto-fed to Agent Runtime; no executable code is generated; one writer process per project DB is assumed.
+
+
+## 2027-01-01 — Safe Skill integration hardening before PR #17 CI
+
+- Repaired `activate_skill` to return its updated lifecycle record and added compensating rollback for source/manifest writes when durable activation journaling fails.
+- Skill import now uses `SkillManager.import_skill` from the root CLI. It writes the inbox file, registry record, SQLite `skill.imported` EventRecord and `IMPORTED_KNOWLEDGE` ProvenanceRecord transactionally; failures restore the old registry and remove a newly created inbox file.
+- Added bounded deterministic correlation and provenance subject identifiers, including tests with max-length valid Skill IDs and versions.
+- Registry selections and listing validate status/transition consistency against append-only SQLite events and provenance history. Legacy records without the new journal are tolerated only in untouched `pending_review`.
+- Added SHA-256 binding for the analysis snapshot; proposals pin that analysis hash; candidate artifacts pin source, analysis and proposal hashes. Proposal and candidate files plus registry snapshots are revalidated at candidate build/test, approval and activation.
+- Static test reports are checked against the exact immutable candidate/source before approval and activation. Existing active manifests are validated for candidate identity, executable=false and exact stored path.
+- Markdown fence closing marker must match opening character and be at least as long. Policy scan includes explicit Russian-language indicators and capability identifiers are syntax/length checked.
+- Added tests for import event/provenance, import transaction rollback, multiple versions, hash/tamper at analysis/proposal/candidate/report gates, durable status tampering, Russian policy indicators, max-length IDs and mismatched fence markers.
+- CI is still pending; no pass is claimed until PR #17 matrix and smoke checks complete.

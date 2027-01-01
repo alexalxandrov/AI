@@ -83,3 +83,31 @@ Agent Spec может ссылаться на Skill только по `id`, то
 - файл `stored_path` находится внутри project root, не проходит через symlink и его фактический SHA-256 совпадает.
 
 Содержимое Markdown не исполняется и не преобразуется в привилегии. Scope из Agent Spec — только декларативная метаинформация; новые capabilities требуют отдельного human approval.
+
+
+## 9. Реализация Safe Skill Analysis / Integration v0
+
+Код находится в `origin/skills/manager.py`, публичный API экспортируется через `origin/skills/__init__.py`. Root CLI остаётся `main.py skills`.
+
+- Front matter: strict bounded fields `id/name/version/description`; optional `language`, `compatibility`, JSON-array `requested_capabilities`. Duplicate/unknown fields and duplicate id/version pairs are rejected.
+- Required Markdown sections are parsed by headings; duplicate sections and unclosed code fences are rejected. Additional headings remain in the report.
+- Analysis verifies the imported source hash and path containment, maps exact requested capability ID/version pairs against CapabilityRegistry and records missing sections.
+- Static rule scan identifies instruction override, policy/safety disablement, approval bypass, privilege escalation, shell execution, secret exfiltration, download/execute patterns, protected-core mutation, pretrained model requirements, remote shell pipelines and active HTML embeds.
+- External URLs are listed for manual review; no fetching is performed.
+- Proposal states: ready, incompatible or blocked. Required sections/capability gaps are incompatible; critical/high policy conflicts block candidate creation.
+- Candidate artifact is immutable declarative JSON; it contains no executable source. Static tests verify source/proposal/candidate hashes and pinned capability versions. Examples and Tests content from Markdown is never executed.
+- Human approval and static pass are mandatory before activation. Active Markdown bytes are copied to `skills/active/<id>/<version>/`; registry stores exact active path/hash for AgentFactory references.
+- Versions coexist by exact id/version; AgentFactory resolves references by exact id/version/SHA-256.
+- Lifecycle transitions create EventRecord and ProvenanceRecord in existing SQLite store. File registry state is rolled back if durable event/provenance journaling fails.
+
+CLI flow:
+
+    python main.py skills import ./my_skill.md
+    python main.py skills analyze my-skill --version 1.0.0
+    python main.py skills propose my-skill --version 1.0.0
+    python main.py skills build-candidate my-skill --version 1.0.0
+    python main.py skills test my-skill --version 1.0.0
+    python main.py skills approve my-skill --version 1.0.0 --approved-by "<reviewer>" --note "Проверено"
+    python main.py skills activate my-skill --version 1.0.0 --activated-by "<operator>"
+
+Detailed schema, policy rules, report shape and limitations: `docs/SAFE_SKILL_INTEGRATION_V0.md`.

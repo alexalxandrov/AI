@@ -843,17 +843,26 @@ class AgentFactory:
                 raise AgentFactoryError("Skill registry must be a bounded JSON array.")
         else:
             raw_registry = []
-        skill_by_id: dict[str, dict[str, Any]] = {}
+        skill_by_id: dict[tuple[str, str], dict[str, Any]] = {}
         for index, item in enumerate(raw_registry):
-            if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("id"), str)
+                or not isinstance(item.get("version"), str)
+            ):
                 raise AgentFactoryError(f"Skill registry record {index} is malformed.")
-            if item["id"] in skill_by_id:
-                raise AgentFactoryError(f"Skill registry contains duplicate id {item['id']!r}.")
-            skill_by_id[item["id"]] = item
+            key = (item["id"], item["version"])
+            if key in skill_by_id:
+                raise AgentFactoryError(
+                    f"Skill registry contains duplicate id/version {item['id']}@{item['version']}."
+                )
+            skill_by_id[key] = item
         for reference in spec.skill_refs:
-            skill = skill_by_id.get(reference.skill_id)
+            skill = skill_by_id.get((reference.skill_id, reference.version))
             if skill is None:
-                raise AgentFactoryError(f"Skill {reference.skill_id!r} is not registered.")
+                raise AgentFactoryError(
+                    f"Skill {reference.skill_id!r} version {reference.version!r} is not registered."
+                )
             if skill.get("status") != "active":
                 raise AgentFactoryError(
                     f"Skill {reference.skill_id!r} is {skill.get('status', 'unknown')}; only active skills can be referenced."

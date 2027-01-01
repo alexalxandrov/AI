@@ -93,13 +93,18 @@ TUI показывает реальные операции, ветви поис�
 
 Kali Linux — основная Linux-среда разработки и первичной проверки. ORIGIN определяет реальную DE и тип сессии автоматически; нельзя предполагать Xfce/X11 по одному названию дистрибутива.
 
-## Markdown Skills
+## Markdown Skills — safe integration v0
 
     python main.py skills validate ./my_skill.md
     python main.py skills import ./my_skill.md
-    python main.py skills list
+    python main.py skills analyze my-skill --version 1.0.0
+    python main.py skills propose my-skill --version 1.0.0
+    python main.py skills build-candidate my-skill --version 1.0.0
+    python main.py skills test my-skill --version 1.0.0
+    python main.py skills approve my-skill --version 1.0.0 --approved-by "<reviewer>" --note "Проверено"
+    python main.py skills activate my-skill --version 1.0.0 --activated-by "<operator>"
 
-Новый skill попадает в skills/inbox и регистрируется как pending_review. Markdown является декларативным описанием и не исполняется. Интеграция проходит через анализ, предложение, тесты и проверку разрешений.
+Lifecycle: pending_review → parsed → integration_proposed → candidate_built → tested → approved → active. Unsupported capabilities/required sections make a Skill incompatible; policy conflicts block the candidate. Active versions are immutable and pinned by exact ID/version/SHA-256. External links are listed, never fetched. Markdown, code fences, examples and tests are never executed. See docs/SAFE_SKILL_INTEGRATION_V0.md.
 
 ## Принципы
 
@@ -124,4 +129,5 @@ Kali Linux — основная Linux-среда разработки и пер�
 - SKILL_LIFECYCLE.md — жизненный цикл Skills.
 - AUTONOMY_MODEL.md — автономность и самоулучшение.
 - AGENT_FACTORY_V0.md и AGENT_RUNTIME_V0.md — создание, проверка, активация и исполнение декларативных агентов.
+- SAFE_SKILL_INTEGRATION_V0.md — анализ и безопасная интеграция Markdown Skills.
 - PROJECT_STATE.md, DECISIONS.md, WORK_LOG.md, NEXT_TASK.md — текущее состояние и межагентная память.
