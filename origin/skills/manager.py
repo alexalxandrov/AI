@@ -213,6 +213,16 @@ def _sha256(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
+def _skill_subject_id(skill_id: str, version: str) -> str:
+    identity = f"{skill_id}@{version}".encode("utf-8")
+    return "skill_" + hashlib.sha256(identity).hexdigest()[:40]
+
+
+def _skill_correlation_id(skill_id: str, version: str) -> str:
+    identity = f"{skill_id}@{version}".encode("utf-8")
+    return "skillcorr_" + hashlib.sha256(identity).hexdigest()[:32]
+
+
 def _json_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -575,10 +585,11 @@ class SkillManager:
         self._atomic_json(self.registry_path, new_records)
         try:
             source_ref = f"{updated['id']}@{updated['version']}"
-            previous = self.store.list_provenance(subject_type="skill", subject_id=source_ref)
+            subject_id = _skill_subject_id(updated["id"], updated["version"])
+            previous = self.store.list_provenance(subject_type="skill", subject_id=subject_id)
             provenance = ProvenanceRecord(
                 subject_type="skill",
-                subject_id=source_ref,
+                subject_id=subject_id,
                 origin_type=ProvenanceType.DERIVED_VALUE,
                 source=f"markdown_skill:{source_ref}",
                 method=event_type,
@@ -602,7 +613,7 @@ class SkillManager:
                 component="skill_manager",
                 event_type=event_type,
                 occurred_at=datetime.now(timezone.utc),
-                correlation_id=f"skill_{updated['id']}_{updated['version']}",
+                correlation_id=_skill_correlation_id(updated["id"], updated["version"]),
                 message=message,
                 payload={
                     "skill_id": updated["id"],
@@ -705,7 +716,7 @@ class SkillManager:
             self._atomic_json(self.registry_path, new_registry)
             provenance = ProvenanceRecord(
                 subject_type="skill",
-                subject_id=f"{metadata['id']}@{metadata['version']}",
+                subject_id=_skill_subject_id(metadata["id"], metadata["version"]),
                 origin_type=ProvenanceType.IMPORTED_KNOWLEDGE,
                 source=f"user_markdown:{source_path.name}",
                 method="SkillManager.import_skill",
@@ -722,7 +733,7 @@ class SkillManager:
                 component="skill_manager",
                 event_type="skill.imported",
                 occurred_at=datetime.now(timezone.utc),
-                correlation_id=f"skill_{metadata['id']}_{metadata['version']}",
+                correlation_id=_skill_correlation_id(metadata["id"], metadata["version"]),
                 message="Markdown Skill импортирован в inbox и ожидает проверки; содержимое не исполнялось.",
                 payload={
                     "skill_id": metadata["id"],
