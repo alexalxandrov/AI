@@ -23,6 +23,7 @@ from origin.agents.factory import (
     run_regression_suite,
 )
 from origin.agents.runtime import AgentExecutionStatus, AgentRuntime
+from origin.skills.manager import SkillManager
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
@@ -51,6 +52,8 @@ CONFIG_DEFAULTS: dict[str, Any] = {
 SKILL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 SKILL_REQUIRED_FIELDS = ("id", "name", "version", "description")
+SKILL_OPTIONAL_FIELDS = ("language", "compatibility", "requested_capabilities")
+SKILL_ALLOWED_FIELDS = set(SKILL_REQUIRED_FIELDS + SKILL_OPTIONAL_FIELDS)
 MAX_SKILL_BYTES = 1_000_000
 
 
@@ -258,7 +261,7 @@ def parse_skill_markdown(content: str) -> tuple[dict[str, str], str]:
             raise ValueError(f"Некорректная строка метаданных: {line!r}")
         key, value = line.split(":", 1)
         key, value = key.strip(), value.strip().strip("\"'")
-        if key not in SKILL_REQUIRED_FIELDS:
+        if key not in SKILL_ALLOWED_FIELDS:
             raise ValueError(f"Недопустимое поле метаданных: {key}")
         if key in metadata:
             raise ValueError(f"Поле метаданных указано повторно: {key}")
@@ -267,6 +270,22 @@ def parse_skill_markdown(content: str) -> tuple[dict[str, str], str]:
     missing = [key for key in SKILL_REQUIRED_FIELDS if not metadata.get(key)]
     if missing:
         raise ValueError("Отсутствуют обязательные поля: " + ", ".join(missing))
+    if "requested_capabilities" in metadata:
+        try:
+            capabilities = json.loads(metadata["requested_capabilities"])
+        except json.JSONDecodeError as exc:
+            raise ValueError("requested_capabilities должен быть JSON-массивом строк.") from exc
+        if (
+            not isinstance(capabilities, list)
+            or len(capabilities) > 32
+            or any(not isinstance(item, str) or not item.strip() for item in capabilities)
+            or len(set(capabilities)) != len(capabilities)
+        ):
+            raise ValueError("requested_capabilities должен содержать до 32 уникальных непустых строк.")
+        metadata["requested_capabilities"] = json.dumps(capabilities, ensure_ascii=False)
+    for field in ("language", "compatibility"):
+        if field in metadata and (not metadata[field] or len(metadata[field]) > 128):
+            raise ValueError(f"{field} должен быть непустой строкой до 128 символов.")
     if not SKILL_ID_RE.fullmatch(metadata["id"]):
         raise ValueError("id должен содержать 2–64 символа: a-z, 0-9, точка, дефис или подчёркивание.")
     if not VERSION_RE.fullmatch(metadata["version"]):
@@ -545,6 +564,41 @@ def build_parser() -> argparse.ArgumentParser:
     skills_sub.add_parser("list", help="показать реестр скиллов")
     skills_validate = skills_sub.add_parser("validate", help="проверить формат Markdown-скилла")
     skills_validate.add_argument("path", type=Path)
+    skills_analyze = skills_sub.add_parser("analyze", help="разобрать Skill и сверить capabilities/политики")
+    skills_analyze.add_argument("skill_id")
+    skills_analyze.add_argument("--version")
+    skills_propose = skills_sub.add_parser("propose", help="сформировать план интеграции")
+    skills_propose.add_argument("skill_id")
+    skills_propose.add_argument("--version")
+    skills_build = skills_sub.add_parser("build-candidate", help="создать декларативный Skill candidate")
+    skills_build.add_argument("skill_id")
+    skills_build.add_argument("--version")
+    skills_test = skills_sub.add_parser("test", help="выполнить статические проверки candidate")
+    skills_test.add_argument("skill_id")
+    skills_test.add_argument("--version")
+    skills_test.add_argument("--actor", default="local_validator")
+    skills_approve = skills_sub.add_parser("approve", help="одобрить проверенный Skill candidate")
+    skills_approve.add_argument("skill_id")
+    skills_approve.add_argument("--version")
+    skills_approve.add_argument("--approved-by", required=True)
+    skills_approve.add_argument("--note", required=True)
+    skills_activate = skills_sub.add_parser("activate", help="активировать явно одобренный Skill")
+    skills_activate.add_argument("skill_id")
+    skills_activate.add_argument("--version")
+    skills_activate.add_argument("--activated-by", required=True)
+    skills_reject = skills_sub.add_parser("reject", help="отклонить Skill")
+    skills_reject.add_argument("skill_id")
+    skills_reject.add_argument("--version")
+    skills_reject.add_argument("--rejected-by", required=True)
+    skills_reject.add_argument("--reason", required=True)
+    skills_deprecate = skills_sub.add_parser("deprecate", help="вывести active Skill из использования")
+    skills_deprecate.add_argument("skill_id")
+    skills_deprecate.add_argument("--version")
+    skills_deprecate.add_argument("--deprecated-by", required=True)
+    skills_deprecate.add_argument("--reason", required=True)
+    skills_show = skills_sub.add_parser("show", help="показать lifecycle record Skill")
+    skills_show.add_argument("skill_id")
+    skills_show.add_argument("--version")
     return parser
 
 
@@ -717,16 +771,60 @@ def main(argv: list[str] | None = None) -> int:
                 record = import_skill(args.path, root)
                 print(f"Импортирован: {record['id']} ({record['status']}); SHA-256: {record['sha256']}")
                 print("Скилл зарегистрирован как ожидающий проверки. Его инструкции и код не исполнялись.")
-            elif args.skills_command == "list":
-                for item in list_skills(root):
-                    print(f"{item['id']} | {item['name']} | {item['version']} | {item['status']}")
-            elif args.skills_command == "validate":
-                content = args.path.read_text(encoding="utf-8")
-                metadata, body = parse_skill_markdown(content)
-                print(f"Формат корректен: {metadata['id']} — {metadata['name']} ({len(body)} символов тела)")
+                return 0
+            if args.skills_command == "validate":
+                content = args.path.expanduser().read_text(encoding="utf-8")
+                parsed = parse_skill_markdown(content)
+                print(f"Формат корректен: {parsed[0]['id']} — {parsed[0]['name']} ({len(parsed[1])} символов тела)")
+                return 0
+            setup(root)
+            with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                manager = SkillManager(root, store)
+                actor = getattr(args, "actor", "local_user")
+                if args.skills_command == "list":
+                    for item in manager.list_skills():
+                        print(f"{item['id']} | {item['name']} | {item['version']} | {item.get('status', 'pending_review')}")
+                elif args.skills_command == "show":
+                    result = manager.show_skill(args.skill_id, args.version)
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                elif args.skills_command == "analyze":
+                    result = manager.analyze_skill(args.skill_id, args.version, actor=actor)
+                    print(json.dumps(result["analysis"], ensure_ascii=False, indent=2))
+                elif args.skills_command == "propose":
+                    result = manager.propose_integration(args.skill_id, args.version, actor=actor)
+                    print(json.dumps(result["proposal"], ensure_ascii=False, indent=2))
+                    return 0 if result["proposal"]["status"] == "ready" else 1
+                elif args.skills_command == "build-candidate":
+                    result = manager.build_candidate(args.skill_id, args.version, actor=actor)
+                    print(json.dumps(result["candidate"], ensure_ascii=False, indent=2))
+                elif args.skills_command == "test":
+                    result = manager.test_candidate(args.skill_id, args.version, actor=actor)
+                    print(json.dumps(result["test_report"], ensure_ascii=False, indent=2))
+                elif args.skills_command == "approve":
+                    result = manager.approve_candidate(
+                        args.skill_id, args.approved_by, args.note, version=args.version,
+                    )
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                elif args.skills_command == "activate":
+                    result = manager.activate_skill(
+                        args.skill_id, activated_by=args.activated_by, version=args.version,
+                    )
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                elif args.skills_command == "reject":
+                    result = manager.reject_skill(
+                        args.skill_id, rejected_by=args.rejected_by,
+                        reason=args.reason, version=args.version,
+                    )
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                elif args.skills_command == "deprecate":
+                    result = manager.deprecate_skill(
+                        args.skill_id, deprecated_by=args.deprecated_by,
+                        reason=args.reason, version=args.version,
+                    )
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
         except (OSError, ValueError, RuntimeError) as exc:
-            print(f"Ошибка: {exc}", file=sys.stderr)
+            print(f"Ошибка Skill Manager: {exc}", file=sys.stderr)
             return 2
     return 0
 
