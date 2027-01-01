@@ -783,7 +783,7 @@ class SkillManager:
                 subject_id=_skill_subject_id(metadata["id"], metadata["version"]),
                 origin_type=ProvenanceType.IMPORTED_KNOWLEDGE,
                 source=f"user_markdown:{source_path.name}",
-                method="SkillManager.import_skill",
+                method="skill.imported",
                 method_version=SKILL_FORMAT_VERSION,
                 artifact_sha256=digest,
                 details={
