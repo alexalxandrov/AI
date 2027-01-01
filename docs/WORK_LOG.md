@@ -255,3 +255,12 @@
 - Main test files before the follow-up: 33 Skill Manager unit tests and 2 CLI tests; follow-up adds 2 unit tests and 1 CLI test. Current test count: 35 unit + 3 CLI for Skill Manager, in addition to the full existing suite.
 - PR #18 is an earlier competing branch based on the pre-merge base and is not the target for further development. This follow-up branch is based directly on the merged main commit.
 - CI for this follow-up branch is pending; no test pass is claimed yet.
+
+
+## 2027-01-01 — Strict Skill validation API and metadata controls
+
+- Exported `REQUIRED_SKILL_SECTIONS` from `origin.skills` and manager API as the canonical immutable tuple of required Markdown headings.
+- Root `main.py skills validate` now uses `parse_skill_markdown`, outputs JSON fields for ID/version/source size/present/missing sections/fence count/external links/embedded HTML and explicit untrusted/executed flags; exit code is 1 when required sections are missing.
+- Tightened bounded metadata/lifecycle text validation to reject all ASCII controls including DEL (0x7f).
+- Added unit test for package-level required-section export and rejection of TAB, DEL and other ASCII controls.
+- Skill Manager suite now contains 36 unit tests; CLI suite contains 3. CI has not yet run on this follow-up branch.
