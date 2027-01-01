@@ -260,6 +260,7 @@ class AgentPlannerTests(unittest.TestCase):
             after = {item.candidate_id for item in isolated_factory.list_candidates()}
             self.assertEqual(proposal.status, AgentPlanStatus.BLOCKED)
             self.assertIn("independent_verifier_pair", proposal.missing_capabilities)
+            self.assertIn("math.verify_rational candidate", proposal.rationale)
             self.assertEqual(before, after)
             with self.assertRaises(AgentPlannerError):
                 isolated_planner.approve(proposal.proposal_id, approved_by="local_user")
