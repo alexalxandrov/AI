@@ -199,10 +199,12 @@ class AgentPlannerTests(unittest.TestCase):
             upgraded.candidate_id, approved_by="reviewer", note="Version 0.2.0 reviewed.",
         )
         self.factory.activate_candidate(upgraded.candidate_id, activated_by="operator")
-        with self.assertRaisesRegex(RuntimeError, "approved plan pin"):
+        with self.assertRaisesRegex(AgentPlannerError, "changed after approval"):
             self.planner.execute_approved(proposal.proposal_id)
         workflow_events = self.store.list_events(correlation_id=proposal.plan["workflow_id"])
+        proposal_events = self.store.list_events(correlation_id=proposal.proposal_id)
         self.assertFalse(any(event.event_type == "agent.workflow_started" for event in workflow_events))
+        self.assertFalse(any(event.event_type == "agent.plan_execution_started" for event in proposal_events))
 
     def test_stale_active_version_cannot_be_approved(self):
         proposal = self.planner.propose(self.request(request_id="stale-approval-001"))
