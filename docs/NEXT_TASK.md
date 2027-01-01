@@ -21,7 +21,7 @@
 
 ## Текущая задача: PR #15 — Agent Factory v0
 
-Branch: `agent/gpt6/agent-factory-v0-main`, created from the latest main merge commit above. Work is not in main until merged.
+Branch: `agent/gpt6/agent-factory-v0-main`, created from the latest main merge commit above. PR #15 HEAD `3292112ae51c3fbae19f5ff8c5f351925534db553ae0465bab887c632a148af9`; CI run `53140669982` passed Python 3.11–3.14 (344/344 tests on Python 3.14); PR is open and not merged.
 
 Purpose: create and govern immutable declarative specialist-agent candidates built only from existing verified capabilities.
 
@@ -55,7 +55,7 @@ Purpose: create and govern immutable declarative specialist-agent candidates bui
 13. Rollback targets only an earlier activated immutable artifact and revalidates its hashes/references.
 14. CLI lifecycle and prepare/check-output paths work from root `main.py`.
 15. Tests cover malformed/duplicate spec, path/symlink containment, skill status/hash, event atomicity, candidate persistence, approval gate, regression block/pass, version switching, rollback, input binding, capability allowlist, contracts and budgets.
-16. Full CI must pass Python 3.11–3.14, all tests, setup, doctor, platform detection and TUI smoke.
+16. CI passed: run 53140669982, Python 3.11–3.14, 344/344 tests on Python 3.14, setup/doctor/platform detection/TUI smoke all green in four jobs.
 
 ## Следующая задача после PR #15: PR #16 — Agent Runtime v0
 
