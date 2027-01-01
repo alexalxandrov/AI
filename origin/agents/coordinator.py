@@ -736,7 +736,7 @@ class AgentCoordinator:
             )
         if started_record is None:
             agent_pins: dict[str, dict[str, Any]] = {}
-            for position, step in enumerate(ordered_steps):
+            for step in ordered_steps:
                 agent_id = step["agent_id"]
                 if agent_id in agent_pins:
                     continue
@@ -809,7 +809,7 @@ class AgentCoordinator:
             }
         }
         by_id = {step["step_id"]: step for step in ordered_steps}
-        for step in ordered_steps:
+        for position, step in enumerate(ordered_steps):
             step_id = step["step_id"]
             existing_step = next(
                 (event for event in prior_events
