@@ -242,3 +242,16 @@
 - Markdown fence closing marker must match opening character and be at least as long. Policy scan includes explicit Russian-language indicators and capability identifiers are syntax/length checked.
 - Added tests for import event/provenance, import transaction rollback, multiple versions, hash/tamper at analysis/proposal/candidate/report gates, durable status tampering, Russian policy indicators, max-length IDs and mismatched fence markers.
 - CI is still pending; no pass is claimed until PR #17 matrix and smoke checks complete.
+
+
+## 2027-01-01 — Safe Skill pipeline: import, journal and artifact integrity hardening
+
+- Added SkillManager.import_skill and routed root main.py skills import through it. Import writes inbox bytes, registry record, SQLite skill.imported EventRecord and IMPORTED_KNOWLEDGE ProvenanceRecord transactionally; failed journal writes restore registry and remove newly created inbox files.
+- Uses deterministic bounded hash identifiers for event correlation and provenance subject IDs so maximum-length valid id/version values fit core identity limits.
+- SkillManager._verify_durable_state checks registry status/transitions against append-only SQLite events and provenance references/lineage. Legacy untransitioned pending_review entries are allowed without the newer import event.
+- Added SHA-256 for analysis snapshot; Proposal pins analysis hash; candidate pins source/analysis/proposal hashes; test report pins candidate/source hashes. Proposal, candidate and report are rechecked at build/test/approval/activation.
+- Active manifests are validated as non-executable and must point to the exact versioned source path.
+- Required Markdown code fence closing marker must match opening marker and length. Static policy checks now include Russian phrase patterns alongside English indicators. Capability identifiers are bounded and syntax checked; control characters are rejected from metadata/actor fields.
+- skills validate now uses the strict parser and reports mandatory section gaps, external links, embedded HTML and inert-content flags. Validation is still purely structural; no content is executed.
+- Added tests for imported durable audit, failed import compensation, version coexistence, maximum-length identifiers, registry-journal tampering, analysis/proposal/candidate/test-report alteration, Russian policy indicators and strict CLI validation.
+- Current PR #17 branch has not yet run CI; no pass is claimed here.
