@@ -494,6 +494,20 @@ class SkillManagerTests(unittest.TestCase):
             subject_type="skill", subject_id="rollback-import@1.0.0",
         ), ())
 
+
+    def test_tampered_static_test_report_cannot_be_approved(self):
+        self.run_to_candidate()
+        self.manager.test_candidate("math-helper")
+        registry_path = self.root / "skills" / "registry.json"
+        records = json.loads(registry_path.read_text(encoding="utf-8"))
+        records[0]["test_report"]["candidate_sha256"] = "0" * 64
+        registry_path.write_text(json.dumps(records), encoding="utf-8")
+        with self.assertRaisesRegex(SkillConflictError, "test report"):
+            self.manager.approve_candidate(
+                "math-helper", approved_by="reviewer", note="Attempted approval.",
+            )
+        self.assertEqual(self.manager.show_skill("math-helper")["status"], "tested")
+
     def test_candidate_and_proposal_files_are_rechecked_before_activation(self):
         self.run_to_candidate()
         self.manager.test_candidate("math-helper")
