@@ -156,6 +156,13 @@ class AgentPlannerTests(unittest.TestCase):
             for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
         ))
 
+    def test_agent_selection_tie_break_is_deterministic(self):
+        self._activate(executor_spec("a-math-specialist"))
+        proposal = self.planner.propose(self.request(request_id="deterministic-selection-001"))
+        compute = next(item for item in proposal.selections if item["step_id"] == "compute")
+        self.assertEqual(compute["agent_id"], "a-math-specialist")
+        self.assertEqual(compute["autonomy_level"], "A0")
+
     def test_execution_is_impossible_before_explicit_approval(self):
         proposal = self.planner.propose(self.request())
         with self.assertRaisesRegex(AgentPlannerError, "explicit approval"):
