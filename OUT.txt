@@ -1,77 +1,348 @@
-┌──(oleg㉿kali)-[~]
-└─$ git clone https://github.com/alexalxandrov/AI.git
-cd AI
-Cloning into 'AI'...
-remote: Enumerating objects: 97, done.
-remote: Counting objects: 100% (97/97), done.
-remote: Compressing objects: 100% (88/88), done.
-remote: Total 97 (delta 35), reused 0 (delta 0), pack-reused 0 (from 0)
-Receiving objects: 100% (97/97), 88.32 KiB | 79.00 KiB/s, done.
-Resolving deltas: 100% (35/35), done.
+ python -c "from Xlib.display import Display; print('Xlib OK')"
+Xlib OK
                                                                                 
 ┌──(oleg㉿kali)-[~/AI]
-└─$ python3 --version
-git status --short --branch
-git log -1 --oneline
-Python 3.14.10
-## main...origin/main
-fa40bba (HEAD -> main, origin/main, origin/HEAD) Keep CI checkout aligned with push and pull request refs
-                                                                                
-┌──(oleg㉿kali)-[~/AI]
-└─$ python3 -m unittest discover -s tests -v
-python3 main.py setup
-python3 main.py doctor
-python3 main.py platform
-
-test_detects_kali_x11_session (test_main.OriginBootstrapTests.test_detects_kali_x11_session) ... ok
-test_detects_macos_without_linux_os_release (test_main.OriginBootstrapTests.test_detects_macos_without_linux_os_release) ... ok
-test_import_registers_skill_as_pending_without_execution (test_main.OriginBootstrapTests.test_import_registers_skill_as_pending_without_execution) ... ok
-test_invalid_skill_is_rejected (test_main.OriginBootstrapTests.test_invalid_skill_is_rejected) ... ok
-test_legacy_config_is_migrated_without_overwriting_user_values (test_main.OriginBootstrapTests.test_legacy_config_is_migrated_without_overwriting_user_values) ... ok
-test_platform_targets_are_configured_but_control_stays_disabled (test_main.OriginBootstrapTests.test_platform_targets_are_configured_but_control_stays_disabled) ... ok
-test_setup_is_idempotent_and_computer_control_starts_disabled (test_main.OriginBootstrapTests.test_setup_is_idempotent_and_computer_control_starts_disabled) ... ok
-test_tty_session_is_not_misclassified_from_forwarded_display (test_main.OriginBootstrapTests.test_tty_session_is_not_misclassified_from_forwarded_display) ... ok
-test_wayland_session_wins_over_xwayland_display_variable (test_main.OriginBootstrapTests.test_wayland_session_wins_over_xwayland_display_variable) ... ok
-
-----------------------------------------------------------------------
-Ran 9 tests in 0.012s
-
-OK
-Созданы: config, data, logs, agents, experiments, skills/inbox, skills/active, skills/rejected, benchmarks, config/origin.json, skills/registry.json
-Системные пакеты и настройки ОС не изменялись.
-[OK] Python: 3.14.10 (требуется 3.11+)
-[OK] Конфигурация: config/origin.json
-[OK] Реестр скиллов: 0 записей
-[OK] Целевые платформы: Linux X11, Linux Wayland, macOS (цели конфигурации; адаптеры ещё не реализованы)
-[--] Reasoning Engine: ещё не реализован — ожидаемо для bootstrap
-[OK] Текущая среда: Linux / Kali GNU/Linux Rolling; DE=XFCE; сессия=x11; GUI=да
-[OK] Основная Linux-цель: Kali Linux; фактическая DE/session определяется автоматически
-[--] Управление ПК: выключено; OS adapters ещё не реализованы
-Linux / Kali GNU/Linux Rolling; DE=XFCE; сессия=x11; GUI=да
-Идентификатор ОС: linux
-Дистрибутив: kali
-Графическая сессия: x11
-Kali Linux: да
-Это только read-only обнаружение; управление ПК не запускалось.
+└─$ python main.py desktop status
+python main.py desktop observe
+{
+  "adapter_id": "kali_linux_x11",
+  "adapter_version": "0.1.0",
+  "environment": {
+    "host": "linux",
+    "distribution_id": "kali",
+    "distribution_name": "Kali GNU/Linux Rolling",
+    "desktop_environment": "XFCE",
+    "session_type": "x11",
+    "graphical_session_detected": true,
+    "is_kali_linux": true,
+    "display_name": ":0.0",
+    "wayland_display_name": null,
+    "session_id": "2",
+    "session_bus_available": true
+  },
+  "capabilities": [
+    {
+      "capability_id": "window_list",
+      "status": "available",
+      "reason": "Read-only top-level X11 window metadata query is available.",
+      "evidence": [
+        "XDG_SESSION_TYPE=x11",
+        "DISPLAY=:0.0"
+      ]
+    },
+    {
+      "capability_id": "accessibility_tree",
+      "status": "unsupported",
+      "reason": "AT-SPI traversal is not implemented in v0.",
+      "evidence": []
+    },
+    {
+      "capability_id": "screen_capture",
+      "status": "disabled_by_policy",
+      "reason": "Pixel capture is disabled in v0.",
+      "evidence": []
+    },
+    {
+      "capability_id": "pointer_input",
+      "status": "disabled_by_policy",
+      "reason": "Input and window mutation are not implemented in read-only observation v0.",
+      "evidence": []
+    },
+    {
+      "capability_id": "keyboard_input",
+      "status": "disabled_by_policy",
+      "reason": "Input and window mutation are not implemented in read-only observation v0.",
+      "evidence": []
+    },
+    {
+      "capability_id": "window_mutation",
+      "status": "disabled_by_policy",
+      "reason": "Input and window mutation are not implemented in read-only observation v0.",
+      "evidence": []
+    }
+  ],
+  "limitations": [
+    "Only visible top-level window metadata is read.",
+    "No XTEST, screenshot, pointer or keyboard calls are made."
+  ],
+  "read_only": true,
+  "actions_enabled": false
+}
+{
+  "adapter_id": "kali_linux_x11",
+  "status": "available",
+  "observed_at": "2027-01-01T14:10:20+00:00",
+  "windows": [
+    {
+      "window_id": "0xa004a4",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 1080
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa0046c",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": 1080,
+        "width": 1920,
+        "height": 1080
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa0192d",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": 35,
+        "width": 1920,
+        "height": 1045
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xba75c1",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": 35,
+        "width": 1920,
+        "height": 1045
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa007de",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": 1080,
+        "width": 1920,
+        "height": 1080
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa02647",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": 35,
+        "width": 1920,
+        "height": 1045
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xb83a2d",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 86,
+        "y": 275,
+        "width": 690,
+        "height": 555
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa0037d",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 35
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa00039",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": 2160,
+        "width": 1920,
+        "height": 1
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa00038",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": -1,
+        "width": 1920,
+        "height": 1
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa00037",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 1920,
+        "y": 0,
+        "width": 1,
+        "height": 2160
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa00036",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": -1,
+        "y": 0,
+        "width": 1,
+        "height": 2160
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0xa00032",
+      "title": "xfwm4",
+      "app_id": "Xfwm4",
+      "process_id": 2556,
+      "bounds": {
+        "x": -1000,
+        "y": -1000,
+        "width": 5,
+        "height": 5
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0x3a00002",
+      "title": "xfce4-screensaver",
+      "app_id": null,
+      "process_id": 3247,
+      "bounds": {
+        "x": -100,
+        "y": -100,
+        "width": 10,
+        "height": 10
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0x4a00001",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 2160
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0x54003b5",
+      "title": "Firefox",
+      "app_id": "firefox-esr",
+      "process_id": 5388,
+      "bounds": {
+        "x": -99,
+        "y": -99,
+        "width": 1,
+        "height": 1
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    },
+    {
+      "window_id": "0x4c230f7",
+      "title": "",
+      "app_id": null,
+      "process_id": null,
+      "bounds": {
+        "x": -100,
+        "y": -100,
+        "width": 1,
+        "height": 1
+      },
+      "visible": true,
+      "focused": false,
+      "evidence_source": "Xlib read-only X11 window metadata"
+    }
+  ],
+  "active_window_id": "0x5600007",
+  "message": "Read 17 visible top-level X11 window record(s).",
+  "evidence": [
+    "XDG_SESSION_TYPE=x11",
+    "DISPLAY=:0.0",
+    "XQueryTree/GetWindowProperty"
+  ],
+  "limitations": [
+    "No screenshot pixels or input events were accessed."
+  ],
+  "read_only": true,
+  "actions_enabled": false
+}
                                                                                 
 ┌──(oleg㉿kali)-[~/AI]
 └─$ 
-                                                                                
-┌──(oleg㉿kali)-[~/AI]
-└─$ python3 main.py
-
-ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ
-==========================================================
-Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном
-Состояние: bootstrap — ядро reasoning ещё не подключено
-Трассировка: отображаются только реальные события программы
-Команды: help, status, trace, skills, ask <задача>, clear, exit
-----------------------------------------------------------
-ORIGIN> exit
-Завершение ORIGIN.
-                                                                                
-┌──(oleg㉿kali)-[~/AI]
-└─$ 
-
-
 
