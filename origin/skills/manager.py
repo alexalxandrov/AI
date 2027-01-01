@@ -831,16 +831,9 @@ class SkillManager:
         if record.get("status") != "parsed" or not isinstance(record.get("analysis"), dict):
             raise SkillConflictError("Сначала выполните skills analyze; ожидается статус parsed.")
         raw, _ = self._source_bytes(record)
-        analysis = record["analysis"]
-        analysis_unhashed = {
-            key: value for key, value in analysis.items() if key != "analysis_sha256"
-        }
-        if (
-            analysis.get("skill_sha256") != _sha256(raw)
-            or analysis.get("analysis_sha256")
-            != _sha256(_canonical(analysis_unhashed).encode("utf-8"))
-        ):
-            raise SkillConflictError("Analysis report or source Skill changed after analysis.")
+        analysis = self._verify_analysis_snapshot(record)
+        if analysis.get("skill_sha256") != _sha256(raw):
+            raise SkillConflictError("Исходный Skill изменился после анализа.")
         blockers: list[str] = []
         if analysis["missing_required_sections"]:
             blockers.append("required_sections_missing")
@@ -987,7 +980,24 @@ class SkillManager:
             raise
         return {"skill": updated, "candidate": candidate}
 
+    def _verify_analysis_snapshot(self, record: Mapping[str, Any]) -> dict[str, Any]:
+        analysis = record.get("analysis")
+        if not isinstance(analysis, dict):
+            raise SkillConflictError("Skill registry does not contain a structured analysis snapshot.")
+        claimed_sha = analysis.get("analysis_sha256")
+        unhashed = {key: value for key, value in analysis.items() if key != "analysis_sha256"}
+        actual_sha = _sha256(_canonical(unhashed).encode("utf-8"))
+        if (
+            claimed_sha != actual_sha
+            or analysis.get("skill_sha256") != record.get("sha256")
+            or analysis.get("skill_id") != record.get("id")
+            or analysis.get("version") != record.get("version")
+        ):
+            raise SkillConflictError("Skill analysis snapshot identity or hash mismatch.")
+        return analysis
+
     def _verify_proposal_artifact(self, record: Mapping[str, Any]) -> dict[str, Any]:
+        analysis = self._verify_analysis_snapshot(record)
         relative = record.get("proposal_path")
         if not isinstance(relative, str) or not relative:
             raise SkillConflictError("Skill registry does not identify an Integration Proposal artifact.")
@@ -1003,7 +1013,8 @@ class SkillManager:
             or proposal.get("skill_id") != record.get("id")
             or proposal.get("version") != record.get("version")
             or proposal.get("skill_sha256") != record.get("sha256")
-            or proposal.get("analysis_sha256") != record.get("analysis", {}).get("analysis_sha256")
+            or proposal.get("analysis_id") != analysis.get("analysis_id")
+            or proposal.get("analysis_sha256") != analysis.get("analysis_sha256")
             or proposal.get("status") != "ready"
             or proposal.get("blockers")
         ):
