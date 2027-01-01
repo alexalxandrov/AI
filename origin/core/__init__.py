@@ -39,6 +39,18 @@ from .task_runtime import (
     TaskTrace,
     TaskTransitionError,
 )
+from .reasoning import (
+    Capability,
+    CapabilityRegistry,
+    REASONING_VERSION,
+    ReasoningEngine,
+    ReasoningError,
+    ReasoningExecution,
+    ReasoningExecutionError,
+    ReasoningRequestError,
+    StreamEvent,
+    validate_request,
+)
 from .storage import (
     PendingEventDelivery,
     StoredEvent,
@@ -53,6 +65,16 @@ from .storage import (
 )
 
 __all__ = [
+    "Capability",
+    "CapabilityRegistry",
+    "REASONING_VERSION",
+    "ReasoningEngine",
+    "ReasoningError",
+    "ReasoningExecution",
+    "ReasoningExecutionError",
+    "ReasoningRequestError",
+    "StreamEvent",
+    "validate_request",
     "DurableEventBus",
     "DurableEventPublishReceipt",
     "EventBus",
