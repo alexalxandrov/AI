@@ -633,9 +633,12 @@ class AgentRuntime:
                     pass
 
         try:
-            execution = self.engine.execute(
-                namespaced_request, on_event=capture, cancellation=cancellation,
-            )
+            if cancellation is None:
+                execution = self.engine.execute(namespaced_request, on_event=capture)
+            else:
+                execution = self.engine.execute(
+                    namespaced_request, on_event=capture, cancellation=cancellation,
+                )
         except ReasoningError as exc:
             task_id = next((item.event.task_id for item in reversed(streamed) if item.event.task_id), None)
             return finish(
