@@ -300,7 +300,7 @@ class MacOSAdapterTests(unittest.TestCase):
 class DesktopModelTests(unittest.TestCase):
     def test_snapshot_rejects_window_from_another_session(self):
         other = window(session="different-session")
-        with self.assertRaisesRegex(ValueError, "same session"):
+        with self.assertRaisesRegex(ValueError, "snapshot platform and session"):
             DesktopSnapshot(
                 platform_id=DesktopPlatform.LINUX_X11,
                 session_id="session-test",
