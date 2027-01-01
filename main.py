@@ -18,6 +18,7 @@ from origin.core.reasoning import ReasoningEngine, ReasoningError, CapabilityReg
 from origin.core.storage import SQLiteStore
 from origin.core.task_runtime import TaskRuntime
 from origin.tui.reasoning_stream import StreamRenderer, render_graph, render_trace
+from origin.agents.coordinator import AgentCoordinator, AgentWorkflowStatus
 from origin.agents.factory import (
     AgentFactory, AgentFactoryError, CandidateStatus, load_agent_spec,
     run_regression_suite,
@@ -512,6 +513,8 @@ def build_parser() -> argparse.ArgumentParser:
     agents_rollback.add_argument("--target-version", required=True)
     agents_rollback.add_argument("--rolled-back-by", required=True)
     agents_sub.add_parser("benchmarks", help="запустить доверенные baseline suites")
+    agents_coordinate = agents_sub.add_parser("coordinate", help="запустить последовательный сценарий специализированных агентов")
+    agents_coordinate.add_argument("plan", type=Path, help="путь к workflow JSON")
     skills = sub.add_parser("skills", help="управление Markdown-скиллами")
     skills_sub = skills.add_subparsers(dest="skills_command", required=True)
     skills_import = skills_sub.add_parser("import", help="импортировать скилл в очередь проверки")
@@ -630,7 +633,18 @@ def main(argv: list[str] | None = None) -> int:
                 return 0 if report["success"] else 1
             with SQLiteStore(root / "data" / "origin.sqlite3") as store:
                 factory = AgentFactory(root, store)
-                if args.agents_command == "list":
+                if args.agents_command == "coordinate":
+                    plan_path = args.plan.expanduser()
+                    if not plan_path.is_absolute():
+                        plan_path = root / plan_path
+                    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+                    renderer = StreamRenderer()
+                    result = AgentCoordinator(root, store, factory=factory).execute(
+                        plan, on_event=renderer.render,
+                    )
+                    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+                    return 0 if result.status is AgentWorkflowStatus.SUCCEEDED else 1
+                elif args.agents_command == "list":
                     candidates = factory.list_candidates()
                     if not candidates:
                         print("Кандидатов пока нет.")
