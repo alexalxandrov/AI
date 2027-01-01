@@ -50,3 +50,32 @@ No merge until full CI is green on Python 3.11–3.14 and bootstrap/doctor/platf
 5. Keep click, typing, window mutation and arbitrary shell unavailable. No root/uinput fallback. Keep STOP independent.
 
 Платформенные источники и ограничения находятся в `docs/PLATFORM_SUPPORT.md`. Не объявлять реальное наблюдение доступным, пока адаптер не получил разрешение и не вернул проверяемое состояние.
+
+
+## Current work — PR #20 Desktop Capability Reporting / Read-only Observation v0
+
+Branch: `agent/gpt6/desktop-observation-v0`, created from main HEAD `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`. CI pending.
+
+Implemented:
+- Typed DesktopEnvironment, CapabilityEntry/Report, WindowRef, WindowBounds, UIElementRef and DesktopSnapshot.
+- Passive session detection with XDG_SESSION_TYPE priority over DISPLAY/WAYLAND_DISPLAY; os-release is parsed as data, never sourced.
+- X11 adapter: optional python-xlib, read-only visible client window metadata.
+- Wayland adapter: passive XDG Portal presence preflight only; no permission Request; global window list unsupported in portable v0.
+- macOS adapter: optional PyObjC Quartz window metadata; AXIsProcessTrusted and CGPreflightScreenCaptureAccess preflight only; no TCC prompts.
+- Capability report explicitly distinguishes available, permission_required, unsupported, temporarily_unavailable, degraded and disabled_by_policy.
+- CLI: main.py desktop capabilities / desktop observe.
+- Click, keyboard, text, focus mutation are disabled_by_policy.
+- Unit/CLI tests use mock providers to avoid dependence on host desktop.
+
+Acceptance:
+1. Python 3.11–3.14 CI matrix and full test suite passes.
+2. Bootstrap setup, doctor, runtime platform detection and TUI smoke all pass.
+3. Session type priority handles Wayland with XWayland DISPLAY correctly.
+4. X11 provider only reports available after successful connection probe; no python-xlib installation attempted.
+5. Wayland portal preflight never sends a Request or opens permission UI; no global window list inferred from environment variables.
+6. macOS TCC preflight never opens prompts; window metadata is degraded if Screen Recording cannot be confirmed.
+7. Active window ID must refer to a window in the same session/platform snapshot.
+8. Actions remain disabled_by_policy in every adapter.
+9. CLI outputs valid structured JSON and nonzero status when window observation is unavailable.
+
+Next after PR #20: assess native accessibility tree support (AT-SPI/AX) as a separate read-only feature. Do not enable click/type until there is an explicit Policy Gate, postcondition verification and independent STOP mechanism.
