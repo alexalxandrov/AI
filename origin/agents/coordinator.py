@@ -1327,15 +1327,15 @@ class AgentCoordinator:
                 )
             terminal_event = self._publish(
                 workflow_id, "agent.workflow_failed", "failed",
-            f"Координатор: сценарий «{title}» остановлен на подзадаче {failed.step_id}.",
-            {
-                "workflow_id": workflow_id, "plan_sha256": plan_sha256,
-                "title": title, "status": "failed",
-                "failed_step_id": failed.step_id, "error": failed.error,
-                "completed_step_ids": [
-                    item.step_id for item in step_results if item.status == "succeeded"
-                ],
-            },
+                f"Координатор: сценарий «{title}» остановлен на подзадаче {failed.step_id}.",
+                {
+                    "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                    "title": title, "status": "failed",
+                    "failed_step_id": failed.step_id, "error": failed.error,
+                    "completed_step_ids": [
+                        item.step_id for item in step_results if item.status == "succeeded"
+                    ],
+                },
                 on_event=on_event,
             )
         return AgentWorkflowResult(
