@@ -2,33 +2,40 @@ from __future__ import annotations
 
 import unittest
 
+from origin.agents.planner import AgentPlannerError, _normalise_request
 from origin.agents.recipes import ReasoningRecipeError, compile_reasoning_recipe
+from origin.core import ReasoningEngine, SQLiteStore, TaskStatus
+
+
+SCENARIOS = [
+    ("equation", {"equation": "2*x + 3 = 7"}, "math.solve_equation"),
+    ("propositional_logic", {"formula": "(p&q)->p", "question": "tautology"}, "logic.propositional"),
+    ("horn_deduction", {
+        "facts": [{"predicate": "parent", "arguments": ["alice", "bob"]}],
+        "rules": [{
+            "rule_id": "r1",
+            "premises": [{"predicate": "parent", "arguments": ["?x", "?y"]}],
+            "conclusion": {"predicate": "known_parent", "arguments": ["?x", "?y"]},
+        }],
+    }, "logic.horn_deduction"),
+    ("graph_path", {
+        "graph": {
+            "nodes": ["a", "b", "c"],
+            "edges": [
+                {"edge_id": "ab", "source": "a", "target": "b"},
+                {"edge_id": "bc", "source": "b", "target": "c"},
+            ],
+            "directed": True,
+        },
+        "source": "a",
+        "target": "c",
+    }, "graph.shortest_path"),
+]
 
 
 class ReasoningRecipeTests(unittest.TestCase):
     def test_compiles_all_four_typed_recipe_families(self):
-        scenarios = [
-            ("equation", {"equation": "2*x + 3 = 7"}, "math.solve_equation"),
-            ("propositional_logic", {"formula": "p -> q", "question": "tautology"}, "logic.propositional"),
-            ("horn_deduction", {
-                "facts": [{"predicate": "parent", "arguments": ["alice", "bob"]}],
-                "rules": [{
-                    "rule_id": "r1",
-                    "premises": [{"predicate": "parent", "arguments": ["?x", "?y"]}],
-                    "conclusion": {"predicate": "known_parent", "arguments": ["?x", "?y"]},
-                }],
-            }, "logic.horn_deduction"),
-            ("graph_path", {
-                "graph": {
-                    "nodes": ["a", "b"],
-                    "edges": [{"edge_id": "e1", "source": "a", "target": "b"}],
-                    "directed": True,
-                },
-                "source": "a",
-                "target": "b",
-            }, "graph.shortest_path"),
-        ]
-        for task_type, inputs, capability in scenarios:
+        for task_type, inputs, capability in SCENARIOS:
             with self.subTest(task_type=task_type):
                 compiled = compile_reasoning_recipe({
                     "request_id": "scenario-ru-01",
@@ -40,6 +47,34 @@ class ReasoningRecipeTests(unittest.TestCase):
                 self.assertEqual(len(compiled["operations"]), 1)
                 self.assertEqual(compiled["operations"][0]["capability"], capability)
                 self.assertEqual(compiled["operations"][0]["node_id"], "reason")
+
+    def test_compiled_recipes_execute_with_independent_audit_records(self):
+        for task_type, inputs, capability in SCENARIOS:
+            with self.subTest(task_type=task_type):
+                compiled = compile_reasoning_recipe({
+                    "task_type": task_type,
+                    "title": "Интеграционная проверка",
+                    "inputs": inputs,
+                })
+                self.assertEqual(compiled["operations"][0]["capability"], capability)
+                with SQLiteStore(":memory:") as store:
+                    result = ReasoningEngine(store).execute(compiled)
+                self.assertEqual(result.status, TaskStatus.SUCCEEDED)
+                self.assertEqual(len(result.operations), 1)
+                self.assertEqual(len(result.verifications), 1)
+                self.assertTrue(result.verifications[0].independent)
+                self.assertEqual(result.verifications[0].status.value, "passed")
+
+    def test_planner_accepts_all_four_typed_recipe_requests(self):
+        for task_type, inputs, _capability in SCENARIOS:
+            with self.subTest(task_type=task_type):
+                normalized = _normalise_request({
+                    "task_type": task_type,
+                    "title": "Задача для Planner",
+                    "inputs": inputs,
+                })
+                self.assertEqual(normalized["task_type"], task_type)
+                self.assertTrue(normalized["requires_verification"])
 
     def test_recipe_compilation_is_deterministic(self):
         request = {
@@ -73,6 +108,15 @@ class ReasoningRecipeTests(unittest.TestCase):
                 "task_type": "equation",
                 "title": "x",
                 "inputs": {},
+            })
+
+    def test_planner_does_not_allow_disabling_recipe_verification(self):
+        with self.assertRaises(AgentPlannerError):
+            _normalise_request({
+                "task_type": "equation",
+                "title": "Проверить уравнение",
+                "inputs": {"equation": "x=1"},
+                "requires_verification": False,
             })
 
 

@@ -19,9 +19,10 @@ from ..core.reasoning import StreamEvent
 from ..core.storage import SQLiteStore
 from .coordinator import AgentCoordinator, AgentWorkflowResult, AgentWorkflowStatus
 from .factory import AgentFactory, AgentFactoryError, CandidateStatus
+from .recipes import ReasoningRecipeError, compile_reasoning_recipe
 
 
-AGENT_PLANNER_VERSION = "0.1.0"
+AGENT_PLANNER_VERSION = "0.2.0"
 MAX_PLAN_REQUEST_BYTES = 16_384
 MAX_ACTIVE_CANDIDATES = 64
 _AUTONOMY_ORDER = {"A0": 0, "A1": 1, "A2": 2, "A3": 3}
@@ -112,20 +113,36 @@ def _normalise_request(raw: Any) -> dict[str, Any]:
     if request_id is not None:
         request_id = _text(request_id, "request_id", 64)
     task_type = _text(raw["task_type"], "task_type", 64)
-    if task_type != "math.evaluate":
-        raise AgentPlannerError("Planner v0 supports only the typed task_type 'math.evaluate'.")
     title = _text(raw["title"], "title", 160)
     inputs = raw["inputs"]
-    if not isinstance(inputs, Mapping) or set(inputs) != {"expression"}:
-        raise AgentPlannerError("math.evaluate inputs must contain exactly one field: expression.")
-    expression = _text(inputs["expression"], "inputs.expression", 4096)
+    if not isinstance(inputs, Mapping):
+        raise AgentPlannerError("inputs must be an object.")
     requires_verification = raw.get("requires_verification", True)
     if not isinstance(requires_verification, bool):
         raise AgentPlannerError("requires_verification must be boolean.")
+    if task_type == "math.evaluate":
+        if set(inputs) != {"expression"}:
+            raise AgentPlannerError("math.evaluate inputs must contain exactly one field: expression.")
+        normalized_inputs = {"expression": _text(inputs["expression"], "inputs.expression", 4096)}
+    else:
+        # These four capabilities always run their independent audited solver
+        # path. Disabling verification for a recipe would weaken its contract.
+        if not requires_verification:
+            raise AgentPlannerError("Independent verification cannot be disabled for a reasoning recipe.")
+        try:
+            compile_reasoning_recipe({
+                **({"request_id": request_id} if request_id is not None else {}),
+                "task_type": task_type,
+                "title": title,
+                "inputs": dict(inputs),
+            })
+        except ReasoningRecipeError as exc:
+            raise AgentPlannerError(str(exc)) from exc
+        normalized_inputs = dict(inputs)
     normalized = {
         "task_type": task_type,
         "title": title,
-        "inputs": {"expression": expression},
+        "inputs": normalized_inputs,
         "requires_verification": requires_verification,
     }
     if request_id is not None:
@@ -335,10 +352,84 @@ class AgentPlanner:
         ))
         return matches, rejections
 
+    def _build_recipe_proposal(
+        self, request: Mapping[str, Any], proposal_id: str, request_sha256: str,
+        *, on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> tuple[dict[str, Any] | None, str | None, list[dict[str, Any]], list[str], list[dict[str, str]], str]:
+        compiled = compile_reasoning_recipe({
+            "task_type": request["task_type"],
+            "title": request["title"],
+            "inputs": dict(request["inputs"]),
+        })
+        operation = dict(compiled["operations"][0])
+        capability_id = operation["capability"]
+        sample_output = {"result": {}}
+        candidates, rejections = self._active_candidates(
+            capability_id,
+            proposal_id=proposal_id,
+            request_sha256=request_sha256,
+            step_id="reason",
+            sample_inputs=request["inputs"],
+            operations=[operation],
+            sample_output=sample_output,
+            on_event=on_event,
+        )
+        if not candidates:
+            return None, None, [], [capability_id], rejections, (
+                f"Нет активного агента с capability {capability_id} и совместимыми contracts. "
+                "Рекомендация: подготовить candidate с этой capability, прогнать фиксированный regression suite, "
+                "получить отдельное approval и только затем активировать."
+            )
+
+        candidate, active, capability_ids = candidates[0]
+        rationale = (
+            f"Выбран минимальный autonomy level среди совместимых активных агентов для {capability_id}. "
+            "Capability выполняет собственный независимый audited solver path; при расхождении аудит "
+            "завершает операцию ошибкой, поэтому неподтверждённый результат не передаётся как успешный."
+        )
+        selection = {
+            "step_id": "reason",
+            "agent_id": candidate.spec.agent_id,
+            "candidate_id": candidate.candidate_id,
+            "version": candidate.spec.version,
+            "spec_sha256": candidate.spec.spec_sha256,
+            "capability_ids": sorted(capability_ids),
+            "autonomy_level": candidate.spec.autonomy_level,
+            "rationale": rationale,
+        }
+        workflow_id = "workflow_" + proposal_id.removeprefix("proposal_")
+        plan = {
+            "workflow_id": workflow_id,
+            "title": request["title"],
+            "steps": [{
+                "step_id": "reason",
+                "agent_id": candidate.spec.agent_id,
+                "requires_verification": False,
+                "inputs": dict(request["inputs"]),
+                "operations": [operation],
+                "output_bindings": {
+                    "result": {"$ref": "reason", "path": []},
+                },
+            }],
+            "agent_pins": {
+                candidate.spec.agent_id: {
+                    "candidate_id": candidate.candidate_id,
+                    "version": candidate.spec.version,
+                    "spec_sha256": candidate.spec.spec_sha256,
+                    "capability_ids": sorted(capability_ids),
+                },
+            },
+        }
+        return plan, _digest(plan), [selection], [], rejections, rationale
+
     def _build_proposal(
         self, request: Mapping[str, Any], proposal_id: str, request_sha256: str,
         *, on_event: Callable[[StreamEvent], None] | None = None,
     ) -> tuple[dict[str, Any] | None, str | None, list[dict[str, Any]], list[str], list[dict[str, str]], str]:
+        if request["task_type"] in {"equation", "propositional_logic", "horn_deduction", "graph_path"}:
+            return self._build_recipe_proposal(
+                request, proposal_id, request_sha256, on_event=on_event,
+            )
         executor_inputs = dict(request["inputs"])
         executor_ops = _executor_operations()
         executor_sample_output = {"numerator": 0, "denominator": 1}
