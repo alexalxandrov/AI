@@ -429,8 +429,17 @@ class SkillManager:
                 raise SkillManagerError(f"Skill registry entry {index} не является объектом.")
             skill_id = record.get("id")
             version = record.get("version")
-            if not isinstance(skill_id, str) or not isinstance(version, str):
-                raise SkillManagerError(f"Skill registry entry {index} не содержит id/version.")
+            digest = record.get("sha256")
+            status = record.get("status", "pending_review")
+            stored_path = record.get("stored_path")
+            if (
+                not isinstance(skill_id, str) or not _ID_RE.fullmatch(skill_id)
+                or not isinstance(version, str) or not _VERSION_RE.fullmatch(version)
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                or status not in _STATUS_TRANSITIONS
+                or not isinstance(stored_path, str) or not stored_path
+            ):
+                raise SkillManagerError(f"Skill registry entry {index} имеет некорректные поля id/version/hash/status/path.")
             key = (skill_id, version)
             if key in seen:
                 raise SkillManagerError(f"Skill registry содержит повтор {skill_id}@{version}.")
@@ -605,6 +614,13 @@ class SkillManager:
         ]
         unsupported = [item for item in requested if item not in available]
         conflicts = _scan_policy_conflicts(parsed.body)
+        if parsed.has_embedded_html:
+            conflicts.append({
+                "rule_id": "embedded_active_html",
+                "severity": "high",
+                "explanation": "Обнаружен активный HTML include (script/iframe/object/embed); встроенное содержимое не загружается и не исполняется.",
+                "excerpt": "embedded active HTML element",
+            })
         analysis = {
             "format_version": SKILL_FORMAT_VERSION,
             "skill_id": record["id"],
@@ -707,11 +723,16 @@ class SkillManager:
         existed = proposal_path.exists()
         old_bytes = proposal_path.read_bytes() if existed else None
         self._atomic_json(proposal_path, proposal)
-        target_status = "blocked" if blockers else "integration_proposed"
+        if "policy_conflict" in blockers:
+            target_status = "blocked"
+        elif blockers:
+            target_status = "incompatible"
+        else:
+            target_status = "integration_proposed"
         try:
             updated = self._transition(
                 record, target_status,
-                event_type="skill.integration_proposed" if not blockers else "skill.integration_blocked",
+                event_type="skill.integration_proposed" if target_status == "integration_proposed" else f"skill.integration_{target_status}",
                 message="Сформирован декларативный план интеграции Skill.",
                 actor=actor,
                 changes={
