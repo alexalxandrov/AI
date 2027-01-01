@@ -23,7 +23,7 @@ from origin.agents.factory import (
     run_regression_suite,
 )
 from origin.agents.runtime import AgentExecutionStatus, AgentRuntime
-from origin.skills.manager import SkillManager
+from origin.skills.manager import SkillManager, parse_skill_markdown as parse_skill_document, REQUIRED_SKILL_SECTIONS
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
@@ -786,9 +786,27 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.skills_command == "validate":
                 content = args.path.expanduser().read_text(encoding="utf-8")
-                parsed = parse_skill_markdown(content)
-                print(f"Формат корректен: {parsed[0]['id']} — {parsed[0]['name']} ({len(parsed[1])} символов тела)")
-                return 0
+                parsed = parse_skill_document(content)
+                missing = [
+                    section for section in REQUIRED_SKILL_SECTIONS
+                    if not parsed.sections.get(section, "").strip()
+                ]
+                report = {
+                    "skill_id": parsed.metadata["id"],
+                    "version": parsed.metadata["version"],
+                    "source_bytes": len(content.encode("utf-8")),
+                    "sections_present": sorted(
+                        name for name, body in parsed.sections.items() if body.strip()
+                    ),
+                    "missing_required_sections": missing,
+                    "code_fence_count": parsed.code_fence_count,
+                    "external_links": list(parsed.external_links),
+                    "embedded_html": parsed.has_embedded_html,
+                    "untrusted_content": True,
+                    "executed_content": False,
+                }
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return 0 if not missing else 1
             setup(root)
             with SQLiteStore(root / "data" / "origin.sqlite3") as store:
                 manager = SkillManager(root, store)
