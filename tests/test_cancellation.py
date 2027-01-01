@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from origin.agents.factory import AgentFactory, load_agent_spec
+from origin.agents.planner import AgentPlanner, AgentPlanStatus
+from origin.agents.coordinator import AgentWorkflowStatus
+from origin.core.cancellation import CancellationToken, StopController
+from origin.core.models import OperationStatus, TaskStatus, VerificationStatus
+from origin.core.reasoning import ReasoningEngine
+from origin.core.storage import SQLiteStore
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def regression_success():
+    return {
+        "success": True, "suite_count": 1, "passed": 1, "failed": 0, "skipped": 0,
+        "results": [{"suite_id": "stop-control-smoke", "success": True, "checks": []}],
+    }
+
+
+def activate_reference_agents(root: Path, store: SQLiteStore) -> tuple[AgentFactory, AgentPlanner]:
+    factory = AgentFactory(root, store)
+    for filename in ("math-specialist.json", "math-verifier.json"):
+        spec = load_agent_spec(ROOT / "examples" / "agents" / filename)
+        candidate = factory.create_candidate(spec)
+        with patch("origin.agents.factory.run_regression_suite", return_value=regression_success()):
+            tested = factory.validate_candidate(candidate.candidate_id)
+        factory.approve_candidate(candidate.candidate_id, approved_by="test", note="Test fixture.")
+        factory.activate_candidate(candidate.candidate_id, activated_by="test")
+    return factory, AgentPlanner(root, store, factory=factory)
+
+
+def math_request(request_id: str) -> dict:
+    return {
+        "request_id": request_id,
+        "task_type": "math.evaluate",
+        "title": "Проверка STOP",
+        "inputs": {"expression": "2+2"},
+        "requires_verification": True,
+    }
+
+
+class CancellationTokenTests(unittest.TestCase):
+    def test_token_is_thread_safe_and_checker_failure_fails_closed(self):
+        token = CancellationToken()
+        self.assertTrue(token.request_stop(requested_by="test", reason="stop"))
+        self.assertFalse(token.request_stop(requested_by="other", reason="ignored"))
+        self.assertTrue(token.is_cancelled())
+        self.assertEqual(token.reason, "stop")
+
+        guarded = CancellationToken()
+        guarded.add_checker(lambda: (_ for _ in ()).throw(RuntimeError("db unavailable")))
+        self.assertTrue(guarded.is_cancelled())
+        self.assertEqual(guarded.requested_by, "stop_state_check")
+
+
+class StopControllerTests(unittest.TestCase):
+    def test_stop_request_is_durable_idempotent_and_rejected_after_terminal(self):
+        from origin.core.events import DurableEventBus
+        from origin.core.models import EventRecord
+        from datetime import datetime, timezone
+        from uuid import uuid4
+
+        with SQLiteStore(":memory:") as store:
+            controller = StopController(store)
+            first = controller.request_stop(
+                "workflow_stop_test", requested_by="operator", reason="Stop before start.",
+            )
+            second = controller.request_stop(
+                "workflow_stop_test", requested_by="operator", reason="Repeat.",
+            )
+            self.assertTrue(first.accepted)
+            self.assertFalse(first.duplicate)
+            self.assertTrue(second.accepted)
+            self.assertTrue(second.duplicate)
+            self.assertEqual(first.event_id, second.event_id)
+            self.assertTrue(controller.is_stop_requested("workflow_stop_test"))
+
+            terminal = EventRecord(
+                component="agent_coordinator", event_type="agent.workflow_completed",
+                event_id=str(uuid4()), occurred_at=datetime.now(timezone.utc),
+                correlation_id="workflow_already_done",
+                message="done", payload={"status": "succeeded"},
+            )
+            DurableEventBus(store).publish(terminal)
+            rejected = controller.request_stop(
+                "workflow_already_done", requested_by="operator", reason="Too late.",
+            )
+            self.assertFalse(rejected.accepted)
+            self.assertEqual(rejected.terminal_event_type, "agent.workflow_completed")
+
+
+class ReasoningCancellationTests(unittest.TestCase):
+    def test_stop_between_operations_preserves_completed_output_and_cancels_pending_node(self):
+        with SQLiteStore(":memory:") as store:
+            engine = ReasoningEngine(store)
+            token = CancellationToken()
+
+            def request_stop_after_first(item):
+                if (
+                    item.event.event_type == "reasoning.operation_completed"
+                    and item.event.payload.get("node_id") == "first"
+                ):
+                    token.request_stop(requested_by="test", reason="Остановить после первого шага.")
+
+            result = engine.execute({
+                "request_id": "reasoning-stop-between-ops",
+                "title": "Проверка остановки между операциями",
+                "operations": [
+                    {"node_id": "first", "capability": "math.evaluate", "arguments": {"expression": "1+1"}},
+                    {"node_id": "second", "capability": "math.evaluate", "arguments": {"expression": "2+2"}},
+                ],
+            }, on_event=request_stop_after_first, cancellation=token)
+            self.assertEqual(result.status, TaskStatus.CANCELLED)
+            self.assertIn("first", result.outputs)
+            self.assertNotIn("second", result.outputs)
+            by_node = {item.node_id: item for item in result.operations}
+            self.assertEqual(by_node["first"].status, OperationStatus.SUCCEEDED)
+            self.assertEqual(by_node["second"].status, OperationStatus.CANCELLED)
+            verification = {item.subject_id: item for item in result.verifications}
+            self.assertEqual(verification[by_node["second"].operation_id].status, VerificationStatus.NOT_RUN)
+
+    def test_pre_requested_stop_cancels_before_any_operation_and_callback_failure_is_nonfatal(self):
+        with SQLiteStore(":memory:") as store:
+            engine = ReasoningEngine(store)
+            token = CancellationToken()
+            token.request_stop(requested_by="test", reason="Stop before start.")
+
+            def broken_callback(_item):
+                raise RuntimeError("renderer unavailable")
+
+            result = engine.execute({
+                "request_id": "reasoning-stop-before-op",
+                "title": "Остановка до операции",
+                "operations": [
+                    {"node_id": "only", "capability": "math.evaluate", "arguments": {"expression": "9+9"}},
+                ],
+            }, on_event=broken_callback, cancellation=token)
+            self.assertEqual(result.status, TaskStatus.CANCELLED)
+            self.assertEqual(len(result.operations), 1)
+            self.assertEqual(result.operations[0].status, OperationStatus.CANCELLED)
+
+
+class AgentWorkflowStopTests(unittest.TestCase):
+    def _prepared(self, temporary, store, request_id):
+        root = Path(temporary)
+        factory, planner = activate_reference_agents(root, store)
+        proposal = planner.propose(math_request(request_id))
+        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+        planner.approve(proposal.proposal_id, approved_by="test")
+        return planner, proposal
+
+    def test_external_stop_before_workflow_start_prevents_all_agent_steps(self):
+        with tempfile.TemporaryDirectory() as temporary, SQLiteStore(":memory:") as store:
+            planner, proposal = self._prepared(temporary, store, "workflow-stop-before-start")
+            workflow_id = proposal.plan["workflow_id"]
+            accepted = StopController(store).request_stop(
+                workflow_id, requested_by="external_tui", reason="Не запускать.",
+            )
+            self.assertTrue(accepted.accepted)
+            result = planner.execute_approved(proposal.proposal_id)
+            self.assertEqual(result.status, AgentWorkflowStatus.CANCELLED)
+            events = store.list_events(correlation_id=workflow_id)
+            self.assertFalse(any(item.event_type == "agent.workflow_started" for item in events))
+            self.assertTrue(any(item.event_type == "agent.workflow_cancelled" for item in events))
+            self.assertFalse(any(item.event_type == "agent.execution_started" for item in events))
+
+    def test_stop_between_executor_and_verifier_survives_callback_exception(self):
+        with tempfile.TemporaryDirectory() as temporary, SQLiteStore(":memory:") as store:
+            planner, proposal = self._prepared(temporary, store, "workflow-stop-between-agents")
+            workflow_id = proposal.plan["workflow_id"]
+            controller = StopController(store)
+
+            def stop_after_executor(item):
+                if (
+                    item.event.event_type == "agent.workflow_step_completed"
+                    and item.event.payload.get("step_id") == "compute"
+                ):
+                    controller.request_stop(
+                        workflow_id, requested_by="external_tui", reason="Остановить после compute.",
+                    )
+                    raise RuntimeError("stream renderer failed")
+
+            result = planner.execute_approved(proposal.proposal_id, on_event=stop_after_executor)
+            self.assertEqual(result.status, AgentWorkflowStatus.CANCELLED)
+            self.assertEqual(result.steps[0].status, "succeeded")
+            self.assertEqual(result.steps[1].status, "cancelled")
+            events = store.list_events(correlation_id=workflow_id)
+            self.assertFalse(any(
+                item.event_type == "agent.execution_started"
+                and item.payload.get("agent_id") == "math-verifier"
+                for item in events
+            ))
+            self.assertTrue(any(item.event_type == "agent.workflow_cancelled" for item in events))
+
+    def test_stop_wins_race_with_final_workflow_success_commit(self):
+        with tempfile.TemporaryDirectory() as temporary, SQLiteStore(":memory:") as store:
+            planner, proposal = self._prepared(temporary, store, "workflow-stop-before-terminal")
+            workflow_id = proposal.plan["workflow_id"]
+            controller = StopController(store)
+
+            def stop_after_verifier(item):
+                if (
+                    item.event.event_type == "agent.workflow_step_completed"
+                    and item.event.payload.get("step_id") == "verify"
+                ):
+                    controller.request_stop(
+                        workflow_id, requested_by="external_tui", reason="STOP перед terminal commit.",
+                    )
+
+            result = planner.execute_approved(proposal.proposal_id, on_event=stop_after_verifier)
+            self.assertEqual(result.status, AgentWorkflowStatus.CANCELLED)
+            events = store.list_events(correlation_id=workflow_id)
+            self.assertFalse(any(item.event_type == "agent.workflow_completed" for item in events))
+            self.assertTrue(any(item.event_type == "agent.workflow_cancelled" for item in events))
+            self.assertEqual([item.status for item in result.steps], ["succeeded", "succeeded"])
+
+
+if __name__ == "__main__":
+    unittest.main()
