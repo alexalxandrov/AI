@@ -2,97 +2,99 @@
 
 Дата актуализации: 2027-01-01.
 Канонический репозиторий: https://github.com/alexalxandrov/AI
-Каноническая ветка: main.
-Текущая разработка ведётся последовательными ветками/PR поверх предыдущих. Незлитые ветки не считать частью main.
+Каноническая ветка: `main`.
 
-## Назначение
+## Каноническая история
+
+- PR #2–#13 включены в main итоговым merge PR #13.
+- Merge commit: `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`.
+- Предшествующий head reasoning integration: `423d34ed2a0efb48c72f4f311c625189de02493fbde7c57b9d5614b62e9d469a`.
+- Main push CI run `53136891587`: success.
+- PR #13 CI run `53119577771`: success on Python 3.11–3.14; 310/310 tests on Python 3.14; setup, doctor, platform detection and TUI smoke test passed.
+- PR #2 распознан GitHub как merged; PR #3–#12 закрыты как superseded после включения их commit history в main. Не считать их незлитыми изменениями.
+
+## Назначение и ограничения
+
 Локальная платформа независимого reasoning и создания специализированных агентов без готовых LLM и заимствованных весов.
 
-## Утверждённые ограничения
-- Готовые LLM, чужие веса, дистилляция и скрытые вызовы моделей запрещены.
+- Готовые LLM, чужие веса, дистилляция, скрытые вызовы моделей и fallback запрещены.
 - Gradient Descent и обучение на корпусах запрещены.
 - Разрешены символические, математические, алгоритмические, поисковые методы, собственные нейросетевые архитектуры и эволюционная оптимизация объяснимых параметров.
 - Русский — основной язык; TUI белым по чёрному.
-- Корневой main.py — постоянная единая точка запуска.
-- Markdown Skills импортируются как недоверенные документы; напрямую не исполняются.
-- Computer Control выключен по умолчанию; требуются Policy Gate, явные permissions, postcondition checks и STOP.
+- Корневой `main.py` — постоянная единая точка запуска.
+- Markdown Skills — недоверенные декларативные документы, не исполняются напрямую.
+- Computer Control выключен по умолчанию; нужны нативные permissions, Policy Gate, postcondition checks и независимый STOP.
 
-## Платформы и фактически проверенная среда
-Охват Computer Control: Kali Linux / X11, Kali Linux / Wayland и macOS. Windows не входит в первую линейку.
-На пользовательской машине подтверждены Kali GNU/Linux Rolling, XFCE, X11 и Python 3.14.10; read-only detection не меняло ОС.
+## Среды
 
-## Реализовано в текущей последовательности веток
-- main.py: bootstrap CLI/TUI, setup, doctor, импорт/список/проверка Markdown Skills.
-- origin/core/models.py: семь frozen data classes в шести контрактах.
-- origin/core/events.py: bounded FIFO in-process EventBus и DurableEventBus с SQLite-backed subscriptions/delivery ledger.
-- origin/core/storage.py: SQLiteStore, schema version 2, migration ledger, transactional writes, graph/provenance foreign keys, append-only records, event journal and durable consumer-delivery ledger.
-- origin/math/rational.py и parser.py: собственная точная рациональная арифметика и безопасный arithmetic parser; PR #8.
-- origin/math/equations.py: решатель линейных уравнений одной переменной на Rational; PR #9.
-- origin/math/logic.py: ограниченный parser/AST, полный truth-table evaluator, SAT/UNSAT classification; PR #10, CI passed 240/240.
-- origin/math/logic_audit.py: независимый semantic evaluator поверх того же AST и связанные in-memory audit records.
-- origin/math/deduction.py: bounded forward-chaining engine для typed positive Horn facts/rules; round-based, deterministic, range-restricted, set semantics; PR #11, CI passed 281/281.
-- origin/math/deduction_audit.py: независимая проверка derivation steps, premise provenance и fixed-point closure; in-memory audit bundle.
-- Базовые audit paths создают связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord; PR #13 подключает их к SQLite/DurableEventBus через ReasoningEngine.
-- origin/math/graph.py: typed immutable Graph/Edge, BFS для unweighted, Dijkstra для non-negative weighted, deterministic lexical tie-breaking; PR #12, CI passed 301/301.
-- origin/math/graph_audit.py: edge certificate, exact cost and independent Bellman-Ford-style optimality verification; in-memory audit bundle.
-- origin/core/reasoning.py: закрытый реестр пяти возможностей, строгий typed JSON DAG, deterministic IDs, последовательное исполнение, явные $ref зависимости, независимые verification gates, persisted operation/verification/provenance/event records.
-- origin/core/reasoning_benchmark.py и benchmarks/reasoning-integration-v0/manifest.json: versioned end-to-end suite для всех пяти capabilities и передачи результата между узлами.
-- main.py: команды reason/capabilities/trace и русская TUI-команда «выполнить» с потоковой печатью реальных событий по SQLite sequence.
-- Публичные API моделей, EventBus, SQLiteStore и ReasoningEngine экспортируются через origin.core; математические API экспортируются через origin.math.
-- Core использует только стандартную библиотеку Python; сторонних зависимостей не добавлено.
-- Computer Control остаётся выключенным по умолчанию.
+Цели Computer Control первой линейки: Kali Linux / X11, Kali Linux / Wayland и macOS; Windows не входит в первую линейку.
+На машине пользователя ранее read-only detection подтвердила Kali GNU/Linux Rolling, XFCE, X11 и Python 3.14.10. Никакие пакеты или системные настройки этим обнаружением не менялись.
+
+## Реализовано в main
+
+- `main.py`: setup, doctor, platform detection, русский TUI, Markdown Skill import/validate/list, reasoning CLI.
+- `origin/core/models.py`: immutable typed task, graph, operation, verification, provenance and event records.
+- `origin/core/events.py`: bounded in-process EventBus и SQLite-backed DurableEventBus.
+- `origin/core/storage.py`: SQLiteStore, schema v2, migrations, transactional writes, DAG/provenance relations, append-only records, durable delivery ledger.
+- `origin/core/task_runtime.py`: task lifecycle, atomic transitions, graph persistence, child retry policy, durable trace.
+- `origin/math/rational.py`, `parser.py`: собственная точная рациональная арифметика и bounded parser.
+- `origin/math/equations.py`: линейные уравнения одной переменной с независимой подстановочной проверкой.
+- `origin/math/logic.py`: bounded propositional parser/AST, exhaustive truth table, SAT/UNSAT, tautology/contradiction.
+- `origin/math/deduction.py`: bounded positive Horn forward chaining, derivation provenance и независимая проверка fixed point.
+- `origin/math/graph.py`: BFS/Dijkstra, deterministic tie-breaking и независимая проверка оптимальности.
+- `origin/core/reasoning.py`: closed registry пяти capabilities, typed JSON DAG, deterministic IDs, sequential executor, explicit references, verification gates, SQLite operations/verifications/provenance/events.
+- Versioned benchmarks для математических, логических, дедуктивных, графовых и end-to-end reasoning components.
+- Компьютерное управление остаётся не реализованным и выключенным.
 
 ## Статус компонентов
+
 | Компонент | Статус |
 |---|---|
-| Bootstrap и root launcher | Implemented; локально проверен |
-| Базовый русский TUI | Implemented; smoke test пройден |
-| Markdown Skill import/registry | Implemented; pending_review only; тесты пройдены |
-| Read-only обнаружение Kali/XFCE/X11 | Implemented; проверено в среде пользователя |
-| Typed core models | Implemented; 40 тестов пройдены в CI |
-| In-process Event Bus | Implemented; 54 теста пройдены в CI |
-| SQLite persistence | Schema v2 and durable delivery ledger implemented in PR #6; CI success on Python 3.11–3.14 |
-| Durable EventBus integration | Implemented in PR #6; CI success |
-| Task Runtime v0 | Implemented in PR #7; commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 verified: 109/109 tests passed on Python 3.11–3.14 |
-| Mathematical/Symbolic baseline | Rational and expression parser in PR #8; 153/153 tests passed on Python 3.11–3.14 |
-| Simple Equations v0 | Implemented in PR #9; 202/202 tests passed in CI on Python 3.11–3.14 |
-| Propositional Logic v0 | Implemented in PR #10; 240/240 tests passed in CI on Python 3.11–3.14 |
-| Explicit Rule Deduction v0 | Implemented in PR #11; 281/281 tests passed in CI on Python 3.11–3.14 |
-| Graph Path Search v0 | Implemented in PR #12; 301/301 tests passed in CI on Python 3.11–3.14 |
-| Потоковая трассировка TUI | Basic real-event stream implemented in PR #13; richer DAG visualization planned for PR #14 |
-| Agent Factory / Self-Improvement | Planned for PR #15; isolated candidate/approval/rollback lifecycle |
-| Linux X11 / Wayland adapters, macOS adapter | Planned |
+| Bootstrap и root launcher | Implemented; CI и ранее локальный smoke |
+| Markdown Skill intake | Implemented; pending_review only |
+| Runtime platform detection | Implemented; read-only проверка Kali/XFCE/X11 |
+| Typed core models / EventBus / SQLite schema v2 | Implemented; CI passed |
+| Task Runtime v0 | Implemented; CI passed 109 tests |
+| Exact math / expression parser | Implemented; CI passed 153 tests |
+| Simple equations v0 | Implemented; CI passed 202 tests |
+| Propositional logic v0 | Implemented; CI passed 240 tests |
+| Explicit Horn deduction v0 | Implemented; CI passed 281 tests |
+| Graph path search v0 | Implemented; CI passed 301 tests |
+| Reasoning integration v0 | Merged to main; CI passed 310 tests |
+| Reasoning Stream TUI v0 | In progress on PR #14 branch; not yet in main |
+| Agent Factory v0 | Planned PR #15 |
+| Kali X11 / Wayland / macOS Computer Control adapters | Planned PR #17 |
+
+## Текущая работа
+
+PR #14 — Reasoning Stream TUI v0.
+Branch: `agent/gpt6/reasoning-stream-tui-v0`.
+Base at creation: main merge commit `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`.
+
+Цель: компактный русский renderer реальных durable events; live sequence/time, capability/version, input/result hashes, operation/verification status, DAG dependencies, blocked branches and opt-in provenance. Non-TTY plain text, safe truncation, terminal control sanitization and broken-pipe tolerance. No chain-of-thought simulation and no Computer Control.
 
 ## CI
-- Reasoning Integration PR #13: CI pending; do not mark tested until final Python 3.11–3.14 matrix and setup/doctor/platform/TUI smoke steps pass.
-- Graph Path Search PR #12: push run 53118460200 and PR run 53118461742 — success on Python 3.11, 3.12, 3.13 and 3.14; 301/301 tests on Python 3.14 log; all four jobs passed setup, doctor, platform detection and TUI smoke test.
-- Explicit Rule Deduction PR #11: push run 53051445689 and PR runs 53051450896 / 53051452027 — success on Python 3.11, 3.12, 3.13 and 3.14; 281/281 tests on the Python 3.14 log; every job passed setup, doctor, platform detection and TUI smoke test.
-- Propositional Logic PR #10: push run 53050169289 and PR run 53050187258 — success on Python 3.11, 3.12, 3.13 and 3.14; 240/240 tests on the Python 3.14 log; all four jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
-- Simple Equations PR #9: run 53048705246 for final code commit a079a8f8c244e78ae26b82a06849e4667fa5d5d301c73afdf9bd74e9f9e53b16 — success on Python 3.11, 3.12, 3.13 and 3.14; 202/202 tests on Python 3.14 log, all setup/doctor/platform/TUI smoke steps passed.
-- Mathematical/Symbolic Baseline PR #8: run 53047650522 for commit 6562e2f80f175bf09c2851e5a884c353ba430654fdd7fa0958f0aa31cd9703fd — success on Python 3.11, 3.12, 3.13 and 3.14; 153/153 tests on the Python 3.14 log, and Unit tests/setup/doctor/platform/TUI smoke steps passed in all four jobs.
-- Task Runtime PR #7: GitHub Actions run 53046959025 for commit 6a846519054918c6cae5e563c64d28c2552aa6113a8287b2260c567b741e26c7 — success; 109/109 unit tests on Python 3.11, 3.12, 3.13 and 3.14. All four matrix jobs also passed setup, doctor, platform detection and TUI smoke test.
-- Durable EventBus PR #6: GitHub Actions run 53031337965 — success on Python 3.11–3.14; all four matrix jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
-- PR #2: run 53027566625 — success на Python 3.11–3.14.
-- Typed models: run 53028585938 — success на Python 3.11–3.14; 40 тестов.
-- Event Bus: run 53029060686 — success на Python 3.11–3.14; 54 теста.
-- SQLite persistence: run 53029744640 для commit 7f63547643f2ff628a6200403fc7470b265575cf6adfbe89a14627cd8e3bb72a — success на Python 3.11–3.14; 75/75 тестов подтверждены по Python 3.14 log, все четыре matrix jobs прошли.
-- Во всех четырёх SQLite matrix jobs также прошли setup, doctor, platform и TUI smoke test.
 
-## Последовательность интеграции
-- PR #2–#12 образуют последовательную цепочку от main; PR #2–#12 остаются отдельными PR и не считаются частью main.
-- PR #13: branch agent/gpt6/reasoning-integration-v0 строится поверх точного HEAD PR #12; CI pending.
-- PR #7: https://github.com/alexalxandrov/AI/pull/7; строится поверх PR #6.
-- PR #8: https://github.com/alexalxandrov/AI/pull/8; строится поверх PR #7.
-- PR #9: https://github.com/alexalxandrov/AI/pull/9; строится поверх PR #8.
-- PR #10: https://github.com/alexalxandrov/AI/pull/10; branch agent/gpt6/propositional-logic-v0 строится поверх HEAD PR #9.
-- PR #11: https://github.com/alexalxandrov/AI/pull/11; branch agent/gpt6/explicit-rule-deduction-v0 строится поверх HEAD PR #10.
-- Не считать изменения из цепочки частью main до фактического последовательного слияния.
+- Main merge push run `53136891587`: success.
+- PR #13 final matrix run `53119577771`: success, Python 3.11–3.14, 310 tests on Python 3.14.
+- Graph Path Search PR #12: runs `53118460200` and `53118461742`, success, 301 tests.
+- Explicit Rule Deduction PR #11: runs `53051445689`, `53051450896`, `53051452027`, success, 281 tests.
+- Propositional Logic PR #10: runs `53050169289`, `53050187258`, success, 240 tests.
+- Simple Equations PR #9: run `53048705246`, success, 202 tests.
+- Mathematical baseline PR #8: run `53047650522`, success, 153 tests.
+- Task Runtime PR #7: run `53046959025`, success, 109 tests.
+- Durable EventBus PR #6: run `53031337965`, success on Python 3.11–3.14.
+- Earlier infrastructure PR runs are recorded in WORK_LOG.md.
 
-## Новые решения пользователя (DEC-012–DEC-015)
-- FAILED retry создаёт новую дочернюю задачу; родительская история неизменна.
-- Task Runtime v0 работает последовательно; параллельное выполнение отложено до baseline.
-- Отмена кооперативная на безопасной контрольной точке; emergency STOP независим.
-- Первая baseline включает точную арифметику/рациональные числа, expression parsing, простые уравнения, propositional logic, explicit-rule deduction и graph path search.
+## Следующие этапы
 
-## Следующий шаг
-PR #13 Reasoning Integration v0 реализован в отдельной stacked branch; CI pending. Он связывает пять baseline capabilities через typed DAG, последовательный исполнитель, независимые проверки, durable SQLite provenance/events и русский поток реальных событий. После проверки PR #13 — PR #14 Reasoning Stream TUI v0 (более наглядное отображение DAG/ветвей/проверок), затем PR #15 Agent Factory v0. Подробный handoff и acceptance criteria — docs/NEXT_TASK.md.
+1. Finish and validate PR #14 Reasoning Stream TUI v0.
+2. PR #15 Agent Factory v0: typed agent/skill specs, isolated candidate workspace, static checks, unit tests, benchmark regression, explicit approval, rollback.
+3. PR #16 safe Skill analysis/integration pipeline only if not covered by Agent Factory.
+4. PR #17 capability reporting and read-only observation adapters for Kali X11, Kali Wayland and macOS.
+5. Later: policy-gated click/type with postcondition verification and independent STOP.
+6. Own neural architecture experiments only after symbolic baselines show measurable limits.
+
+## Межагентная передача
+
+Repository is source of truth. Start by reading AGENTS.md, HANDOFF.md, docs/DECISIONS.md, docs/PROJECT_STATE.md, docs/NEXT_TASK.md and docs/WORK_LOG.md. Verify actual remote refs. New work normally starts from current main in a separate branch and goes through PR. Never call unmerged work part of main. Record exact commits, CI run IDs, tests and remaining limits.
