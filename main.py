@@ -18,6 +18,10 @@ from origin.core.reasoning import ReasoningEngine, ReasoningError, CapabilityReg
 from origin.core.storage import SQLiteStore
 from origin.core.task_runtime import TaskRuntime
 from origin.tui.reasoning_stream import StreamRenderer, render_graph, render_trace
+from origin.agents.factory import (
+    AgentFactory, AgentFactoryError, CandidateStatus, load_agent_spec,
+    run_regression_suite,
+)
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
@@ -495,6 +499,32 @@ def build_parser() -> argparse.ArgumentParser:
     trace = sub.add_parser("trace", help="показать сохранённую трассу задачи")
     trace.add_argument("task_id")
     trace.add_argument("--details", action="store_true", help="показать provenance и родительские связи")
+    agents = sub.add_parser("agents", help="фабрика декларативных агентов")
+    agents_sub = agents.add_subparsers(dest="agents_command", required=True)
+    agents_sub.add_parser("list", help="список кандидатов")
+    agents_create = agents_sub.add_parser("create", help="создать изолированного кандидата из JSON")
+    agents_create.add_argument("spec", type=Path)
+    agents_show = agents_sub.add_parser("show", help="подробности кандидата")
+    agents_show.add_argument("candidate_id")
+    agents_validate = agents_sub.add_parser("validate", help="статически проверить и прогнать baseline")
+    agents_validate.add_argument("candidate_id")
+    agents_validate.add_argument("--actor", default="local_user")
+    agents_approve = agents_sub.add_parser("approve", help="явно одобрить проверенного кандидата")
+    agents_approve.add_argument("candidate_id")
+    agents_approve.add_argument("--approved-by", required=True)
+    agents_approve.add_argument("--note", required=True)
+    agents_activate = agents_sub.add_parser("activate", help="активировать одобренную неизменяемую версию")
+    agents_activate.add_argument("candidate_id")
+    agents_activate.add_argument("--activated-by", required=True)
+    agents_reject = agents_sub.add_parser("reject", help="отклонить кандидата")
+    agents_reject.add_argument("candidate_id")
+    agents_reject.add_argument("--rejected-by", required=True)
+    agents_reject.add_argument("--reason", required=True)
+    agents_rollback = agents_sub.add_parser("rollback", help="вернуть ранее активную версию")
+    agents_rollback.add_argument("agent_id")
+    agents_rollback.add_argument("--target-version", required=True)
+    agents_rollback.add_argument("--rolled-back-by", required=True)
+    agents_sub.add_parser("benchmarks", help="запустить доверенные baseline suites")
     skills = sub.add_parser("skills", help="управление Markdown-скиллами")
     skills_sub = skills.add_subparsers(dest="skills_command", required=True)
     skills_import = skills_sub.add_parser("import", help="импортировать скилл в очередь проверки")
@@ -568,6 +598,67 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         except (OSError, json.JSONDecodeError, ReasoningError, ValueError, RuntimeError) as exc:
             print(f"Ошибка reasoning: {exc}", file=sys.stderr)
+            return 2
+    if args.command == "agents":
+        try:
+            setup(root)
+            if args.agents_command == "benchmarks":
+                report = run_regression_suite(root)
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return 0 if report["success"] else 1
+            with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                factory = AgentFactory(root, store)
+                if args.agents_command == "list":
+                    candidates = factory.list_candidates()
+                    if not candidates:
+                        print("Кандидатов пока нет.")
+                    for candidate in candidates:
+                        print(
+                            f"{candidate.candidate_id} | {candidate.spec.agent_id} "
+                            f"v{candidate.spec.version} | {candidate.status.value} "
+                            f"| sha256={candidate.spec.spec_sha256[:12]}"
+                        )
+                elif args.agents_command == "create":
+                    spec_path = args.spec.expanduser()
+                    if not spec_path.is_absolute():
+                        spec_path = root / spec_path
+                    candidate = factory.create_candidate(load_agent_spec(spec_path))
+                    print(f"Кандидат: {candidate.candidate_id}")
+                    print(f"Статус: {candidate.status.value}")
+                    print(f"SHA-256 спецификации: {candidate.spec.spec_sha256}")
+                    print("Код не исполнялся; активный runtime не изменён.")
+                elif args.agents_command == "show":
+                    candidate = factory.get_candidate(args.candidate_id)
+                    print(json.dumps(candidate.to_dict(), ensure_ascii=False, indent=2))
+                elif args.agents_command == "validate":
+                    candidate = factory.validate_candidate(args.candidate_id, actor=args.actor)
+                    print(json.dumps(candidate.to_dict(), ensure_ascii=False, indent=2))
+                    return 0 if candidate.status is CandidateStatus.TESTED else 1
+                elif args.agents_command == "approve":
+                    candidate = factory.approve_candidate(
+                        args.candidate_id, approved_by=args.approved_by, note=args.note,
+                    )
+                    print(f"Одобрен: {candidate.candidate_id} | {candidate.status.value} | {candidate.approved_by}")
+                elif args.agents_command == "activate":
+                    candidate = factory.activate_candidate(
+                        args.candidate_id, activated_by=args.activated_by,
+                    )
+                    print(f"Активирован: {candidate.spec.agent_id} v{candidate.spec.version}")
+                    print(f"Статус кандидата: {candidate.status.value}")
+                elif args.agents_command == "reject":
+                    candidate = factory.reject_candidate(
+                        args.candidate_id, rejected_by=args.rejected_by, reason=args.reason,
+                    )
+                    print(f"Отклонён: {candidate.candidate_id} | {candidate.status.value}")
+                elif args.agents_command == "rollback":
+                    pointer = factory.rollback_agent(
+                        args.agent_id, target_version=args.target_version,
+                        rolled_back_by=args.rolled_back_by,
+                    )
+                    print(json.dumps(pointer, ensure_ascii=False, indent=2))
+            return 0
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"Ошибка Agent Factory: {exc}", file=sys.stderr)
             return 2
     if args.command == "skills":
         try:
