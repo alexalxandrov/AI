@@ -94,3 +94,11 @@
 В отчёте указать: что сделано, что не сделано, файлы, команды тестов и результат, ветку/коммит/PR и оставшиеся риски. Следующему агенту не должно требоваться восстановление контекста из чата.
 
 Перед PR запускать python -m unittest discover -s tests -v, python main.py setup, python main.py doctor и релевантные smoke tests.
+
+
+## Desktop Observation v0
+
+- Desktop adapters report real provider/permission states; do not infer availability from OS family alone.
+- Environment and permission checks are passive. Never trigger XDG Portal Request or macOS TCC prompts automatically.
+- X11 uses optional native read-only metadata only; Wayland global window listing is unsupported unless a verified user-approved provider exists; macOS AX/pixel capture must not be claimed when unimplemented.
+- Click, keyboard, text-entry and focus mutation stay disabled_by_policy; no uinput/root/shell or permission bypass.
