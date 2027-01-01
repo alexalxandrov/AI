@@ -1276,13 +1276,17 @@ class AgentCoordinator:
     def _should_stop(self, workflow_id: str, cancellation: CancellationToken) -> bool:
         if not cancellation.is_cancelled():
             return False
-        if not self.stop_controller.is_stop_requested(workflow_id):
-            self.stop_controller.request_stop(
-                workflow_id,
-                requested_by=cancellation.requested_by,
-                reason=cancellation.reason,
-            )
-        return self.stop_controller.is_stop_requested(workflow_id)
+        try:
+            if not self.stop_controller.is_stop_requested(workflow_id):
+                self.stop_controller.request_stop(
+                    workflow_id,
+                    requested_by=cancellation.requested_by,
+                    reason=cancellation.reason,
+                )
+            return True
+        except Exception:
+            # If durable STOP cannot be checked or recorded, never launch another step.
+            return True
 
     def _finish_cancelled(
         self,
