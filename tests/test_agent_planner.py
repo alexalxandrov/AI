@@ -9,6 +9,7 @@ from origin.agents.factory import AgentFactory, CandidateStatus
 from origin.agents.planner import AgentPlanStatus, AgentPlanner, AgentPlannerError
 from origin.agents.coordinator import AgentWorkflowError, AgentWorkflowStatus
 from origin.core.storage import SQLiteStore
+from origin.core.models import TaskEnvelope
 from origin.core.hypotheses import HypothesisManager
 from origin.core.task_runtime import TaskRuntime
 from origin.tui.reasoning_stream import format_event
@@ -707,7 +708,14 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 )
 
     def test_verification_reconciliation_rejects_malformed_executor_hash(self):
-        task_id = "task-present"
+        task_id = "task-malformed-reconciliation"
+        TaskRuntime(self.store).submit_task(TaskEnvelope(
+            source_text="malformed reconciliation fixture",
+            task_id=task_id,
+            correlation_id="corr-malformed-reconciliation",
+            task_type="unit",
+            goal="Exercise fail-closed reconciliation.",
+        ))
         workflow_id = "malformed-reconciliation-workflow"
         self.planner.coordinator._publish(
             workflow_id, "agent.workflow_step_completed", "executor",

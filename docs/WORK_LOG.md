@@ -420,3 +420,5 @@
 - Добавлен integration test для STOP непосредственно после durable executor completion, до старта verifier: graph/Horn child branches должны остаться inconclusive; повторная reconciliation не создаёт дубликаты evidence.
 - Reconciliation теперь не пропускает malformed executor identity/output SHA-256, несколько terminal verifier events для одного target, несогласованный event type/verdict, несовпадающий checked_output_sha256, пустое/malformed verifier evidence/method ID и отсутствие independent verifier provenance — всё переводится в fail-closed AgentWorkflowError.
 - Новый hardening commit ещё не создан и CI для него не запускался; не заявлять эти тесты пройденными до Actions.
+
+- Первый hardening CI #53203200189 завершился failure только в новом negative test: тест публиковал workflow event со ссылкой на несуществующий task ID, и SQLite корректно отклоняла FK. Исправлено: fixture теперь создаёт TaskEnvelope через TaskRuntime.submit_task перед публикацией события. Все четыре matrix jobs дошли до unit tests; повторный CI обязателен.
