@@ -28,6 +28,12 @@ _EVENT_LABELS = {
     "agent.execution_completed": "АГЕНТ ГОТОВ",
     "agent.execution_failed": "АГЕНТ ОШИБКА",
     "agent.output_contract_failed": "КОНТРАКТ",
+    "agent.workflow_started": "СЦЕНАРИЙ",
+    "agent.workflow_step_started": "НАЗНАЧЕНИЕ",
+    "agent.workflow_step_completed": "ПОДЗАДАЧА ГОТОВА",
+    "agent.workflow_step_failed": "ПОДЗАДАЧА ОШИБКА",
+    "agent.workflow_completed": "СЦЕНАРИЙ ГОТОВ",
+    "agent.workflow_failed": "СЦЕНАРИЙ ОШИБКА",
 }
 
 
@@ -89,6 +95,12 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     node_id = payload.get("node_id")
     capability = payload.get("capability_id") or payload.get("capability")
     version = payload.get("version") or payload.get("capability_version")
+    workflow_id = payload.get("workflow_id")
+    step_id = payload.get("step_id")
+    if workflow_id:
+        parts.append(f"сценарий={_clean(workflow_id)}")
+    if step_id:
+        parts.append(f"подзадача={_clean(step_id)}")
     agent_id = payload.get("agent_id")
     agent_version = payload.get("agent_version")
     if agent_id:

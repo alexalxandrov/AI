@@ -15,6 +15,14 @@ from .factory import (
     load_agent_spec,
     run_regression_suite,
 )
+from .coordinator import (
+    AGENT_COORDINATOR_VERSION,
+    AgentCoordinator,
+    AgentWorkflowError,
+    AgentWorkflowResult,
+    AgentWorkflowStatus,
+    AgentWorkflowStepResult,
+)
 from .runtime import (
     AGENT_RUNTIME_VERSION,
     AgentExecutionError,
@@ -31,4 +39,6 @@ __all__ = [
     "load_agent_spec", "run_regression_suite",
     "AGENT_RUNTIME_VERSION", "AgentExecutionError", "AgentExecutionResult",
     "AgentExecutionStatus", "AgentRuntime",
+    "AGENT_COORDINATOR_VERSION", "AgentCoordinator", "AgentWorkflowError",
+    "AgentWorkflowResult", "AgentWorkflowStatus", "AgentWorkflowStepResult",
 ]

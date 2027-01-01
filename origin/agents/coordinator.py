@@ -1,0 +1,728 @@
+"""Deterministic, sequential orchestration of active ORIGIN agents.
+
+Workflow plans are bounded declarative JSON. They never contain executable code;
+each step is delegated to AgentRuntime and the existing ReasoningEngine.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import Enum
+from threading import RLock
+from pathlib import Path
+from typing import Any, Callable
+from uuid import NAMESPACE_URL, uuid5
+
+from ..core.events import DurableEventBus
+from ..core.models import EventRecord, ProvenanceRecord, ProvenanceType
+from ..core.reasoning import StreamEvent
+from ..core.storage import SQLiteStore
+from .factory import AgentFactory, AgentFactoryError
+from .runtime import (
+    AgentExecutionError,
+    AgentExecutionStatus,
+    AgentRuntime,
+)
+
+
+AGENT_COORDINATOR_VERSION = "0.1.0"
+MAX_WORKFLOW_PLAN_BYTES = 65_536
+MAX_WORKFLOW_STEPS = 16
+MAX_REFERENCE_DEPTH = 16
+MAX_WORKFLOW_OUTPUT_BYTES = 262_144
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+class AgentWorkflowError(RuntimeError):
+    """Invalid workflow plan or durable orchestration failure."""
+
+
+class AgentWorkflowStatus(str, Enum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class AgentWorkflowStepResult:
+    step_id: str
+    agent_id: str
+    status: str
+    execution_id: str | None
+    task_id: str | None
+    output: Mapping[str, Any] | None
+    output_sha256: str | None
+    verification_status: str | None
+    verification_independent: bool | None = None
+    depends_on: tuple[str, ...] = ()
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "step_id": self.step_id,
+            "agent_id": self.agent_id,
+            "status": self.status,
+            "execution_id": self.execution_id,
+            "task_id": self.task_id,
+            "output": dict(self.output) if self.output is not None else None,
+            "output_sha256": self.output_sha256,
+            "verification_status": self.verification_status,
+            "verification_independent": self.verification_independent,
+            "depends_on": list(self.depends_on),
+            "error": self.error,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class AgentWorkflowResult:
+    workflow_id: str
+    plan_sha256: str
+    status: AgentWorkflowStatus
+    steps: tuple[AgentWorkflowStepResult, ...]
+    outputs: Mapping[str, Mapping[str, Any]]
+    event_id: str
+    duplicate: bool = False
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "workflow_id": self.workflow_id,
+            "plan_sha256": self.plan_sha256,
+            "status": self.status.value,
+            "steps": [step.to_dict() for step in self.steps],
+            "outputs": {key: dict(value) for key, value in self.outputs.items()},
+            "event_id": self.event_id,
+            "duplicate": self.duplicate,
+            "error": self.error,
+        }
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _stable_id(kind: str, value: str) -> str:
+    return str(uuid5(NAMESPACE_URL, f"origin:agent-coordinator:{kind}:{value}"))
+
+
+def _clone_json(value: Any, *, depth: int = 0, budget: list[int] | None = None) -> Any:
+    if budget is None:
+        budget = [0]
+    budget[0] += 1
+    if budget[0] > 16_384 or depth > 32:
+        raise AgentWorkflowError("Workflow JSON exceeds structural limits.")
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise AgentWorkflowError("Workflow JSON numbers must be finite.")
+        return value
+    if isinstance(value, Mapping):
+        result: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise AgentWorkflowError("Workflow JSON object keys must be strings.")
+            result[key] = _clone_json(item, depth=depth + 1, budget=budget)
+        return result
+    if isinstance(value, (list, tuple)):
+        return [_clone_json(item, depth=depth + 1, budget=budget) for item in value]
+    raise AgentWorkflowError(f"Unsupported workflow JSON value: {type(value).__name__}.")
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(_clone_json(value), ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), allow_nan=False)
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
+
+
+def _identifier(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not _IDENTIFIER_RE.fullmatch(value):
+        raise AgentWorkflowError(f"{field} must be a 1–64 character identifier.")
+    return value
+
+
+def _validate_references(value: Any, *, step_id: str, dependencies: set[str]) -> None:
+    if isinstance(value, Mapping):
+        if "$workflow_ref" in value:
+            if set(value) != {"$workflow_ref", "path"}:
+                raise AgentWorkflowError(
+                    f"Step {step_id!r} workflow references must contain exactly $workflow_ref and path."
+                )
+            reference = _identifier(value["$workflow_ref"], f"steps.{step_id}.$workflow_ref")
+            if reference not in dependencies:
+                raise AgentWorkflowError(
+                    f"Step {step_id!r} references {reference!r} without declaring it in depends_on."
+                )
+            path = value["path"]
+            if not isinstance(path, list) or len(path) > MAX_REFERENCE_DEPTH:
+                raise AgentWorkflowError(
+                    f"Step {step_id!r} reference path must be a list of at most {MAX_REFERENCE_DEPTH} items."
+                )
+            for part in path:
+                if not isinstance(part, str) and (
+                    isinstance(part, bool) or not isinstance(part, int) or part < 0
+                ):
+                    raise AgentWorkflowError("Workflow reference path items must be object keys or non-negative indexes.")
+            return
+        for item in value.values():
+            _validate_references(item, step_id=step_id, dependencies=dependencies)
+    elif isinstance(value, list):
+        for item in value:
+            _validate_references(item, step_id=step_id, dependencies=dependencies)
+
+
+def _resolve_references(value: Any, outputs: Mapping[str, Mapping[str, Any]]) -> Any:
+    if isinstance(value, Mapping):
+        if "$workflow_ref" in value:
+            reference = value["$workflow_ref"]
+            if reference not in outputs:
+                raise AgentWorkflowError(
+                    f"Workflow dependency {reference!r} has no completed output to pass downstream."
+                )
+            current: Any = outputs[reference]
+            for part in value["path"]:
+                if isinstance(current, Mapping) and isinstance(part, str) and part in current:
+                    current = current[part]
+                elif isinstance(current, (list, tuple)) and isinstance(part, int) and not isinstance(part, bool) and 0 <= part < len(current):
+                    current = current[part]
+                else:
+                    raise AgentWorkflowError(
+                        f"Cannot resolve workflow reference {reference!r} at path {value['path']!r}."
+                    )
+            return _clone_json(current)
+        return {key: _resolve_references(item, outputs) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_resolve_references(item, outputs) for item in value]
+    return value
+
+
+def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...], str]:
+    if not isinstance(raw, Mapping):
+        raise AgentWorkflowError("Workflow plan must be a JSON object.")
+    plan = _clone_json(raw)
+    if set(plan) != {"workflow_id", "title", "steps"}:
+        raise AgentWorkflowError("Workflow plan must contain exactly workflow_id, title and steps.")
+    workflow_id = _identifier(plan["workflow_id"], "workflow_id")
+    title = plan["title"]
+    if not isinstance(title, str) or not title.strip() or title != title.strip() or len(title) > 200:
+        raise AgentWorkflowError("Workflow title must be a trimmed string of at most 200 characters.")
+    raw_steps = plan["steps"]
+    if not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= MAX_WORKFLOW_STEPS:
+        raise AgentWorkflowError(f"Workflow must contain 1–{MAX_WORKFLOW_STEPS} steps.")
+    steps: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, raw_step in enumerate(raw_steps):
+        if not isinstance(raw_step, Mapping):
+            raise AgentWorkflowError(f"steps[{index}] must be an object.")
+        if set(raw_step) - {"step_id", "agent_id", "inputs", "operations", "output_bindings", "depends_on"}:
+            raise AgentWorkflowError(f"steps[{index}] contains unsupported fields.")
+        required = {"step_id", "agent_id", "inputs", "operations", "output_bindings"}
+        if not required.issubset(raw_step):
+            raise AgentWorkflowError(f"steps[{index}] is missing required fields.")
+        step = dict(raw_step)
+        step_id = _identifier(step["step_id"], f"steps[{index}].step_id")
+        agent_id = _identifier(step["agent_id"], f"steps[{index}].agent_id")
+        if step_id in seen:
+            raise AgentWorkflowError(f"Duplicate workflow step_id {step_id!r}.")
+        seen.add(step_id)
+        if not isinstance(step["inputs"], Mapping):
+            raise AgentWorkflowError(f"Step {step_id!r} inputs must be an object.")
+        if not isinstance(step["operations"], list) or not step["operations"]:
+            raise AgentWorkflowError(f"Step {step_id!r} operations must be a non-empty list.")
+        if not isinstance(step["output_bindings"], Mapping):
+            raise AgentWorkflowError(f"Step {step_id!r} output_bindings must be an object.")
+        dependencies = step.get("depends_on", [])
+        if not isinstance(dependencies, list) or any(not isinstance(item, str) for item in dependencies):
+            raise AgentWorkflowError(f"Step {step_id!r} depends_on must be a list of step IDs.")
+        dependencies = [_identifier(item, f"steps.{step_id}.depends_on") for item in dependencies]
+        if len(set(dependencies)) != len(dependencies) or step_id in dependencies:
+            raise AgentWorkflowError(f"Step {step_id!r} has duplicate or self dependencies.")
+        step["step_id"] = step_id
+        step["agent_id"] = agent_id
+        step["depends_on"] = dependencies
+        step["inputs"] = _clone_json(step["inputs"])
+        step["operations"] = _clone_json(step["operations"])
+        step["output_bindings"] = _clone_json(step["output_bindings"])
+        _validate_references(step["inputs"], step_id=step_id, dependencies=set(dependencies))
+        steps.append(step)
+    known = {step["step_id"] for step in steps}
+    for step in steps:
+        unknown = set(step["depends_on"]) - known
+        if unknown:
+            raise AgentWorkflowError(
+                f"Step {step['step_id']!r} depends on unknown steps: {', '.join(sorted(unknown))}."
+            )
+    remaining = {step["step_id"]: step for step in steps}
+    ordered: list[dict[str, Any]] = []
+    completed: set[str] = set()
+    while remaining:
+        ready = [step for step in steps if step["step_id"] in remaining
+                 and set(step["depends_on"]).issubset(completed)]
+        if not ready:
+            raise AgentWorkflowError("Workflow dependencies contain a cycle.")
+        for step in ready:
+            ordered.append(step)
+            completed.add(step["step_id"])
+            del remaining[step["step_id"]]
+    canonical = _canonical(plan)
+    if len(canonical.encode("utf-8")) > MAX_WORKFLOW_PLAN_BYTES:
+        raise AgentWorkflowError(f"Workflow plan exceeds {MAX_WORKFLOW_PLAN_BYTES} bytes.")
+    return plan, tuple(ordered), hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+class AgentCoordinator:
+    """Run a bounded DAG of active agents sequentially with durable handoffs."""
+
+    def __init__(
+        self,
+        root: str | Path,
+        store: SQLiteStore,
+        *,
+        factory: AgentFactory | None = None,
+        runtime: AgentRuntime | None = None,
+    ) -> None:
+        if not isinstance(store, SQLiteStore):
+            raise TypeError("store must be a SQLiteStore.")
+        self.store = store
+        self.factory = factory or AgentFactory(root, store)
+        if self.factory.store is not store:
+            raise TypeError("factory must use the same SQLiteStore.")
+        self.runtime = runtime or AgentRuntime(root, store, factory=self.factory)
+        if self.runtime.store is not store:
+            raise TypeError("runtime must use the same SQLiteStore.")
+        self.events = DurableEventBus(store)
+        self._lock = RLock()
+
+    def _publish(
+        self,
+        workflow_id: str,
+        event_type: str,
+        key: str,
+        message: str,
+        payload: Mapping[str, Any],
+        *,
+        task_id: str | None = None,
+        provenance: ProvenanceRecord | None = None,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> EventRecord:
+        event = EventRecord(
+            component="agent_coordinator",
+            event_type=event_type,
+            event_id=_stable_id(event_type, f"{workflow_id}:{key}"),
+            occurred_at=_now(),
+            task_id=task_id,
+            correlation_id=workflow_id,
+            message=message,
+            payload=payload,
+            provenance_ids=(provenance.provenance_id,) if provenance else (),
+        )
+        with self.store.transaction():
+            if provenance is not None:
+                self.store.save_provenance(provenance)
+            receipt = self.events.publish(event)
+        if on_event is not None:
+            on_event(StreamEvent(receipt.sequence, event))
+        return event
+
+    @staticmethod
+    def _step_result(event: EventRecord) -> AgentWorkflowStepResult:
+        payload = event.payload
+        return AgentWorkflowStepResult(
+            step_id=payload["step_id"],
+            agent_id=payload["agent_id"],
+            status=payload["status"],
+            execution_id=payload.get("execution_id"),
+            task_id=payload.get("task_id"),
+            output=payload.get("output"),
+            output_sha256=payload.get("output_sha256"),
+            verification_status=payload.get("verification_status"),
+            verification_independent=payload.get("verification_independent"),
+            depends_on=tuple(payload.get("depends_on", ())),
+            error=payload.get("error"),
+        )
+
+    def _restore_terminal(
+        self, workflow_id: str, plan_sha256: str, events: tuple[EventRecord, ...],
+        terminal: EventRecord,
+    ) -> AgentWorkflowResult:
+        steps = tuple(
+            self._step_result(event)
+            for event in events
+            if event.event_type in {
+                "agent.workflow_step_completed", "agent.workflow_step_failed",
+            }
+        )
+        outputs = {
+            step.step_id: dict(step.output)
+            for step in steps if step.status == "succeeded" and step.output is not None
+        }
+        status = AgentWorkflowStatus.SUCCEEDED if terminal.event_type == "agent.workflow_completed" else AgentWorkflowStatus.FAILED
+        return AgentWorkflowResult(
+            workflow_id=workflow_id, plan_sha256=plan_sha256, status=status,
+            steps=steps, outputs=outputs, event_id=terminal.event_id,
+            duplicate=True, error=terminal.payload.get("error"),
+        )
+
+    def execute(
+        self,
+        plan: Mapping[str, Any],
+        *,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> AgentWorkflowResult:
+        with self._lock:
+            return self._execute(plan, on_event=on_event)
+
+    def _execute(
+        self,
+        plan: Mapping[str, Any],
+        *,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> AgentWorkflowResult:
+        normalized, ordered_steps, plan_sha256 = _normalise_plan(plan)
+        workflow_id = normalized["workflow_id"]
+        prior_events = self.store.list_events(correlation_id=workflow_id)
+        for event in prior_events:
+            prior_hash = event.payload.get("plan_sha256")
+            if prior_hash is not None and prior_hash != plan_sha256:
+                raise AgentWorkflowError(
+                    "workflow_id is already bound to a different immutable plan; choose a new workflow_id."
+                )
+        terminal = next(
+            (event for event in reversed(prior_events)
+             if event.event_type in {"agent.workflow_completed", "agent.workflow_failed"}),
+            None,
+        )
+        if terminal is not None:
+            return self._restore_terminal(workflow_id, plan_sha256, prior_events, terminal)
+
+        started_record = next(
+            (event for event in prior_events if event.event_type == "agent.workflow_started"),
+            None,
+        )
+        if started_record is None:
+            agent_pins: dict[str, dict[str, str]] = {}
+            for step in ordered_steps:
+                agent_id = step["agent_id"]
+                if agent_id in agent_pins:
+                    continue
+                active = self.factory.get_active_agent(agent_id)
+                if active is None:
+                    raise AgentFactoryError(f"Agent {agent_id!r} has no active version for this workflow.")
+                agent_pins[agent_id] = {
+                    "candidate_id": active["pointer"]["candidate_id"],
+                    "version": active["pointer"]["version"],
+                    "spec_sha256": active["artifact"]["spec_sha256"],
+                }
+            self._publish(
+                workflow_id, "agent.workflow_started", "start",
+                f"Координатор: начат сценарий «{normalized['title']}».",
+                {
+                    "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                    "title": normalized["title"], "step_count": len(ordered_steps),
+                    "agent_pins": agent_pins,
+                    "status": "running",
+                },
+                on_event=on_event,
+            )
+        else:
+            agent_pins = started_record.payload.get("agent_pins")
+            if not isinstance(agent_pins, Mapping):
+                raise AgentWorkflowError("Stored workflow start event has no valid agent version pins.")
+
+        outputs: dict[str, dict[str, Any]] = {}
+        step_results: list[AgentWorkflowStepResult] = []
+        for step in ordered_steps:
+            step_id = step["step_id"]
+            existing_step = next(
+                (event for event in prior_events
+                 if event.event_type == "agent.workflow_step_completed"
+                 and event.payload.get("step_id") == step_id),
+                None,
+            )
+            if existing_step is not None:
+                restored = self._step_result(existing_step)
+                step_results.append(restored)
+                if restored.output is not None:
+                    outputs[step_id] = dict(restored.output)
+                continue
+
+            prior_failure = next(
+                (event for event in prior_events
+                 if event.event_type == "agent.workflow_step_failed"
+                 and event.payload.get("step_id") == step_id),
+                None,
+            )
+            if prior_failure is not None:
+                failed = self._step_result(prior_failure)
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
+
+            pin = agent_pins.get(step["agent_id"])
+            active = self.factory.get_active_agent(step["agent_id"])
+            if (
+                not isinstance(pin, Mapping) or active is None
+                or active["pointer"]["candidate_id"] != pin.get("candidate_id")
+                or active["pointer"]["version"] != pin.get("version")
+                or active["artifact"]["spec_sha256"] != pin.get("spec_sha256")
+            ):
+                failed = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="failed",
+                    execution_id=None, task_id=None, output=None, output_sha256=None,
+                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    error="Active agent version no longer matches the immutable workflow pin.",
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_failed", step_id,
+                    f"Подзадача {step_id}: активная версия агента изменилась.",
+                    {"workflow_id": workflow_id, "plan_sha256": plan_sha256, **failed.to_dict()},
+                    on_event=on_event,
+                )
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
+
+            try:
+                resolved_inputs = _resolve_references(step["inputs"], outputs)
+            except AgentWorkflowError as exc:
+                failed = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="failed",
+                    execution_id=None, task_id=None, output=None, output_sha256=None,
+                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    error=f"{type(exc).__name__}: {str(exc)[:1000]}",
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_failed", step_id,
+                    f"Подзадача {step_id}: не удалось передать результат зависимости.",
+                    {"workflow_id": workflow_id, "plan_sha256": plan_sha256, **failed.to_dict()},
+                    on_event=on_event,
+                )
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
+            input_sha256 = _digest(resolved_inputs)
+            if not any(
+                event.event_type == "agent.workflow_step_started"
+                and event.payload.get("step_id") == step_id
+                for event in prior_events
+            ):
+                self._publish(
+                    workflow_id, "agent.workflow_step_started", step_id,
+                    f"Назначена подзадача {step_id} агенту {step['agent_id']}.",
+                    {
+                        "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                        "step_id": step_id, "agent_id": step["agent_id"],
+                        "depends_on": step["depends_on"], "input_sha256": input_sha256,
+                        "agent_version": pin["version"], "candidate_id": pin["candidate_id"],
+                        "spec_sha256": pin["spec_sha256"], "status": "running",
+                    },
+                    on_event=on_event,
+                )
+
+            try:
+                result = self.runtime.execute(
+                    step["agent_id"], resolved_inputs, step["operations"],
+                    step["output_bindings"],
+                    title=f"{normalized['title']} / {step_id}",
+                    on_event=on_event,
+                )
+            except (AgentFactoryError, AgentExecutionError, ValueError, TypeError) as exc:
+                failed = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="failed",
+                    execution_id=None, task_id=None, output=None, output_sha256=None,
+                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    error=f"{type(exc).__name__}: {str(exc)[:1000]}",
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_failed", step_id,
+                    f"Подзадача {step_id}: агент не смог выполнить запрос.",
+                    {
+                        "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                        **failed.to_dict(),
+                    },
+                    on_event=on_event,
+                )
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
+
+            if result.status is not AgentExecutionStatus.SUCCEEDED or result.output is None:
+                failed = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="failed",
+                    execution_id=result.execution_id, task_id=result.task_id,
+                    output=None, output_sha256=None,
+                    verification_status=result.verification_status.value,
+                    depends_on=tuple(step["depends_on"]),
+                    error=result.error or "Agent execution did not produce a verified output.",
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_failed", step_id,
+                    f"Подзадача {step_id}: выполнение завершилось ошибкой.",
+                    {
+                        "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                        **failed.to_dict(),
+                    },
+                    task_id=result.task_id, on_event=on_event,
+                )
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
+
+            if result.agent_version != pin["version"] or result.candidate_id != pin["candidate_id"]:
+                failed = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="failed",
+                    execution_id=result.execution_id, task_id=result.task_id,
+                    output=None, output_sha256=None,
+                    verification_status=result.verification_status.value,
+                    depends_on=tuple(step["depends_on"]),
+                    error="Agent execution did not use the pinned active version.",
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_failed", step_id,
+                    f"Подзадача {step_id}: исполнитель использовал версию вне workflow pin.",
+                    {"workflow_id": workflow_id, "plan_sha256": plan_sha256, **failed.to_dict()},
+                    task_id=result.task_id, on_event=on_event,
+                )
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
+
+            output = dict(result.output)
+            output_sha256 = _digest(output)
+            if len(_canonical(output).encode("utf-8")) > MAX_WORKFLOW_OUTPUT_BYTES:
+                failed = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="failed",
+                    execution_id=result.execution_id, task_id=result.task_id,
+                    output=None, output_sha256=output_sha256,
+                    verification_status=result.verification_status.value,
+                    depends_on=tuple(step["depends_on"]),
+                    error=f"Agent output exceeds workflow limit {MAX_WORKFLOW_OUTPUT_BYTES} bytes.",
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_failed", step_id,
+                    f"Подзадача {step_id}: результат превышает лимит передачи.",
+                    {"workflow_id": workflow_id, "plan_sha256": plan_sha256, **failed.to_dict()},
+                    task_id=result.task_id, on_event=on_event,
+                )
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
+
+            execution_provenance = self.store.list_provenance(
+                subject_type="agent_execution", subject_id=result.execution_id,
+            )
+            provenance = ProvenanceRecord(
+                subject_type="agent_workflow_step",
+                subject_id=_stable_id("step_subject", f"{workflow_id}:{step_id}"),
+                origin_type=ProvenanceType.DERIVED_VALUE,
+                source=f"agent_execution:{result.execution_id}",
+                provenance_id=_stable_id("step_provenance", f"{workflow_id}:{step_id}"),
+                method="AgentCoordinator.execute",
+                method_version=AGENT_COORDINATOR_VERSION,
+                parent_ids=(execution_provenance[-1].provenance_id,) if execution_provenance else (),
+                artifact_sha256=output_sha256,
+                details={
+                    "workflow_id": workflow_id, "step_id": step_id,
+                    "agent_id": step["agent_id"], "execution_id": result.execution_id,
+                    "plan_sha256": plan_sha256, "output_sha256": output_sha256,
+                },
+                created_at=_now(),
+            )
+            verification = self.store.get_verification(result.verification_id)
+            verification_independent = bool(verification.independent) if verification is not None else None
+            completed = AgentWorkflowStepResult(
+                step_id=step_id, agent_id=step["agent_id"], status="succeeded",
+                execution_id=result.execution_id, task_id=result.task_id,
+                output=output, output_sha256=output_sha256,
+                verification_status=result.verification_status.value,
+                verification_independent=verification_independent,
+                depends_on=tuple(step["depends_on"]),
+            )
+            self._publish(
+                workflow_id, "agent.workflow_step_completed", step_id,
+                f"Подзадача {step_id}: агент {step['agent_id']} завершил работу; независимая проверка: {'да' if verification_independent else 'нет'}.",
+                {
+                    "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                    "agent_version": pin["version"], "candidate_id": pin["candidate_id"],
+                    "spec_sha256": pin["spec_sha256"],
+                    **completed.to_dict(),
+                },
+                task_id=result.task_id, provenance=provenance, on_event=on_event,
+            )
+            outputs[step_id] = output
+            step_results.append(completed)
+
+        terminal_event = self._publish(
+            workflow_id, "agent.workflow_completed", "complete",
+            f"Координатор: сценарий «{normalized['title']}» завершён.",
+            {
+                "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                "title": normalized["title"], "status": "succeeded",
+                "step_ids": [step["step_id"] for step in ordered_steps],
+                "output_sha256": {item.step_id: item.output_sha256 for item in step_results},
+            },
+            on_event=on_event,
+        )
+        return AgentWorkflowResult(
+            workflow_id=workflow_id, plan_sha256=plan_sha256,
+            status=AgentWorkflowStatus.SUCCEEDED, steps=tuple(step_results),
+            outputs=outputs, event_id=terminal_event.event_id,
+        )
+
+    def _finish_failed(
+        self,
+        workflow_id: str,
+        plan_sha256: str,
+        title: str,
+        step_results: list[AgentWorkflowStepResult],
+        outputs: Mapping[str, Mapping[str, Any]],
+        failed: AgentWorkflowStepResult,
+        *,
+        on_event: Callable[[StreamEvent], None] | None,
+    ) -> AgentWorkflowResult:
+        terminal_event = self._publish(
+            workflow_id, "agent.workflow_failed", "failed",
+            f"Координатор: сценарий «{title}» остановлен на подзадаче {failed.step_id}.",
+            {
+                "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                "title": title, "status": "failed",
+                "failed_step_id": failed.step_id, "error": failed.error,
+                "completed_step_ids": [
+                    item.step_id for item in step_results if item.status == "succeeded"
+                ],
+            },
+            on_event=on_event,
+        )
+        return AgentWorkflowResult(
+            workflow_id=workflow_id, plan_sha256=plan_sha256,
+            status=AgentWorkflowStatus.FAILED, steps=tuple(step_results),
+            outputs=dict(outputs), event_id=terminal_event.event_id,
+            error=failed.error,
+        )
+
+
+__all__ = [
+    "AGENT_COORDINATOR_VERSION", "AgentCoordinator", "AgentWorkflowError",
+    "AgentWorkflowResult", "AgentWorkflowStatus", "AgentWorkflowStepResult",
+]
