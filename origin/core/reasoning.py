@@ -529,7 +529,13 @@ class ReasoningEngine:
         self.runtime = TaskRuntime(store)
         self.registry = registry or CapabilityRegistry()
 
-    def execute(self, request: Any, *, on_event: StreamCallback | None = None) -> ReasoningExecution:
+    def execute(
+        self,
+        request: Any,
+        *,
+        on_event: StreamCallback | None = None,
+        cancellation: CancellationToken | None = None,
+    ) -> ReasoningExecution:
         plan = validate_request(request, self.registry)
         semantic_request = {
             "request_id": plan["request_id"], "title": plan["title"],
@@ -546,7 +552,7 @@ class ReasoningEngine:
         source_text = _canonical(semantic_request)
         existing = self.store.get_task(task_id)
         if existing is not None:
-            if existing.status is TaskStatus.SUCCEEDED:
+            if existing.status in {TaskStatus.SUCCEEDED, TaskStatus.CANCELLED}:
                 operations = self.store.list_operations(task_id=task_id)
                 verifications = self.store.list_verifications(task_id=task_id)
                 stored_events = self.store.list_task_event_snapshots(task_id)
@@ -598,11 +604,36 @@ class ReasoningEngine:
         verifications: list[VerificationRecord] = []
         provenance_by_node: dict[str, str] = {}
         failed = False
+        cancelled = False
         sequence = max((item.sequence for item in stored_events), default=0)
+        order = graph.topological_order()
 
-        for node_id in graph.topological_order():
+        def persist_cancelled(node_id: str, arguments: dict[str, Any], *, started: bool) -> None:
+            nonlocal sequence
+            pending = item_by_id[node_id]
+            operation, verification, provenance, event = _cancelled_records(
+                task_id, node_id, pending["capability"], arguments, correlation_id,
+                cancellation.reason if cancellation is not None else "STOP requested.",
+                started=started,
+            )
+            with self.store.transaction():
+                self.store.save_verification(verification)
+                self.store.save_provenance(provenance)
+                self.store.save_operation(operation)
+                sequence = _publish(self.runtime, event, on_event)
+            operations.append(operation)
+            verifications.append(verification)
+
+        for position, node_id in enumerate(order):
             item = item_by_id[node_id]
             capability: Capability = item["capability"]
+            if cancellation is not None and cancellation.is_cancelled():
+                cancelled = True
+                for pending_id in order[position:]:
+                    persist_cancelled(
+                        pending_id, item_by_id[pending_id]["arguments"], started=False,
+                    )
+                break
             if failed:
                 reason = "предыдущая операция не прошла выполнение"
                 operation, verification, provenance, event = _blocked_records(
@@ -668,6 +699,14 @@ class ReasoningEngine:
                 verifications.append(verification)
                 provenance_by_node[node_id] = provenance.provenance_id
             except Exception as exc:
+                if cancellation is not None and cancellation.is_cancelled():
+                    cancelled = True
+                    persist_cancelled(node_id, arguments, started=True)
+                    for pending_id in order[position + 1:]:
+                        persist_cancelled(
+                            pending_id, item_by_id[pending_id]["arguments"], started=False,
+                        )
+                    break
                 failed = True
                 operation, verification, provenance, event = _failure_records(
                     task_id, node_id, capability, arguments, exc, correlation_id
@@ -680,18 +719,29 @@ class ReasoningEngine:
                 operations.append(operation)
                 verifications.append(verification)
 
-        final_status = TaskStatus.FAILED if failed else TaskStatus.SUCCEEDED
-        self.runtime.transition_task(
-            task_id, final_status,
-            reason="Ошибка операции; зависимые узлы остановлены." if failed else "Все операции выполнены и независимо проверены.",
-        )
+        with self.store.transaction():
+            if cancellation is not None and cancellation.is_cancelled():
+                cancelled = True
+            final_status = (
+                TaskStatus.CANCELLED if cancelled
+                else TaskStatus.FAILED if failed else TaskStatus.SUCCEEDED
+            )
+            self.runtime.transition_task(
+                task_id, final_status,
+                reason=(
+                    cancellation.reason if cancelled and cancellation is not None
+                    else "STOP requested." if cancelled
+                    else "Ошибка операции; зависимые узлы остановлены." if failed
+                    else "Все операции выполнены и независимо проверены."
+                ),
+            )
         final_events = self.store.list_task_event_snapshots(task_id)
         if final_events:
             _stream(on_event, final_events[-1].sequence, final_events[-1].event)
         all_operations = self.store.list_operations(task_id=task_id)
         all_verifications = self.store.list_verifications(task_id=task_id)
         events = tuple(item.event for item in final_events)
-        if failed:
+        if failed and not cancelled:
             raise ReasoningExecutionError(
                 f"Задача {task_id} завершилась ошибкой. Полная трасса сохранена в SQLite."
             )
