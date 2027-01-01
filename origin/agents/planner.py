@@ -227,12 +227,13 @@ class AgentPlanner:
     ) -> tuple[list[tuple[Any, dict[str, Any], set[str]]], list[dict[str, str]]]:
         matches: list[tuple[Any, dict[str, Any], set[str]]] = []
         rejections: list[dict[str, str]] = []
-        candidates = self.factory.list_candidates()
+        candidates = [
+            item for item in self.factory.list_candidates()
+            if item.status is CandidateStatus.ACTIVE
+        ]
         if len(candidates) > MAX_ACTIVE_CANDIDATES:
             raise AgentPlannerError("Active candidate registry exceeds planner v0 limit.")
         for candidate in candidates:
-            if candidate.status is not CandidateStatus.ACTIVE:
-                continue
             capability_ids = {item.capability_id for item in candidate.spec.capabilities}
             if capability_id not in capability_ids:
                 continue
