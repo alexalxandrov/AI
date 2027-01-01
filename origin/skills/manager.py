@@ -975,6 +975,7 @@ class SkillManager:
             if not manifest_existed:
                 manifest_path.unlink(missing_ok=True)
             raise
+        return updated
 
     def reject_skill(
         self,
