@@ -271,6 +271,94 @@ class AgentFactoryTests(unittest.TestCase):
         self.assertEqual(report["passed_suites"], 6)
         self.assertTrue(report["success"])
         self.assertTrue(all(item["total"] > 0 for item in report["suites"]))
+\n
+    def test_active_agent_prepares_only_declared_typed_capabilities_with_input_bindings(self):
+        candidate = self.factory.create_candidate(spec())
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            self.factory.validate_candidate(candidate.candidate_id)
+        self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="ok")
+        self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+
+        operations = [{
+            "node_id": "sum",
+            "capability": "math.evaluate",
+            "arguments": {"expression": {"$input": "expression"}},
+        }]
+        request = self.factory.prepare_execution_request(
+            "arithmetic-helper", {"expression": "2+2"}, operations,
+        )
+        self.assertEqual(request["operations"][0]["arguments"]["expression"], "2+2")
+        self.assertEqual(request["request_id"][:6], "agent-")
+        repeated = self.factory.prepare_execution_request(
+            "arithmetic-helper", {"expression": "2+2"}, operations,
+        )
+        changed = self.factory.prepare_execution_request(
+            "arithmetic-helper", {"expression": "3+3"}, operations,
+        )
+        self.assertEqual(request["request_id"], repeated["request_id"])
+        self.assertNotEqual(request["request_id"], changed["request_id"])
+
+        output = self.factory.validate_agent_output(
+            "arithmetic-helper", {"numerator": 4, "denominator": 1},
+        )
+        self.assertEqual(output["numerator"], 4)
+
+    def test_active_agent_rejects_invalid_inputs_unknown_capabilities_and_outputs(self):
+        candidate = self.factory.create_candidate(spec())
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            self.factory.validate_candidate(candidate.candidate_id)
+        self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="ok")
+        self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+
+        valid_operation = [{
+            "node_id": "sum", "capability": "math.evaluate",
+            "arguments": {"expression": {"$input": "expression"}},
+        }]
+        with self.assertRaises(AgentFactoryError):
+            self.factory.prepare_execution_request("arithmetic-helper", {"expression": 7}, valid_operation)
+        with self.assertRaises(AgentFactoryError):
+            self.factory.prepare_execution_request("arithmetic-helper", {"expression": "2+2"}, [{
+                "node_id": "bad", "capability": "desktop.click_scoped",
+                "arguments": {},
+            }])
+        with self.assertRaises(AgentFactoryError):
+            self.factory.prepare_execution_request("arithmetic-helper", {"expression": "2+2"}, [{
+                "node_id": "bad", "capability": "math.evaluate",
+                "arguments": {"expression": {"$input": "missing"}},
+            }])
+        with self.assertRaises(AgentFactoryError):
+            self.factory.validate_agent_output(
+                "arithmetic-helper", {"numerator": 4, "denominator": 0},
+            )
+        with self.assertRaises(AgentFactoryError):
+            self.factory.validate_agent_output(
+                "arithmetic-helper", {"numerator": 4, "denominator": 1, "unexpected": True},
+            )
+
+    def test_active_agent_operation_and_output_budgets_are_enforced(self):
+        limited = spec()
+        limited["budgets"]["max_operations"] = 1
+        limited["budgets"]["max_input_bytes"] = 4
+        limited["budgets"]["max_output_bytes"] = 20
+        candidate = self.factory.create_candidate(limited)
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            self.factory.validate_candidate(candidate.candidate_id)
+        self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="ok")
+        self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+        operation = {"node_id": "sum", "capability": "math.evaluate",
+                     "arguments": {"expression": {"$input": "expression"}}}
+        with self.assertRaises(AgentFactoryError):
+            self.factory.prepare_execution_request(
+                "arithmetic-helper", {"expression": "12345"}, [operation],
+            )
+        with self.assertRaises(AgentFactoryError):
+            self.factory.validate_agent_output(
+                "arithmetic-helper", {"numerator": 123456, "denominator": 1},
+            )
+        with self.assertRaises(AgentFactoryError):
+            self.factory.prepare_execution_request(
+                "arithmetic-helper", {"expression": "2+2"}, [operation, operation],
+            )
 \n    def test_event_failure_rolls_back_candidate_file_and_provenance(self):
         with patch.object(self.factory.events, "publish", side_effect=OSError("journal unavailable")):
             with self.assertRaisesRegex(OSError, "journal unavailable"):
