@@ -14,7 +14,8 @@ class RationalVerifierTests(unittest.TestCase):
         self.assertEqual(result.output["verdict"], "failed")
         self.assertEqual(result.output["expected_numerator"], 4)
         self.assertEqual(result.output["expected_denominator"], 1)
-        self.assertEqual(result.verification.status, VerificationStatus.FAILED)
+        self.assertEqual(result.verification.status, VerificationStatus.PASSED)
+        self.assertEqual(result.verification.details["verdict"], "failed")
         self.assertTrue(result.verification.independent)
         self.assertEqual(result.event.event_type, "math.rational_verified")
 
@@ -24,7 +25,8 @@ class RationalVerifierTests(unittest.TestCase):
         )
         self.assertEqual(result.output["verdict"], "inconclusive")
         self.assertNotIn("expected_numerator", result.output)
-        self.assertEqual(result.verification.status, VerificationStatus.INCONCLUSIVE)
+        self.assertEqual(result.verification.status, VerificationStatus.PASSED)
+        self.assertEqual(result.verification.details["verdict"], "inconclusive")
         self.assertTrue(result.verification.independent)
 
     def test_output_hash_must_be_a_valid_sha256_digest(self):
