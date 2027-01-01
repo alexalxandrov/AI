@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 from uuid import NAMESPACE_URL, uuid5
 
+from .cancellation import CancellationRequested, CancellationToken
 from .events import DurableEventBus
 from .models import (
     EventRecord, OperationRecord, OperationStatus, ProvenanceRecord, ProvenanceType,
@@ -357,13 +358,76 @@ def _bundle_records(bundle: Any) -> tuple[Any, OperationRecord, VerificationReco
 
 def _stream(callback: StreamCallback | None, sequence: int, event: EventRecord) -> None:
     if callback is not None:
-        callback(StreamEvent(sequence, event))
+        try:
+            callback(StreamEvent(sequence, event))
+        except Exception:
+            # Presentation callbacks are not part of the execution/STOP control plane.
+            return
 
 
 def _publish(runtime: TaskRuntime, event: EventRecord, callback: StreamCallback | None) -> int:
     receipt = runtime.events.publish(event)
     _stream(callback, receipt.sequence, event)
     return receipt.sequence
+
+
+def _cancelled_records(
+    task_id: str,
+    node_id: str,
+    capability: Capability,
+    arguments: dict[str, Any],
+    correlation_id: str,
+    reason: str,
+    *,
+    started: bool,
+) -> tuple[OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord]:
+    now = datetime.now(timezone.utc)
+    input_hash = _digest(arguments)
+    operation_id = _stable_id("cancelled-operation", task_id + ":" + node_id)
+    verification_id = _stable_id("cancelled-verification", task_id + ":" + node_id)
+    provenance_id = _stable_id("cancelled-provenance", task_id + ":" + node_id)
+    event_id = _stable_id("cancelled-event", task_id + ":" + node_id)
+    operation = OperationRecord(
+        task_id=task_id, node_id=node_id, engine_id=capability.capability_id,
+        engine_version=capability.version, algorithm="bounded_capability_execution",
+        operation_id=operation_id, status=OperationStatus.CANCELLED,
+        created_at=now, started_at=now if started else None, finished_at=now,
+        input_hashes=(input_hash,), arguments=arguments, output=None,
+        counters={"started": started, "cancelled": True}, deterministic=True,
+        verification_ids=(verification_id,), provenance_ids=(provenance_id,),
+        event_ids=(event_id,),
+    )
+    verification = VerificationRecord(
+        subject_type="reasoning_operation", subject_id=operation_id,
+        verifier="capability_independent_verifier", method="not_run_due_to_cancellation",
+        verification_id=verification_id, status=VerificationStatus.NOT_RUN,
+        task_id=task_id, independent=True,
+        details={"reason": reason, "cancelled": True}, checked_at=now,
+    )
+    provenance = ProvenanceRecord(
+        subject_type="reasoning_operation", subject_id=operation_id,
+        origin_type=ProvenanceType.DERIVED_VALUE,
+        source="typed request; execution cancelled by host STOP",
+        provenance_id=provenance_id, method="host_cancellation",
+        method_version=REASONING_VERSION, artifact_sha256=input_hash,
+        details={"node_id": node_id, "reason": reason, "started": started},
+        created_at=now,
+    )
+    event = EventRecord(
+        component="reasoning_executor", event_type="reasoning.operation_cancelled",
+        event_id=event_id, occurred_at=now, task_id=task_id,
+        correlation_id=correlation_id,
+        message=f"Операция {node_id} отменена на безопасной границе: {reason}",
+        payload={
+            "node_id": node_id, "capability": capability.capability_id,
+            "capability_version": capability.version,
+            "operation_status": OperationStatus.CANCELLED.value,
+            "verification_status": VerificationStatus.NOT_RUN.value,
+            "started": started, "reason": reason,
+        },
+        provenance_ids=(provenance_id,),
+    )
+    return operation, verification, provenance, event
 
 
 def _failure_records(task_id: str, node_id: str, capability: Capability, arguments: dict[str, Any],
