@@ -570,6 +570,46 @@ class AgentRuntime:
         if existing is not None:
             return existing
 
+        # Durable lifecycle boundary: the stream begins only after the start
+        # event has been committed to the shared event journal.
+        prior_events = self.store.list_events(correlation_id=execution_id)
+        started_event = next(
+            (item for item in prior_events if item.event_type == "agent.execution_started"),
+            None,
+        )
+        if started_event is None:
+            started_event = EventRecord(
+                component="agent_runtime",
+                event_type="agent.execution_started",
+                event_id=_stable_id("event_started", execution_id),
+                occurred_at=_now(),
+                correlation_id=execution_id,
+                message=f"Агент {spec['agent_id']} v{spec['version']}: выполнение начато.",
+                payload={
+                    "execution_id": execution_id,
+                    "agent_id": spec["agent_id"],
+                    "agent_version": spec["version"],
+                    "candidate_id": active["pointer"]["candidate_id"],
+                    "spec_sha256": active["artifact"]["spec_sha256"],
+                    "input_sha256": input_sha256,
+                    "request_sha256": request_sha256,
+                    "operation_count": len(request["operations"]),
+                    "status": "running",
+                },
+            )
+            with self.store.transaction():
+                started_receipt = self.events.publish(started_event)
+            if on_event is not None:
+                on_event(StreamEvent(started_receipt.sequence, started_event))
+
+        def finish(**kwargs: Any) -> AgentExecutionResult:
+            result = self._record_outcome(**kwargs)
+            if on_event is not None:
+                persisted = self.store.get_event(result.event_id)
+                if persisted is not None and result.event_sequence is not None:
+                    on_event(StreamEvent(result.event_sequence, persisted))
+            return result
+
         streamed: list[StreamEvent] = []
 
         def capture(item: StreamEvent) -> None:
@@ -581,7 +621,7 @@ class AgentRuntime:
             execution = self.engine.execute(namespaced_request, on_event=capture)
         except ReasoningError as exc:
             task_id = next((item.event.task_id for item in reversed(streamed) if item.event.task_id), None)
-            return self._record_outcome(
+            return finish(
                 execution_id=execution_id, active=active, task_id=task_id,
                 request_id=namespaced_request["request_id"], input_sha256=input_sha256,
                 request_sha256=request_sha256, node_id_map=node_id_map,
@@ -596,7 +636,7 @@ class AgentRuntime:
             or active_after_execution["pointer"]["candidate_id"] != active["pointer"]["candidate_id"]
             or active_after_execution["artifact"]["spec_sha256"] != active["artifact"]["spec_sha256"]
         ):
-            return self._record_outcome(
+            return finish(
                 execution_id=execution_id, active=active, task_id=execution.task_id,
                 request_id=namespaced_request["request_id"], input_sha256=input_sha256,
                 request_sha256=request_sha256, node_id_map=node_id_map,
@@ -609,7 +649,7 @@ class AgentRuntime:
             output = _resolve_output_bindings(namespaced_bindings, execution.outputs)
             checked_output = self.factory.validate_agent_output(agent_id, output)
         except (AgentFactoryError, AgentExecutionError) as exc:
-            return self._record_outcome(
+            return finish(
                 execution_id=execution_id, active=active, task_id=execution.task_id,
                 request_id=namespaced_request["request_id"], input_sha256=input_sha256,
                 request_sha256=request_sha256, node_id_map=node_id_map,
@@ -617,7 +657,7 @@ class AgentRuntime:
                 verification_status=VerificationStatus.FAILED,
                 error=f"{type(exc).__name__}: {str(exc)[:1000]}",
             )
-        return self._record_outcome(
+        return finish(
             execution_id=execution_id, active=active, task_id=execution.task_id,
             request_id=namespaced_request["request_id"], input_sha256=input_sha256,
                 request_sha256=request_sha256, node_id_map=node_id_map,

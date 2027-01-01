@@ -15,6 +15,7 @@ from origin.agents.runtime import (
 )
 from origin.core.models import TaskStatus, VerificationStatus
 from origin.core.storage import SQLiteStore
+from origin.tui.reasoning_stream import format_event
 
 
 def agent_spec(version="0.1.0", *, output_type="integer"):
@@ -108,9 +109,20 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(result.verification_status, VerificationStatus.PASSED)
         self.assertEqual(result.output, {"numerator": 4, "denominator": 1})
         self.assertIsNotNone(result.task_id)
-        self.assertTrue(streamed)
+        self.assertGreaterEqual(len(streamed), 3)
         sequences = [item.sequence for item in streamed]
         self.assertEqual(sequences, sorted(sequences))
+        self.assertEqual(streamed[0].event.event_type, "agent.execution_started")
+        self.assertEqual(streamed[-1].event.event_type, "agent.execution_completed")
+        self.assertEqual(streamed[0].event.payload["status"], "running")
+        self.assertEqual(streamed[-1].event.payload["status"], "succeeded")
+        self.assertEqual(streamed[-1].event.payload["output_sha256"], self.store.get_event(result.event_id).payload["output_sha256"])
+        rendered_start = format_event(streamed[0].sequence, streamed[0].event)
+        rendered_end = format_event(streamed[-1].sequence, streamed[-1].event)
+        self.assertIn("[АГЕНТ]", rendered_start)
+        self.assertIn("агент=arithmetic-helper@0.1.0", rendered_start)
+        self.assertIn("[АГЕНТ ГОТОВ]", rendered_end)
+        self.assertIn("статус=УСПЕХ", rendered_end)
         task = self.store.get_task(result.task_id)
         self.assertEqual(task.status, TaskStatus.SUCCEEDED)
 
@@ -151,10 +163,18 @@ class AgentRuntimeTests(unittest.TestCase):
 
 
     def test_runtime_journal_failure_rolls_back_and_retry_recovers_from_reasoning_task(self):
-        with patch.object(
-            self.runtime.events, "publish",
-            side_effect=OSError("agent result journal unavailable"),
-        ):
+        publish = self.runtime.events.publish
+
+        def fail_terminal_event(event):
+            if event.event_type in {
+                "agent.execution_completed",
+                "agent.execution_failed",
+                "agent.output_contract_failed",
+            }:
+                raise OSError("agent result journal unavailable")
+            return publish(event)
+
+        with patch.object(self.runtime.events, "publish", side_effect=fail_terminal_event):
             with self.assertRaisesRegex(OSError, "agent result journal unavailable"):
                 self.runtime.execute(
                     "arithmetic-helper", {"expression": "8*8"},
@@ -255,9 +275,10 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(len(self.store.list_events(event_type="agent.execution_completed")), 1)
 
     def test_reasoning_failure_is_recorded_without_claiming_output_verification(self):
+        streamed = []
         result = self.runtime.execute(
             "arithmetic-helper", {"expression": "1/0"},
-            operations(), bindings(),
+            operations(), bindings(), on_event=streamed.append,
         )
         self.assertEqual(result.status, AgentExecutionStatus.FAILED)
         self.assertEqual(result.verification_status, VerificationStatus.NOT_RUN)
@@ -266,6 +287,9 @@ class AgentRuntimeTests(unittest.TestCase):
         event = self.store.get_event(result.event_id)
         self.assertEqual(event.event_type, "agent.execution_failed")
         self.assertIn("ReasoningExecutionError", event.payload["error"])
+        self.assertEqual(streamed[0].event.event_type, "agent.execution_started")
+        self.assertEqual(streamed[-1].event.event_type, "agent.execution_failed")
+        self.assertEqual(streamed[-1].event.payload["verification_status"], "not_run")
 
     def test_output_binding_failure_is_durably_verified_as_failed(self):
         result = self.runtime.execute(
