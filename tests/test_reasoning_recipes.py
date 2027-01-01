@@ -44,6 +44,7 @@ class ReasoningRecipeTests(unittest.TestCase):
                     "inputs": inputs,
                 })
                 self.assertEqual(compiled["request_id"], "scenario-ru-01")
+                self.assertNotIn("inputs", compiled)
                 self.assertEqual(len(compiled["operations"]), 1)
                 self.assertEqual(compiled["operations"][0]["capability"], capability)
                 self.assertEqual(compiled["operations"][0]["node_id"], "reason")
@@ -156,6 +157,78 @@ class ReasoningRecipeTests(unittest.TestCase):
             with self.subTest(request=request):
                 with self.assertRaises(ReasoningRecipeError):
                     compile_reasoning_recipe(request)
+
+    def test_equation_integer_domain_filters_fractional_root(self):
+        compiled = compile_reasoning_recipe({
+            "task_type": "equation", "title": "Решить в целых числах",
+            "inputs": {"equation": "2*x = 3", "declared_variables": ["x"],
+                       "domain": {"kind": "integer", "excluded_values": []}},
+        })
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(compiled)
+        artifact = result.outputs["reason"]
+        self.assertEqual(artifact["declared_variables"], ["x"])
+        self.assertEqual(artifact["domain_check"]["status"], "outside_domain")
+        self.assertFalse(artifact["domain_check"]["accepted"])
+
+    def test_equation_excluded_value_is_not_accepted(self):
+        compiled = compile_reasoning_recipe({
+            "task_type": "equation", "title": "Исключить значение",
+            "inputs": {"equation": "x = 2",
+                       "domain": {"kind": "rational", "excluded_values": ["2"]}},
+        })
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(compiled)
+        self.assertEqual(result.outputs["reason"]["domain_check"]["status"], "excluded_value")
+
+    def test_propositional_query_exposes_counterexample(self):
+        compiled = compile_reasoning_recipe({
+            "task_type": "propositional_logic", "title": "Тавтология",
+            "inputs": {"formula": "p -> q", "question": "tautology", "variables": ["p", "q"]},
+        })
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(compiled)
+        query = result.outputs["reason"]["query"]
+        self.assertFalse(query["satisfied"])
+        self.assertEqual(query["counterexamples"][0]["assignment"], {"p": True, "q": False})
+
+    def test_horn_goal_query_includes_verified_proof_chain(self):
+        inputs = {
+            "facts": [{"predicate": "parent", "arguments": ["alice", "bob"]}],
+            "rules": [{"rule_id": "r1",
+                       "premises": [{"predicate": "parent", "arguments": ["?x", "?y"]}],
+                       "conclusion": {"predicate": "known_parent", "arguments": ["?x", "?y"]}}],
+            "goals": [{"predicate": "known_parent", "arguments": ["alice", "bob"]}],
+        }
+        compiled = compile_reasoning_recipe({
+            "task_type": "horn_deduction", "title": "Цель", "inputs": inputs,
+        })
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(compiled)
+        goal = result.outputs["reason"]["goal_queries"][0]
+        self.assertTrue(goal["entailed"])
+        self.assertEqual([step["rule_id"] for step in goal["proof_chain"]], ["r1"])
+
+    def test_graph_blocked_node_and_cost_limit_are_reported(self):
+        inputs = {
+            "graph": {"nodes": ["a", "b", "c", "d"],
+                      "edges": [{"edge_id": "ab", "source": "a", "target": "b", "weight": 1},
+                                {"edge_id": "bd", "source": "b", "target": "d", "weight": 1},
+                                {"edge_id": "ac", "source": "a", "target": "c", "weight": 3},
+                                {"edge_id": "cd", "source": "c", "target": "d", "weight": 3}],
+                      "directed": True},
+            "source": "a", "target": "d",
+            "constraints": {"blocked_nodes": ["b"], "max_cost": 5},
+        }
+        compiled = compile_reasoning_recipe({
+            "task_type": "graph_path", "title": "Путь с ограничениями", "inputs": inputs,
+        })
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(compiled)
+        artifact = result.outputs["reason"]
+        self.assertEqual(artifact["constraint_check"]["status"], "cost_limit_exceeded")
+        self.assertFalse(artifact["constraint_check"]["satisfied"])
+        self.assertEqual(artifact["constraint_check"]["minimum_cost_before_max_cost"], 6)
 
     def test_recipe_requires_explicit_typed_fields(self):
         with self.assertRaises(ReasoningRecipeError):
