@@ -89,18 +89,18 @@ def format_event(sequence: int, event: Any, *, width: int = 120) -> str:
     if capability:
         suffix = f" v{_clean(version)}" if version else ""
         parts.append(f"механизм={_clean(capability)}{suffix}")
+    status = payload.get("operation_status")
+    if status:
+        parts.append(f"операция={_STATUS_LABELS.get(str(status), _clean(status))}")
+    verification_status = payload.get("verification_status")
+    if verification_status:
+        parts.append(f"проверка={_STATUS_LABELS.get(str(verification_status), _clean(verification_status))}")
     input_hash = payload.get("input_sha256")
     result_hash = payload.get("result_sha256")
     if input_hash:
         parts.append(f"вход={_short_hash(input_hash)}")
     if result_hash:
         parts.append(f"результат={_short_hash(result_hash)}")
-    status = payload.get("operation_status") or payload.get("status")
-    if status:
-        parts.append(f"операция={_STATUS_LABELS.get(str(status), _clean(status))}")
-    verification_status = payload.get("verification_status")
-    if verification_status:
-        parts.append(f"проверка={_STATUS_LABELS.get(str(verification_status), _clean(verification_status))}")
     message = _clean(getattr(event, "message", "") or "")
     line = " ".join(parts)
     if message:
@@ -114,7 +114,7 @@ class StreamRenderer:
     def __init__(self, stream: TextIO | None = None, *, width: int | None = None) -> None:
         self.stream = stream if stream is not None else sys.stdout
         if width is None:
-            width = shutil.get_terminal_size(fallback=(100, 24)).columns
+            width = 180
         self.width = max(60, min(int(width), 180))
         self.closed = False
 
