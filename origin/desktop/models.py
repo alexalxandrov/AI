@@ -210,8 +210,8 @@ class WindowRef:
             isinstance(self.process_id, bool) or not isinstance(self.process_id, int) or self.process_id < 0
         ):
             raise ValueError("process_id must be a non-negative integer or None.")
-        if self.focused not in (True, False, None):
-            raise ValueError("focused must be true, false or unknown.")
+        if self.focused is not None and not isinstance(self.focused, bool):
+            raise TypeError("focused must be a boolean or None.")
         if not isinstance(self.observed_at, datetime):
             raise TypeError("observed_at must be a datetime.")
 
@@ -249,6 +249,10 @@ class UIElementRef:
         object.__setattr__(self, "supported_actions", tuple(
             _clean_text(item, "supported action", maximum=128) for item in self.supported_actions
         ))
+        for name in ("enabled", "visible", "focused"):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, bool):
+                raise TypeError(f"{name} must be a boolean or None.")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -286,6 +290,9 @@ class DesktopSnapshot:
         if self.capture_reference is not None:
             object.__setattr__(self, "capture_reference", _clean_text(self.capture_reference, "capture_reference", maximum=512))
         object.__setattr__(self, "evidence_source", _clean_text(self.evidence_source, "evidence_source", maximum=256))
+        window_ids = {window.window_id for window in self.windows}
+        if self.active_window_id is not None and self.active_window_id not in window_ids:
+            raise ValueError("active_window_id must identify a WindowRef in this snapshot.")
         for window in self.windows:
             if window.platform_id is not self.platform_id or window.session_id != self.session_id:
                 raise ValueError("All WindowRefs must belong to the snapshot platform and session.")
