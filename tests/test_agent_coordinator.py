@@ -263,7 +263,7 @@ class AgentCoordinatorTests(unittest.TestCase):
             agent_id=active["artifact"]["spec"]["agent_id"],
             agent_version=active["pointer"]["version"],
             candidate_id=active["pointer"]["candidate_id"],
-            task_id=f"task-{suffix}",
+            task_id=None,
             request_id=f"request-{suffix}",
             status=AgentExecutionStatus.SUCCEEDED,
             output=output,
