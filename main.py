@@ -498,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "trace":
         try:
+            setup(root)
             with SQLiteStore(root / "data" / "origin.sqlite3") as store:
                 task = store.get_task(args.task_id)
                 if task is None:
@@ -516,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     if args.command == "reason":
         try:
+            setup(root)
             request_path = args.request.expanduser()
             if not request_path.is_absolute():
                 request_path = root / request_path
