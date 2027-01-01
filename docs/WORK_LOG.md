@@ -263,4 +263,4 @@
 - Root `main.py skills validate` now uses `parse_skill_markdown`, outputs JSON fields for ID/version/source size/present/missing sections/fence count/external links/embedded HTML and explicit untrusted/executed flags; exit code is 1 when required sections are missing.
 - Tightened bounded metadata/lifecycle text validation to reject all ASCII controls including DEL (0x7f).
 - Added unit test for package-level required-section export and rejection of TAB, DEL and other ASCII controls.
-- Skill Manager suite now contains 36 unit tests; CLI suite contains 3. CI has not yet run on this follow-up branch.
+- Skill Manager suite now contains 36 unit tests; CLI suite contains 4, including both valid and missing-section CLI validation. CI has not yet run on this follow-up branch.
