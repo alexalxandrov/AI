@@ -127,9 +127,9 @@ def _validate_output_bindings(
     operation_ids: set[str],
     output_contract: Mapping[str, Any],
 ) -> dict[str, dict[str, Any]]:
-    if not isinstance(bindings, Mapping) or not 1 <= len(bindings) <= MAX_BINDING_FIELDS:
+    if not isinstance(bindings, Mapping) or len(bindings) > MAX_BINDING_FIELDS:
         raise AgentExecutionError(
-            f"output_bindings must be an object with 1–{MAX_BINDING_FIELDS} fields."
+            f"output_bindings must be an object with at most {MAX_BINDING_FIELDS} fields."
         )
     properties = output_contract.get("properties", {})
     if not isinstance(properties, Mapping):
