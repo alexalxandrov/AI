@@ -24,6 +24,9 @@ from origin.agents.factory import (
 )
 from origin.agents.runtime import AgentExecutionStatus, AgentRuntime
 from origin.skills.manager import SkillManager, parse_skill_markdown as parse_skill_document, REQUIRED_SKILL_SECTIONS
+from origin.desktop import create_desktop_adapter
+from origin.desktop.detection import detect_host_environment as _detect_host_environment, read_os_release as _read_os_release
+from origin.desktop.models import CapabilityStatus
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
@@ -38,9 +41,9 @@ CONFIG_DEFAULTS: dict[str, Any] = {
         "primary_linux_distribution": "kali",
         "linux_session_detection": "automatic",
         "adapter_status": {
-            "linux_x11": "planned",
-            "linux_wayland": "planned",
-            "macos": "planned"
+            "linux_x11": "read_only_v0",
+            "linux_wayland": "read_only_v0",
+            "macos": "read_only_v0"
         },
         "require_confirmation_for": [
             "sending_messages", "submitting_forms", "purchases", "financial_transactions",
@@ -71,24 +74,7 @@ def paths(root: Path) -> dict[str, Path]:
 
 
 def read_os_release(path: Path = Path("/etc/os-release")) -> dict[str, str]:
-    """Читает идентификаторы Linux-дистрибутива без запуска shell-команд."""
-    values: dict[str, str] = {}
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return values
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, raw_value = line.split("=", 1)
-        try:
-            parsed = shlex.split(raw_value, posix=True)
-            value = parsed[0] if parsed else ""
-        except ValueError:
-            value = raw_value.strip().strip("\"'")
-        values[key] = value
-    return values
+    return _read_os_release(path)
 
 
 def detect_host_environment(
@@ -96,52 +82,7 @@ def detect_host_environment(
     os_release_path: Path = Path("/etc/os-release"),
     system: str | None = None,
 ) -> dict[str, str | bool]:
-    """Определяет ОС, Linux-дистрибутив и графическую сессию в режиме read-only."""
-    env = dict(os.environ if environ is None else environ)
-    host_system = (system or sys.platform).lower()
-    if host_system == "darwin":
-        host = "macos"
-    elif host_system.startswith("linux"):
-        host = "linux"
-    elif host_system.startswith("win"):
-        host = "windows"
-    else:
-        host = "unknown"
-
-    release = read_os_release(os_release_path) if host == "linux" else {}
-    declared_session = env.get("XDG_SESSION_TYPE", "").strip().lower()
-    if declared_session in {"x11", "wayland"}:
-        session = declared_session
-    elif declared_session:
-        # Например, tty: не переопределять явно указанную non-GUI сессию по DISPLAY.
-        session = "headless_or_unknown"
-    elif env.get("WAYLAND_DISPLAY"):
-        session = "wayland"
-    elif env.get("DISPLAY"):
-        session = "x11"
-    else:
-        session = "headless_or_unknown"
-
-    desktop = (
-        env.get("XDG_CURRENT_DESKTOP")
-        or env.get("XDG_SESSION_DESKTOP")
-        or env.get("DESKTOP_SESSION")
-        or env.get("GDMSESSION")
-        or "unknown"
-    )
-    interactive = (
-        (session == "x11" and bool(env.get("DISPLAY")))
-        or (session == "wayland" and bool(env.get("WAYLAND_DISPLAY")))
-    )
-    return {
-        "host": host,
-        "distribution_id": release.get("ID", "unknown").lower(),
-        "distribution_name": release.get("PRETTY_NAME", release.get("NAME", "unknown")),
-        "desktop_environment": desktop,
-        "session_type": session,
-        "graphical_session_detected": interactive,
-        "is_kali_linux": host == "linux" and release.get("ID", "").lower() == "kali",
-    }
+    return _detect_host_environment(environ, os_release_path, system)
 
 
 def format_host_environment(info: dict[str, str | bool]) -> str:
@@ -522,6 +463,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("setup", help="подготовить локальные каталоги и конфигурацию")
     sub.add_parser("doctor", help="проверить окружение и состояние модулей")
     sub.add_parser("platform", help="показать обнаруженную ОС, дистрибутив и графическую сессию")
+    desktop = sub.add_parser("desktop", help="read-only статус и наблюдение рабочего стола")
+    desktop_sub = desktop.add_subparsers(dest="desktop_command", required=True)
+    desktop_sub.add_parser("status", help="показать фактические desktop capabilities")
+    desktop_sub.add_parser("observe", help="прочитать метаданные окон без управления")
     sub.add_parser("run", help="запустить TUI")
     reason = sub.add_parser("reason", help="исполнить типизированный план рассуждения из JSON")
     reason.add_argument("request", type=Path, help="путь к request.json")
@@ -774,6 +719,18 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         except (OSError, ValueError, RuntimeError) as exc:
             print(f"Ошибка Agent Factory: {exc}", file=sys.stderr)
+            return 2
+    if args.command == "desktop":
+        try:
+            adapter = create_desktop_adapter()
+            if args.desktop_command == "status":
+                print(json.dumps(adapter.capability_report().to_dict(), ensure_ascii=False, indent=2))
+                return 0
+            snapshot = adapter.observe_desktop()
+            print(json.dumps(snapshot.to_dict(), ensure_ascii=False, indent=2))
+            return 0 if snapshot.status in {CapabilityStatus.AVAILABLE, CapabilityStatus.DEGRADED} else 1
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"Ошибка desktop observer: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 2
     if args.command == "skills":
         try:

@@ -28,7 +28,7 @@ class OriginBootstrapTests(unittest.TestCase):
                 {"linux_x11", "linux_wayland", "macos"},
             )
             self.assertFalse(control["enabled"])
-            self.assertTrue(all(value == "planned" for value in control["adapter_status"].values()))
+            self.assertTrue(all(value == "read_only_v0" for value in control["adapter_status"].values()))
 
     def test_legacy_config_is_migrated_without_overwriting_user_values(self):
         with tempfile.TemporaryDirectory() as tmp:
