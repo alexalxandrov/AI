@@ -284,6 +284,7 @@ class AgentRuntime:
         status: AgentExecutionStatus,
         verification_status: VerificationStatus,
         error: str | None,
+        duplicate: bool = False,
     ) -> AgentExecutionResult:
         artifact = active["artifact"]
         spec = artifact["spec"]
@@ -385,6 +386,7 @@ class AgentRuntime:
                 "output_sha256": output_sha256,
                 "output": output_data,
                 "error": error[:1000] if error else None,
+                "reasoning_duplicate": duplicate,
             },
             provenance_ids=(provenance_id,),
         )
@@ -397,7 +399,7 @@ class AgentRuntime:
             candidate_id=candidate_id, task_id=task_id, request_id=request_id,
             status=status, output=output_data, verification_id=verification_id,
             verification_status=verification_status, event_id=event_id,
-            event_sequence=receipt.sequence, error=error,
+            event_sequence=receipt.sequence, error=error, duplicate=duplicate,
         )
 
     def execute(
@@ -493,6 +495,7 @@ class AgentRuntime:
             request_id=request["request_id"], input_sha256=input_sha256,
             output=checked_output, status=AgentExecutionStatus.SUCCEEDED,
             verification_status=VerificationStatus.PASSED, error=None,
+            duplicate=execution.duplicate,
         )
 
 
