@@ -19,6 +19,11 @@ _EVENT_LABELS = {
     "reasoning.operation_started": "ЗАПУСК",
     "reasoning.operation_failed": "ОШИБКА",
     "reasoning.operation_blocked": "БЛОКИРОВКА",
+    "math.expression_evaluated": "РЕЗУЛЬТАТ",
+    "math.linear_equation_solved": "РЕЗУЛЬТАТ",
+    "logic.formula_classified": "РЕЗУЛЬТАТ",
+    "reasoning.horn_closure_computed": "РЕЗУЛЬТАТ",
+    "math.graph_path_searched": "РЕЗУЛЬТАТ",
 }
 
 
@@ -90,9 +95,12 @@ def format_event(sequence: int, event: Any, *, width: int = 120) -> str:
         parts.append(f"вход={_short_hash(input_hash)}")
     if result_hash:
         parts.append(f"результат={_short_hash(result_hash)}")
-    status = payload.get("status")
+    status = payload.get("operation_status") or payload.get("status")
     if status:
-        parts.append(f"статус={_STATUS_LABELS.get(str(status), _clean(status))}")
+        parts.append(f"операция={_STATUS_LABELS.get(str(status), _clean(status))}")
+    verification_status = payload.get("verification_status")
+    if verification_status:
+        parts.append(f"проверка={_STATUS_LABELS.get(str(verification_status), _clean(verification_status))}")
     message = _clean(getattr(event, "message", "") or "")
     line = " ".join(parts)
     if message:
