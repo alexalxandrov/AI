@@ -598,8 +598,8 @@ class AgentRuntime:
         ):
             return self._record_outcome(
                 execution_id=execution_id, active=active, task_id=execution.task_id,
-                request_id=request["request_id"], input_sha256=input_sha256,
-                request_sha256=request_sha256,
+                request_id=namespaced_request["request_id"], input_sha256=input_sha256,
+                request_sha256=request_sha256, node_id_map=node_id_map,
                 output=None, status=AgentExecutionStatus.FAILED,
                 verification_status=VerificationStatus.FAILED,
                 error="Active agent version changed during execution.",
@@ -611,16 +611,16 @@ class AgentRuntime:
         except (AgentFactoryError, AgentExecutionError) as exc:
             return self._record_outcome(
                 execution_id=execution_id, active=active, task_id=execution.task_id,
-                request_id=request["request_id"], input_sha256=input_sha256,
-                request_sha256=request_sha256,
+                request_id=namespaced_request["request_id"], input_sha256=input_sha256,
+                request_sha256=request_sha256, node_id_map=node_id_map,
                 output=None, status=AgentExecutionStatus.FAILED,
                 verification_status=VerificationStatus.FAILED,
                 error=f"{type(exc).__name__}: {str(exc)[:1000]}",
             )
         return self._record_outcome(
             execution_id=execution_id, active=active, task_id=execution.task_id,
-            request_id=request["request_id"], input_sha256=input_sha256,
-                request_sha256=request_sha256,
+            request_id=namespaced_request["request_id"], input_sha256=input_sha256,
+                request_sha256=request_sha256, node_id_map=node_id_map,
             output=checked_output, status=AgentExecutionStatus.SUCCEEDED,
             verification_status=VerificationStatus.PASSED, error=None,
             duplicate=execution.duplicate,
