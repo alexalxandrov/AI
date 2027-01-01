@@ -282,6 +282,7 @@ class AgentRuntime:
         task_id: str | None,
         request_id: str,
         input_sha256: str,
+        request_sha256: str,
         output: Mapping[str, Any] | None,
         status: AgentExecutionStatus,
         verification_status: VerificationStatus,
@@ -342,11 +343,23 @@ class AgentRuntime:
             if contract_failure
             else ("active_agent_spec_hash_verified", "active_agent_version_changed_before_acceptance")
         )
+        if verification_status is VerificationStatus.PASSED:
+            verifier = "agent_output_contract_validator"
+            method = "bounded_declarative_json_contract_v1"
+        elif verification_status is VerificationStatus.NOT_RUN:
+            verifier = "agent_output_contract_validator"
+            method = "not_run_reasoning_engine_failed"
+        elif contract_failure:
+            verifier = "agent_output_contract_validator"
+            method = "output_binding_and_contract_validation_v1"
+        else:
+            verifier = "agent_runtime_guard"
+            method = "active_agent_version_consistency_v1"
         verification = VerificationRecord(
             subject_type="agent_execution",
             subject_id=execution_id,
-            verifier="agent_output_contract_validator",
-            method="bounded_declarative_json_contract_v1",
+            verifier=verifier,
+            method=method,
             verification_id=verification_id,
             status=verification_status,
             task_id=task_id,
@@ -355,7 +368,8 @@ class AgentRuntime:
             details={
                 "agent_id": agent_id, "agent_version": version,
                 "candidate_id": candidate_id, "spec_sha256": artifact["spec_sha256"],
-                "input_sha256": input_sha256, "output_sha256": output_sha256,
+                "input_sha256": input_sha256, "request_sha256": request_sha256,
+                "output_sha256": output_sha256,
                 "error": error,
             },
             checked_at=now,
@@ -369,11 +383,12 @@ class AgentRuntime:
             method="AgentRuntime.execute",
             method_version=AGENT_RUNTIME_VERSION,
             parent_ids=tuple(parent_ids),
-            artifact_sha256=output_sha256 or input_sha256,
+            artifact_sha256=output_sha256 or request_sha256,
             details={
                 "agent_id": agent_id, "version": version,
                 "candidate_id": candidate_id, "task_id": task_id,
                 "request_id": request_id, "input_sha256": input_sha256,
+                "request_sha256": request_sha256,
                 "output_sha256": output_sha256, "status": status.value,
                 "verification_status": verification.status.value,
             },
@@ -393,6 +408,7 @@ class AgentRuntime:
                 "agent_version": version, "candidate_id": candidate_id,
                 "spec_sha256": artifact["spec_sha256"], "task_id": task_id,
                 "request_id": request_id, "input_sha256": input_sha256,
+                "request_sha256": request_sha256,
                 "status": status.value,
                 "verification_id": verification_id,
                 "verification_status": verification_status.value,
@@ -463,15 +479,17 @@ class AgentRuntime:
             {item["node_id"] for item in request["operations"]},
             spec["output_contract"],
         )
-        canonical_input = {
-            "inputs": _plain_json(inputs),
+        plain_inputs = _plain_json(inputs)
+        input_sha256 = _digest(plain_inputs)
+        canonical_invocation = {
+            "inputs": plain_inputs,
             "operations": request["operations"],
             "output_bindings": bindings,
             "title": request["title"],
         }
-        input_sha256 = _digest(canonical_input)
+        request_sha256 = _digest(canonical_invocation)
         execution_id = "agentexec_" + hashlib.sha256(
-            (active["artifact"]["spec_sha256"] + input_sha256).encode("utf-8")
+            (active["artifact"]["spec_sha256"] + request_sha256).encode("utf-8")
         ).hexdigest()[:32]
         existing = self._existing_result(execution_id)
         if existing is not None:
@@ -491,6 +509,7 @@ class AgentRuntime:
             return self._record_outcome(
                 execution_id=execution_id, active=active, task_id=task_id,
                 request_id=request["request_id"], input_sha256=input_sha256,
+                request_sha256=request_sha256,
                 output=None, status=AgentExecutionStatus.FAILED,
                 verification_status=VerificationStatus.NOT_RUN,
                 error=f"{type(exc).__name__}: {str(exc)[:1000]}",
@@ -505,6 +524,7 @@ class AgentRuntime:
             return self._record_outcome(
                 execution_id=execution_id, active=active, task_id=execution.task_id,
                 request_id=request["request_id"], input_sha256=input_sha256,
+                request_sha256=request_sha256,
                 output=None, status=AgentExecutionStatus.FAILED,
                 verification_status=VerificationStatus.FAILED,
                 error="Active agent version changed during execution.",
@@ -517,6 +537,7 @@ class AgentRuntime:
             return self._record_outcome(
                 execution_id=execution_id, active=active, task_id=execution.task_id,
                 request_id=request["request_id"], input_sha256=input_sha256,
+                request_sha256=request_sha256,
                 output=None, status=AgentExecutionStatus.FAILED,
                 verification_status=VerificationStatus.FAILED,
                 error=f"{type(exc).__name__}: {str(exc)[:1000]}",
@@ -524,6 +545,7 @@ class AgentRuntime:
         return self._record_outcome(
             execution_id=execution_id, active=active, task_id=execution.task_id,
             request_id=request["request_id"], input_sha256=input_sha256,
+                request_sha256=request_sha256,
             output=checked_output, status=AgentExecutionStatus.SUCCEEDED,
             verification_status=VerificationStatus.PASSED, error=None,
             duplicate=execution.duplicate,
