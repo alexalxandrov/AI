@@ -177,3 +177,15 @@
 - Added `examples/agent-spec.json`, `docs/AGENT_FACTORY_V0.md` and unit/CLI tests. Updated README, AGENTS, HANDOFF, AUTONOMY_MODEL, SKILL_LIFECYCLE, PROJECT_STATE and NEXT_TASK.
 - CI has not yet been run for this branch at this work-log point. No tests are claimed as passed yet.
 - Explicit boundary: v0 creates and validates declarative agent artifacts; it does not generate/execute candidate code, launch an agent process, grant OS/runtime permissions or create persistent agent memory. Prepared plans are executed by existing ReasoningEngine.
+
+## 2027-01-01 — Agent Factory v0: CI green
+
+- Final code HEAD: `3292112ae51c3fbae19f5ff8c5f351925534db553ae0465bab887c632a148af9`.
+- PR #15 CI run `53140669982`: success on Python 3.11, 3.12, 3.13 and 3.14.
+- Python 3.14 log confirms 344/344 tests, OK; all four jobs passed Unit tests, Bootstrap setup, Diagnostics, Runtime platform detection and TUI smoke test.
+- First PR run `53140348643` exposed a literal escaped newline in tests/test_agent_factory.py; corrected.
+- Run `53140501584` passed 342 tests. Further hardening added two tests and fixes for AgentSpec object validation bypass and atomic rollback under event-journal failure.
+- Final run covers active Skill hash/status, candidate journal recovery, scope/memory boundaries, fixed benchmark execution, input/output binding/budgets, approval/version rollback, symlink containment, CLI integration and rollback atomicity.
+- create_candidate reparses typed AgentSpec objects to prevent public dataclass construction from bypassing validation.
+- Rollback pointer, lifecycle transitions, event journal and provenance now commit in one SQLite transaction; workspace snapshots and pointer are compensated on failure.
+- PR #15 remains open, unmerged and mergeable; no direct changes were made to main.
