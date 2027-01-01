@@ -207,8 +207,9 @@ class AgentRuntimeTests(unittest.TestCase):
             "numerator": {"$ref": "second", "path": ["numerator"]},
             "denominator": {"$ref": "second", "path": ["denominator"]},
         }
+        # Input contract remains required even when this plan uses literal arguments.
         result = self.runtime.execute(
-            "arithmetic-helper", {}, plan, output_map,
+            "arithmetic-helper", {"expression": "unused by this plan"}, plan, output_map,
         )
         self.assertEqual(result.status, AgentExecutionStatus.SUCCEEDED)
         self.assertEqual(result.output, {"numerator": 4, "denominator": 1})
