@@ -1,0 +1,81 @@
+{
+  "format_version": "1.0.0",
+  "agent_id": "math-verifier",
+  "name": "Независимый математический верификатор",
+  "version": "0.1.0",
+  "description": "Проверяет заявленный рациональный результат отдельным Fraction oracle.",
+  "purpose": "Независимо подтвердить или опровергнуть точный результат вычислительного агента.",
+  "autonomy_level": "A0",
+  "memory_policy": {
+    "mode": "none",
+    "max_bytes": 0,
+    "retention_seconds": 0
+  },
+  "capabilities": [
+    {
+      "capability_id": "math.verify_rational",
+      "version": "0.1.0",
+      "scope": [
+        "typed_json_request"
+      ]
+    }
+  ],
+  "skill_refs": [],
+  "input_contract": {
+    "type": "object",
+    "required": [
+      "expression",
+      "numerator",
+      "denominator",
+      "output_sha256"
+    ],
+    "properties": {
+      "expression": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "numerator": {
+        "type": "integer"
+      },
+      "denominator": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "output_sha256": {
+        "type": "string",
+        "maxLength": 64
+      }
+    }
+  },
+  "output_contract": {
+    "type": "object",
+    "required": [
+      "verdict",
+      "checked_output_sha256",
+      "evidence",
+      "method_id"
+    ],
+    "properties": {
+      "verdict": {
+        "type": "string"
+      },
+      "checked_output_sha256": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "evidence": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "method_id": {
+        "type": "string",
+        "maxLength": 128
+      }
+    }
+  },
+  "budgets": {
+    "max_operations": 2,
+    "max_input_bytes": 8192,
+    "max_output_bytes": 8192
+  }
+}
