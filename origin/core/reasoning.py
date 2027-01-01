@@ -335,6 +335,46 @@ def _failure_records(task_id: str, node_id: str, capability: Capability, argumen
     return operation, verification, provenance, event
 
 
+def _blocked_records(task_id: str, node_id: str, capability: Capability, arguments: dict[str, Any],
+                    correlation_id: str, reason: str) -> tuple[OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord]:
+    now = datetime.now(timezone.utc)
+    input_hash = _digest(arguments)
+    operation_id = _stable_id("blocked-operation", task_id + ":" + node_id)
+    verification_id = _stable_id("blocked-verification", task_id + ":" + node_id)
+    provenance_id = _stable_id("blocked-provenance", task_id + ":" + node_id)
+    event_id = _stable_id("blocked-event", task_id + ":" + node_id)
+    operation = OperationRecord(
+        task_id=task_id, node_id=node_id, engine_id=capability.capability_id,
+        engine_version=capability.version, algorithm="dependency_gate",
+        operation_id=operation_id, status=OperationStatus.BLOCKED,
+        created_at=now, finished_at=now, input_hashes=(input_hash,),
+        arguments=arguments, output={"reason": reason}, deterministic=True,
+    )
+    verification = VerificationRecord(
+        subject_type="reasoning_operation", subject_id=operation_id,
+        verifier="capability_independent_verifier", method="not_run_due_to_blocked_dependency",
+        verification_id=verification_id, status=VerificationStatus.NOT_RUN,
+        task_id=task_id, independent=True, details={"reason": reason}, checked_at=now,
+    )
+    provenance = ProvenanceRecord(
+        subject_type="reasoning_operation", subject_id=operation_id,
+        origin_type=ProvenanceType.DERIVED_VALUE, source="typed plan; dependency gate blocked execution",
+        provenance_id=provenance_id, method=capability.capability_id,
+        method_version=capability.version, artifact_sha256=input_hash,
+        details={"node_id": node_id, "blocked_reason": reason}, created_at=now,
+    )
+    event = EventRecord(
+        component="reasoning_executor", event_type="reasoning.operation_blocked",
+        event_id=event_id, occurred_at=now, task_id=task_id, correlation_id=correlation_id,
+        message=f"Операция {node_id} заблокирована: {reason}",
+        payload={"node_id": node_id, "capability": capability.capability_id, "reason": reason},
+        provenance_ids=(provenance_id,),
+    )
+    operation = replace(operation, verification_ids=(verification_id,),
+                        provenance_ids=(provenance_id,), event_ids=(event_id,))
+    return operation, verification, provenance, event
+
+
 class ReasoningEngine:
     """Sequential verified executor. No natural-language inference or model fallback."""
 
@@ -396,6 +436,7 @@ class ReasoningEngine:
         )
         graph = TaskGraph(task_id=task_id, graph_id=graph_id, nodes=nodes)
         self.runtime.save_task_graph(graph)
+        item_by_id = {item["node_id"]: item for item in plan["operations"]}
         for stored in self.store.list_task_event_snapshots(task_id):
             if stored.event.event_type == "task.graph_created":
                 _stream(on_event, stored.sequence, stored.event)
@@ -412,30 +453,35 @@ class ReasoningEngine:
         failed = False
         sequence = max((item.sequence for item in stored_events), default=0)
 
-        for item in plan["operations"]:
-            node_id = item["node_id"]
+        for node_id in graph.topological_order():
+            item = item_by_id[node_id]
             capability: Capability = item["capability"]
             if failed:
-                event = EventRecord(
-                    component="reasoning_executor", event_type="reasoning.operation_blocked",
-                    task_id=task_id, correlation_id=correlation_id,
-                    message=f"Операция {node_id} заблокирована: предыдущая операция не прошла выполнение.",
-                    payload={"node_id": node_id, "reason": "upstream_failure"},
+                reason = "предыдущая операция не прошла выполнение"
+                operation, verification, provenance, event = _blocked_records(
+                    task_id, node_id, capability, item["arguments"], correlation_id, reason
                 )
-                sequence = _publish(self.runtime, event, on_event)
+                with self.store.transaction():
+                    self.store.save_verification(verification)
+                    self.store.save_provenance(provenance)
+                    self.store.save_operation(operation)
+                    sequence = _publish(self.runtime, event, on_event)
+                operations.append(operation)
+                verifications.append(verification)
                 continue
 
-            arguments = _resolve_references(item["arguments"], outputs)
-            arguments = _validate_arguments(capability, arguments)
-            started = EventRecord(
-                component="reasoning_executor", event_type="reasoning.operation_started",
-                task_id=task_id, correlation_id=correlation_id,
-                message=f"Запуск {capability.description_ru} [{node_id}].",
-                payload={"node_id": node_id, "capability": capability.capability_id,
-                         "version": capability.version, "input_sha256": _digest(arguments)},
-            )
-            sequence = _publish(self.runtime, started, on_event)
             try:
+                arguments = _validate_arguments(
+                    capability, _resolve_references(item["arguments"], outputs)
+                )
+                started = EventRecord(
+                    component="reasoning_executor", event_type="reasoning.operation_started",
+                    task_id=task_id, correlation_id=correlation_id,
+                    message=f"Запуск {capability.description_ru} [{node_id}].",
+                    payload={"node_id": node_id, "capability": capability.capability_id,
+                             "version": capability.version, "input_sha256": _digest(arguments)},
+                )
+                sequence = _publish(self.runtime, started, on_event)
                 bundle = _run_capability(capability.capability_id, arguments, task_id, correlation_id)
                 output, operation, verification, provenance, event = _bundle_records(bundle)
                 if verification.status is not VerificationStatus.PASSED:
@@ -450,7 +496,7 @@ class ReasoningEngine:
                 operation = replace(
                     operation, node_id=node_id, verification_ids=(verification.verification_id,),
                     provenance_ids=(provenance.provenance_id,), event_ids=(event.event_id,),
-                    arguments=arguments,
+                    arguments=arguments, output=output,
                 )
                 event = replace(
                     event, task_id=task_id, correlation_id=correlation_id,
