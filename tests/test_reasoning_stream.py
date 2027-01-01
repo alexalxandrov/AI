@@ -153,17 +153,17 @@ class ReasoningStreamTests(unittest.TestCase):
     def test_terminal_control_characters_are_removed(self):
         event = EventRecord(
             component="test", event_type="task.received", occurred_at=STAMP,
-            message="строка\\n\\x1b[2J продолжение",
+            message="строка\n\x1b[2J продолжение",
         )
         line = format_event(1, event)
-        self.assertNotIn("\\x1b", line)
-        self.assertNotIn("\\n", line)
+        self.assertNotIn("\x1b", line)
+        self.assertNotIn("\n", line)
 
     def test_missing_operation_and_verification_are_not_guessed(self):
         graph = TaskGraph(task_id="task-missing", graph_id="graph-missing", nodes=(
             TaskNode(node_id="pending", node_type="math", title="Ожидает"),
         ))
-        rendered = "\\n".join(render_graph(graph))
+        rendered = "\n".join(render_graph(graph))
         self.assertIn("[ОЧЕРЕДЬ]", rendered)
         self.assertIn("проверка: НЕТ ЗАПИСИ", rendered)
 \n    def test_trace_provenance_is_opt_in(self):
