@@ -17,6 +17,14 @@ from origin.skills.manager import (
 )
 
 
+def skill_subject_id(skill_id, version):
+    return "skill_" + hashlib.sha256(f"{skill_id}@{version}".encode("utf-8")).hexdigest()[:40]
+
+
+def skill_correlation_id(skill_id, version):
+    return "skillcorr_" + hashlib.sha256(f"{skill_id}@{version}".encode("utf-8")).hexdigest()[:32]
+
+
 def skill_markdown(
     *,
     skill_id="math-helper",
@@ -180,9 +188,9 @@ class SkillManagerTests(unittest.TestCase):
         self.assertTrue(analysis["untrusted_content"])
         self.assertFalse(analysis["executed_content"])
         provenance = self.store.list_provenance(
-            subject_type="skill", subject_id="math-helper@1.0.0",
+            subject_type="skill", subject_id=skill_subject_id("math-helper", "1.0.0"),
         )
-        events = self.store.list_events(correlation_id="skill_math-helper_1.0.0")
+        events = self.store.list_events(correlation_id=skill_correlation_id("math-helper", "1.0.0"))
         self.assertEqual(len(provenance), 1)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].event_type, "skill.parsed")
@@ -226,7 +234,7 @@ class SkillManagerTests(unittest.TestCase):
         self.assertTrue((self.root / active["manifest_path"]).is_file())
 
         chain = self.store.list_provenance(
-            subject_type="skill", subject_id="math-helper@1.0.0",
+            subject_type="skill", subject_id=skill_subject_id("math-helper", "1.0.0"),
         )
         self.assertEqual(len(chain), 6)
         self.assertTrue(all(item.artifact_sha256 == self.imported["sha256"] for item in chain))
@@ -376,7 +384,7 @@ class SkillManagerTests(unittest.TestCase):
         self.assertEqual((self.root / "skills" / "registry.json").read_bytes(), original_registry)
         self.assertEqual(self.manager.show_skill("math-helper")["status"], "pending_review")
         self.assertEqual(self.store.list_provenance(
-            subject_type="skill", subject_id="math-helper@1.0.0",
+            subject_type="skill", subject_id=skill_subject_id("math-helper", "1.0.0"),
         ), ())
 
     def test_symlink_source_path_is_rejected(self):
@@ -467,10 +475,10 @@ class SkillManagerTests(unittest.TestCase):
         self.assertEqual(imported_path.read_text(encoding="utf-8"), content)
 
         events = self.store.list_events(
-            correlation_id="skill_imported-skill_1.0.0",
+            correlation_id=skill_correlation_id("imported-skill", "1.0.0"),
         )
         provenance = self.store.list_provenance(
-            subject_type="skill", subject_id="imported-skill@1.0.0",
+            subject_type="skill", subject_id=skill_subject_id("imported-skill", "1.0.0"),
         )
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].event_type, "skill.imported")
@@ -505,10 +513,10 @@ class SkillManagerTests(unittest.TestCase):
         self.assertEqual(registry_path.read_bytes(), old_registry)
         self.assertFalse(any((self.root / "skills" / "inbox").glob("rollback-import-*.md")))
         self.assertEqual(self.store.list_events(
-            correlation_id="skill_rollback-import_1.0.0",
+            correlation_id=skill_correlation_id("rollback-import", "1.0.0"),
         ), ())
         self.assertEqual(self.store.list_provenance(
-            subject_type="skill", subject_id="rollback-import@1.0.0",
+            subject_type="skill", subject_id=skill_subject_id("rollback-import", "1.0.0"),
         ), ())
 
 
