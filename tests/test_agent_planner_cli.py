@@ -12,6 +12,10 @@ class AgentPlannerCliTests(unittest.TestCase):
         self.assertEqual(plan.agents_command, "plan")
         self.assertEqual(str(plan.request), "request.json")
 
+        show = parser.parse_args(["agents", "show-plan", "proposal_123"])
+        self.assertEqual(show.agents_command, "show-plan")
+        self.assertEqual(show.proposal_id, "proposal_123")
+
         approve = parser.parse_args([
             "agents", "approve-plan", "proposal_123",
             "--approved-by", "local_user", "--note", "Разрешаю",
