@@ -22,7 +22,7 @@ from uuid import uuid4
 
 from ..core.events import DurableEventBus
 from ..core.models import EventRecord, ProvenanceRecord, ProvenanceType
-from ..core.reasoning import CapabilityRegistry
+from ..core.reasoning import CapabilityRegistry, validate_request
 from ..core.storage import SQLiteStore
 
 
@@ -300,6 +300,91 @@ class AgentCandidate:
             "approval_note": self.approval_note,
         }
 
+
+
+def _validate_contract_value(contract: Mapping[str, Any], value: Any, field: str, *,
+                             depth: int = 0, budget: list[int] | None = None) -> None:
+    """Validate JSON data against the deliberately small Agent Factory contract subset."""
+    if budget is None:
+        budget = [0]
+    budget[0] += 1
+    if budget[0] > 2048 or depth > 16:
+        raise AgentFactoryError(f"{field} exceeds the contract validation complexity limit.")
+    kind = contract["type"]
+    if kind == "object":
+        if not isinstance(value, dict):
+            raise AgentFactoryError(f"{field} must be an object.")
+        properties = contract.get("properties", {})
+        unknown = set(value) - set(properties)
+        if unknown:
+            raise AgentFactoryError(f"{field} contains unknown fields: {', '.join(sorted(unknown))}.")
+        missing = set(contract.get("required", [])) - set(value)
+        if missing:
+            raise AgentFactoryError(f"{field} is missing required fields: {', '.join(sorted(missing))}.")
+        for key, child in value.items():
+            _validate_contract_value(properties[key], child, f"{field}.{key}",
+                                     depth=depth + 1, budget=budget)
+    elif kind == "array":
+        if not isinstance(value, list):
+            raise AgentFactoryError(f"{field} must be an array.")
+        if "maxItems" in contract and len(value) > contract["maxItems"]:
+            raise AgentFactoryError(f"{field} exceeds maxItems.")
+        if "items" in contract:
+            for index, child_value in enumerate(value):
+                _validate_contract_value(contract["items"], child_value, f"{field}[{index}]",
+                                         depth=depth + 1, budget=budget)
+    elif kind == "string":
+        if not isinstance(value, str):
+            raise AgentFactoryError(f"{field} must be a string.")
+        if "maxLength" in contract and len(value) > contract["maxLength"]:
+            raise AgentFactoryError(f"{field} exceeds maxLength.")
+    elif kind == "integer":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise AgentFactoryError(f"{field} must be an integer.")
+    elif kind == "number":
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise AgentFactoryError(f"{field} must be a finite number.")
+    elif kind == "boolean":
+        if not isinstance(value, bool):
+            raise AgentFactoryError(f"{field} must be a boolean.")
+    if "enum" in contract and _canonical(value) not in {_canonical(item) for item in contract["enum"]}:
+        raise AgentFactoryError(f"{field} is not one of the allowed enum values.")
+    if kind in {"integer", "number"}:
+        if "minimum" in contract and value < contract["minimum"]:
+            raise AgentFactoryError(f"{field} is below minimum.")
+        if "maximum" in contract and value > contract["maximum"]:
+            raise AgentFactoryError(f"{field} exceeds maximum.")
+
+
+def _resolve_input_references(value: Any, inputs: Mapping[str, Any], *,
+                              depth: int = 0, budget: list[int] | None = None) -> Any:
+    """Resolve only explicit {$input: 'field.path'} placeholders in declarative arguments."""
+    if budget is None:
+        budget = [0]
+    budget[0] += 1
+    if budget[0] > 2048 or depth > 16:
+        raise AgentFactoryError("Input reference expansion exceeds the configured complexity limit.")
+    if isinstance(value, dict):
+        if "$input" in value:
+            if set(value) != {"$input"}:
+                raise AgentFactoryError("An input reference must contain only the $input key.")
+            path = _text(value["$input"], "$input", 256)
+            current: Any = inputs
+            for part in path.split("."):
+                if not part or not isinstance(current, dict) or part not in current:
+                    raise AgentFactoryError(f"Input reference {path!r} does not resolve.")
+                current = current[part]
+            return current
+        return {
+            key: _resolve_input_references(child, inputs, depth=depth + 1, budget=budget)
+            for key, child in value.items()
+        }
+    if isinstance(value, list):
+        return [
+            _resolve_input_references(child, inputs, depth=depth + 1, budget=budget)
+            for child in value
+        ]
+    return value
 
 def _parse_spec(data: Any) -> AgentSpec:
     item = _object(data, "agent_spec", _SPEC_FIELDS, _SPEC_FIELDS)
@@ -960,6 +1045,86 @@ class AgentFactory:
         except CandidateNotFoundError:
             pass
         return updated_pointer
+
+    def prepare_execution_request(
+        self,
+        agent_id: str,
+        inputs: Mapping[str, Any],
+        operations: list[Mapping[str, Any]],
+        *,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate an active agent's input and prepare a bounded typed ReasoningEngine request.
+
+        Argument values may use explicit {"$input": "field.path"} placeholders.
+        The returned object is still declarative JSON; callers execute it only through
+        the existing ReasoningEngine.
+        """
+        active = self.get_active_agent(agent_id)
+        if active is None:
+            raise AgentFactoryError(f"Agent {agent_id!r} has no active version.")
+        spec = _parse_spec(active["artifact"]["spec"])
+        if not isinstance(inputs, Mapping):
+            raise AgentFactoryError("Agent inputs must be a JSON object.")
+        try:
+            input_data = _thaw(_freeze(dict(inputs)))
+            input_bytes = _canonical(input_data).encode("utf-8")
+        except (TypeError, ValueError) as exc:
+            raise AgentFactoryError(f"Agent inputs must be finite JSON data: {exc}") from exc
+        if len(input_bytes) > spec.budgets["max_input_bytes"]:
+            raise AgentFactoryError("Agent inputs exceed max_input_bytes.")
+        _validate_contract_value(spec.input_contract, input_data, "inputs")
+        if not isinstance(operations, list) or not 1 <= len(operations) <= spec.budgets["max_operations"]:
+            raise AgentFactoryError("Agent operation count is outside max_operations.")
+        allowed = {item.capability_id: item for item in spec.capabilities}
+        prepared: list[dict[str, Any]] = []
+        for index, raw in enumerate(operations):
+            if not isinstance(raw, Mapping):
+                raise AgentFactoryError(f"operations[{index}] must be an object.")
+            operation = _thaw(_freeze(dict(raw)))
+            capability_id = operation.get("capability")
+            reference = allowed.get(capability_id)
+            if reference is None:
+                raise AgentFactoryError(
+                    f"Operation {index} uses capability {capability_id!r} not declared by this agent."
+                )
+            capability = self.registry.get(capability_id)
+            if capability.version != reference.version:
+                raise AgentFactoryError(
+                    f"Capability {capability_id!r} version changed since agent activation."
+                )
+            if "arguments" not in operation:
+                raise AgentFactoryError(f"operations[{index}] is missing arguments.")
+            operation["arguments"] = _resolve_input_references(operation["arguments"], input_data)
+            prepared.append(operation)
+        request_id = "agent-" + hashlib.sha256(
+            (spec.spec_sha256 + _canonical({"inputs": input_data, "operations": prepared})).encode("utf-8")
+        ).hexdigest()[:40]
+        request = {
+            "request_id": request_id,
+            "title": _text(title, "title", 200) if title is not None else spec.name,
+            "operations": prepared,
+        }
+        validate_request(request, self.registry)
+        return request
+
+    def validate_agent_output(self, agent_id: str, output: Mapping[str, Any]) -> dict[str, Any]:
+        """Validate output data against the active agent's declared output contract and budget."""
+        active = self.get_active_agent(agent_id)
+        if active is None:
+            raise AgentFactoryError(f"Agent {agent_id!r} has no active version.")
+        spec = _parse_spec(active["artifact"]["spec"])
+        if not isinstance(output, Mapping):
+            raise AgentFactoryError("Agent output must be a JSON object.")
+        try:
+            value = _thaw(_freeze(dict(output)))
+            encoded = _canonical(value).encode("utf-8")
+        except (TypeError, ValueError) as exc:
+            raise AgentFactoryError(f"Agent output must be finite JSON data: {exc}") from exc
+        if len(encoded) > spec.budgets["max_output_bytes"]:
+            raise AgentFactoryError("Agent output exceeds max_output_bytes.")
+        _validate_contract_value(spec.output_contract, value, "output")
+        return value
 
     def get_active_agent(self, agent_id: str) -> dict[str, Any] | None:
         pointer_path = self._safe_path(self._active_agent_dir(agent_id) / "current.json")
