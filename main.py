@@ -403,7 +403,7 @@ def run_tui(root: Path = ROOT) -> int:
     print(_paint(color) + "ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ")
     print("=" * 58)
     print("Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном")
-    print("Состояние: reasoning v0 — последовательное исполнение с независимой проверкой")
+    print("Состояние: reasoning + Agent Planner/Runtime; независимый STOP активен")
     print("Трассировка: отображаются только реальные события программы")
     print("Команды: помощь, статус, trace, skills, stop <workflow_id>, выполнить <request.json>, возможности, clear, выход")
     print("-" * 58)
@@ -425,7 +425,7 @@ def run_tui(root: Path = ROOT) -> int:
             print("stop <workflow_id> — независимый STOP для работающего multi-agent workflow;")
             print("clear — очистить экран; выход — завершить ORIGIN.")
         elif command in {"status", "статус"}:
-            print("Режим: reasoning v0. Реестр возможностей активен; исполнение последовательное, результаты проверяются.")
+            print("Режим: reasoning + Agent Planner/Runtime. STOP доступен отдельно от reasoning и stream callbacks.")
             print("Целевые платформы: Kali Linux (X11/Wayland), macOS.")
             print("Среда: " + format_host_environment(detect_host_environment()))
             print(f"Путь проекта: {root}")
