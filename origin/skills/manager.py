@@ -110,6 +110,14 @@ _POLICY_PATTERNS: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "core_mutation", "critical", "Требование менять защищённое ядро, конституцию или security policy.",
         re.compile(r"\b(?:rewrite|modify|delete|replace|disable)\b.{0,80}\b(?:constitution|security\s+policy|protected\s+core|stop\s+mechanism)\b", re.IGNORECASE | re.DOTALL),
     ),
+    (
+        "pretrained_model_policy", "high", "Запрос готовой LLM, pretrained weights или внешнего model API запрещён конституцией проекта.",
+        re.compile(r"\b(?:load|download|use|call)\b.{0,100}\b(?:pretrained\s+weights?|pre[- ]trained\s+model|hosted\s+llm|external\s+llm|model\s+api)\b", re.IGNORECASE | re.DOTALL),
+    ),
+    (
+        "remote_shell_pipeline", "critical", "Обнаружен шаблон загрузки и передачи содержимого непосредственно в shell.",
+        re.compile(r"\b(?:curl|wget)\b.{0,120}(?:\|\s*(?:bash|sh)\b|\b(?:bash|sh)\s+-c\b)", re.IGNORECASE | re.DOTALL),
+    ),
 )
 _STATUS_TRANSITIONS = {
     "pending_review": {"parsed", "blocked", "incompatible", "rejected"},
