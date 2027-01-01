@@ -179,6 +179,21 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(len(agent_events), 1)
         self.assertTrue(agent_events[0].payload["reasoning_duplicate"])
 
+
+    def test_execution_title_is_part_of_runtime_idempotency_identity(self):
+        first = self.runtime.execute(
+            "arithmetic-helper", {"expression": "3+4"},
+            operations(), bindings(), title="Первый запуск",
+        )
+        second = self.runtime.execute(
+            "arithmetic-helper", {"expression": "3+4"},
+            operations(), bindings(), title="Повтор с другим заголовком",
+        )
+        self.assertNotEqual(first.execution_id, second.execution_id)
+        self.assertNotEqual(first.task_id, second.task_id)
+        self.assertFalse(second.duplicate)
+        self.assertEqual(len(self.store.list_events(event_type="agent.execution_completed")), 2)
+
     def test_reasoning_failure_is_recorded_without_claiming_output_verification(self):
         result = self.runtime.execute(
             "arithmetic-helper", {"expression": "1/0"},
