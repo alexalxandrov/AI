@@ -234,6 +234,8 @@ def _parse_frontmatter(content: str) -> tuple[dict[str, Any], str]:
         if not raw_value:
             value: Any = ""
         elif key == "requested_capabilities":
+            if not raw_value:
+                raise SkillManagerError("requested_capabilities должен быть JSON-массивом строк, включая пустой [].")
             try:
                 value = _load_json_strict(raw_value)
             except (json.JSONDecodeError, ValueError) as exc:
@@ -446,7 +448,7 @@ class SkillManager:
                 not isinstance(skill_id, str) or not _ID_RE.fullmatch(skill_id)
                 or not isinstance(version, str) or not _VERSION_RE.fullmatch(version)
                 or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
-                or status not in _STATUS_TRANSITIONS
+                or not isinstance(status, str) or status not in _STATUS_TRANSITIONS
                 or not isinstance(stored_path, str) or not stored_path
             ):
                 raise SkillManagerError(f"Skill registry entry {index} имеет некорректные поля id/version/hash/status/path.")
