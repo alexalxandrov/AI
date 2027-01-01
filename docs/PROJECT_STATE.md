@@ -81,6 +81,7 @@ PR #17 has not yet been opened; CI has not yet been run for this branch.
 Implemented so far:
 - New origin.skills package with a bounded front-matter and heading parser.
 - Skill import is transactional across inbox bytes, registry, SQLite EventRecord and IMPORTED_KNOWLEDGE ProvenanceRecord; bounded deterministic identifiers support maximum-length valid id/version pairs.
+- Analysis snapshots, Integration Proposals, candidate files and test reports have hash/identity checks at later lifecycle boundaries. Registry status/transitions are checked against exact append-only SQLite events and provenance lineage; legacy untouched pending_review entries remain supported.
 - Optional language/compatibility and JSON requested_capabilities metadata; multiple versions of the same ID coexist, duplicate id/version pair rejected.
 - Required section analysis, capability ID/version mapping and policy-conflict detector.
 - Reports unsupported capability requests, missing required sections, external links and active HTML includes without fetching or executing them.
@@ -90,7 +91,7 @@ Implemented so far:
 - Explicit approve/activate/deprecate/reject lifecycle with version-specific active copies and SQLite EventRecord/ProvenanceRecord.
 - AgentFactory updated to resolve Skill refs by exact ID+version+SHA-256 when several versions are registered.
 - main.py CLI: skills import/list/validate/analyze/propose/build-candidate/test/approve/activate/reject/deprecate/show.
-- Tests added for parser, lifecycle, policy findings, compatibility, hashes, capability drift, symlinks, rollback on journal failure and CLI.
+- Tests added for parser, lifecycle, English/Russian policy findings, compatibility, source/analysis/proposal/candidate/report hashes, capability drift, symlinks, version coexistence, durable import/registry consistency, rollback on journal failure, max-length identifiers and CLI.
 
 Current limitations:
 - Policy scan is a deterministic lexical detector, not a general-purpose semantic/prompt-injection classifier.
