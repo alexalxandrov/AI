@@ -9,6 +9,7 @@ from origin.agents.factory import AgentFactory, CandidateStatus
 from origin.agents.planner import AgentPlanStatus, AgentPlanner, AgentPlannerError
 from origin.agents.coordinator import AgentWorkflowStatus
 from origin.core.storage import SQLiteStore
+from origin.tui.reasoning_stream import format_event
 
 
 def regression_success():
@@ -147,6 +148,9 @@ class AgentPlannerTests(unittest.TestCase):
         )
         self.assertEqual(len(streamed), 1)
         self.assertEqual(streamed[0].event.event_type, "agent.plan_proposed")
+        rendered = format_event(streamed[0].sequence, streamed[0].event)
+        self.assertIn("[ПЛАН ПРЕДЛОЖЕН]", rendered)
+        self.assertIn("агенты=", rendered)
         self.assertFalse(any(
             event.event_type == "agent.workflow_started"
             for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
