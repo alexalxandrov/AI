@@ -317,10 +317,11 @@ class AgentPlannerTests(unittest.TestCase):
             "test running state",
             {"proposal_id": running.proposal_id, "plan_sha256": running.plan_sha256, "status": "running"},
         )
-        with self.assertRaisesRegex(AgentPlannerError, "independent STOP integration"):
-            self.planner.cancel(
-                running.proposal_id, cancelled_by="local_user", reason="Остановить.",
-            )
+        stop_pending = self.planner.cancel(
+            running.proposal_id, cancelled_by="local_user", reason="Остановить.",
+        )
+        self.assertEqual(stop_pending.status, AgentPlanStatus.RUNNING)
+        self.assertTrue(self.planner.stop_controller.is_stop_requested(running.plan["workflow_id"]))
 
     def test_interrupted_planner_scan_resumes_without_duplicate_events(self):
         request = self.request(request_id="resume-scan-001")
