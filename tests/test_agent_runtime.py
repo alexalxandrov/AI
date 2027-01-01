@@ -142,6 +142,34 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(after_events, before_events)
         self.assertEqual(after_verifications, before_verifications)
 
+
+    def test_runtime_journal_failure_rolls_back_and_retry_recovers_from_reasoning_task(self):
+        with patch.object(
+            self.runtime.events, "publish",
+            side_effect=OSError("agent result journal unavailable"),
+        ):
+            with self.assertRaisesRegex(OSError, "agent result journal unavailable"):
+                self.runtime.execute(
+                    "arithmetic-helper", {"expression": "8*8"},
+                    operations(), bindings(),
+                )
+        self.assertEqual(self.store.list_events(event_type="agent.execution_completed"), ())
+        self.assertEqual(
+            self.store.list_provenance(subject_type="agent_execution", subject_id="missing"),
+            (),
+        )
+
+        recovered = self.runtime.execute(
+            "arithmetic-helper", {"expression": "8*8"},
+            operations(), bindings(),
+        )
+        self.assertEqual(recovered.status, AgentExecutionStatus.SUCCEEDED)
+        self.assertTrue(recovered.duplicate)
+        self.assertEqual(recovered.output, {"numerator": 64, "denominator": 1})
+        agent_events = self.store.list_events(event_type="agent.execution_completed")
+        self.assertEqual(len(agent_events), 1)
+        self.assertTrue(agent_events[0].payload["reasoning_duplicate"])
+
     def test_reasoning_failure_is_recorded_without_claiming_output_verification(self):
         result = self.runtime.execute(
             "arithmetic-helper", {"expression": "1/0"},
