@@ -261,9 +261,10 @@ def verify_rational_audited(
         "checked_output_sha256": output_sha256,
         "evidence": evidence,
         "method_id": "stdlib_fraction_oracle.v1",
-        "expected_numerator": oracle_value.numerator if oracle_value is not None else None,
-        "expected_denominator": oracle_value.denominator if oracle_value is not None else None,
     }
+    if oracle_value is not None:
+        output["expected_numerator"] = oracle_value.numerator
+        output["expected_denominator"] = oracle_value.denominator
     input_payload = {
         "expression": expression,
         "numerator": numerator,
