@@ -79,9 +79,9 @@ python main.py agents execute-plan <proposal_id>
 
 ## Состояния и события
 
-`proposed → approved → running → completed|failed`
+`proposed → approved → running → completed|failed|cancelled`
 
-Альтернативные переходы: `proposed → rejected|cancelled`, `approved → cancelled`; отсутствие требуемого агента даёт `blocked`.
+Альтернативные переходы: proposed → rejected/cancelled, approved → cancelled; для running команда cancel делегирует запрос независимому STOP control plane. Proposal остаётся running, пока Coordinator не подтвердит безопасную остановку; после durable agent.plan_execution_cancelled статус становится cancelled. Отсутствие требуемого агента даёт blocked.
 
 Все переходы durable и привязаны к `proposal_id`; proposal и approval имеют provenance. Повтор одинакового запроса, approval и terminal execution идемпотентен.
 
@@ -96,6 +96,8 @@ python main.py agents execute-plan <proposal_id>
 - `agent.plan_rejected`
 - `agent.plan_cancelled`
 - `agent.plan_execution_started`
+- `agent.plan_stop_requested`
+- `agent.plan_execution_cancelled`
 - `agent.plan_completed`
 - `agent.plan_failed`
 
@@ -107,4 +109,5 @@ python main.py agents execute-plan <proposal_id>
 - Нельзя автоматически повышать autonomy level или активировать кандидатов.
 - Низкоуровневая команда `agents coordinate workflow.json` остаётся прямым явным запуском предоставленного пользователем workflow; для proposal lifecycle используй `plan → approve-plan → execute-plan`.
 - Computer Control, shell и внешние side effects не входят в recipe.
+- Running workflow отменяется только через независимый StopController; детали и безопасные границы — в [INDEPENDENT_STOP_V0.md](INDEPENDENT_STOP_V0.md).
 - Русский live stream отображает реальные события подбора, approval и выполнения; скрытый chain-of-thought не подменяется фиктивными рассуждениями.

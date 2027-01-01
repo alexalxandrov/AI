@@ -26,7 +26,7 @@ from .models import (
 )
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 T = TypeVar("T")
 
 
@@ -248,6 +248,31 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             FOREIGN KEY(event_id) REFERENCES events(event_id) ON DELETE CASCADE
         )""",
         "CREATE INDEX idx_event_deliveries_pending ON event_deliveries(state, consumer_id, event_id)",
+    )),
+    (3, (
+        "ALTER TABLE operations RENAME TO operations_v2",
+        """CREATE TABLE operations (
+            operation_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            node_id TEXT,
+            status TEXT NOT NULL CHECK(status IN (
+                'planned', 'running', 'succeeded', 'failed',
+                'blocked', 'skipped', 'cancelled', 'unverified'
+            )),
+            created_at TEXT NOT NULL,
+            started_at TEXT,
+            finished_at TEXT,
+            record_json TEXT NOT NULL,
+            FOREIGN KEY(task_id) REFERENCES tasks(task_id) ON DELETE CASCADE,
+            FOREIGN KEY(node_id) REFERENCES task_nodes(node_id) ON DELETE SET NULL
+        )""",
+        """INSERT INTO operations(
+            operation_id, task_id, node_id, status, created_at, started_at, finished_at, record_json
+        )
+        SELECT operation_id, task_id, node_id, status, created_at, started_at, finished_at, record_json
+        FROM operations_v2""",
+        "DROP TABLE operations_v2",
+        "CREATE INDEX idx_operations_task_created ON operations(task_id, created_at)",
     )),
 )
 

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -374,6 +375,27 @@ def _task_trace_text(store: SQLiteStore, task_id: str, *, details: bool = False)
     )
 
 
+def _run_with_stop_signals(action):
+    """Run an operation with Ctrl+C/SIGTERM mapped to a cooperative STOP token."""
+    cancellation = CancellationToken()
+    previous_handlers = {}
+
+    def request_stop(signum, _frame):
+        cancellation.request_stop(
+            requested_by=f"signal:{signum}",
+            reason="Пользователь запросил STOP через системный сигнал.",
+        )
+
+    for stop_signal in (signal.SIGINT, signal.SIGTERM):
+        previous_handlers[stop_signal] = signal.getsignal(stop_signal)
+        signal.signal(stop_signal, request_stop)
+    try:
+        return action(cancellation)
+    finally:
+        for stop_signal, previous_handler in previous_handlers.items():
+            signal.signal(stop_signal, previous_handler)
+
+
 def run_tui(root: Path = ROOT) -> int:
     setup(root)
     color = sys.stdout.isatty() and os.environ.get("TERM", "") != "dumb"
@@ -381,9 +403,9 @@ def run_tui(root: Path = ROOT) -> int:
     print(_paint(color) + "ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ")
     print("=" * 58)
     print("Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном")
-    print("Состояние: reasoning v0 — последовательное исполнение с независимой проверкой")
+    print("Состояние: reasoning + Agent Planner/Runtime; независимый STOP активен")
     print("Трассировка: отображаются только реальные события программы")
-    print("Команды: помощь, статус, trace, skills, выполнить <request.json>, возможности, clear, выход")
+    print("Команды: помощь, статус, trace, skills, stop <workflow_id>, выполнить <request.json>, возможности, clear, выход")
     print("-" * 58)
 
     while True:
@@ -400,9 +422,10 @@ def run_tui(root: Path = ROOT) -> int:
         if command in {"help", "помощь"}:
             print("помощь — справка; статус — состояние; trace — журнал событий; skills — реестр скиллов;")
             print("возможности — список механизмов; выполнить <request.json> — исполнить типизированный план;")
+            print("stop <workflow_id> — независимый STOP для работающего multi-agent workflow;")
             print("clear — очистить экран; выход — завершить ORIGIN.")
         elif command in {"status", "статус"}:
-            print("Режим: reasoning v0. Реестр возможностей активен; исполнение последовательное, результаты проверяются.")
+            print("Режим: reasoning + Agent Planner/Runtime. STOP доступен отдельно от reasoning и stream callbacks.")
             print("Целевые платформы: Kali Linux (X11/Wayland), macOS.")
             print("Среда: " + format_host_environment(detect_host_environment()))
             print(f"Путь проекта: {root}")
@@ -415,6 +438,21 @@ def run_tui(root: Path = ROOT) -> int:
                     print(_task_trace_text(store, task_id))
             except (ReasoningError, RuntimeError, ValueError) as exc:
                 print(f"Ошибка трассы: {exc}")
+        elif command.startswith("stop "):
+            workflow_id = command.split(" ", 1)[1].strip()
+            try:
+                with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                    result = StopController(store).request_stop(
+                        workflow_id, requested_by="tui_user",
+                        reason="STOP command from ORIGIN TUI.",
+                    )
+                print(
+                    "STOP принят." if result.accepted
+                    else f"STOP отклонён: workflow уже завершён ({result.terminal_event_type})."
+                )
+                print(json.dumps(result.to_dict(), ensure_ascii=False))
+            except (ValueError, RuntimeError) as exc:
+                print(f"Ошибка STOP: {exc}")
         elif command in {"skills", "скиллы"}:
             entries = list_skills(root)
             if not entries:
@@ -432,7 +470,11 @@ def run_tui(root: Path = ROOT) -> int:
                 request = json.loads(request_path.read_text(encoding="utf-8"))
                 with SQLiteStore(root / "data" / "origin.sqlite3") as store:
                     renderer = StreamRenderer()
-                    result = ReasoningEngine(store).execute(request, on_event=renderer.render)
+                    result = _run_with_stop_signals(
+                        lambda cancellation: ReasoningEngine(store).execute(
+                            request, on_event=renderer.render, cancellation=cancellation,
+                        )
+                    )
                     for graph in store.list_task_graphs(result.task_id):
                         print("\n".join(render_graph(
                             graph, store.list_operations(task_id=result.task_id),
@@ -530,6 +572,10 @@ def build_parser() -> argparse.ArgumentParser:
     agents_cancel_plan.add_argument("proposal_id")
     agents_cancel_plan.add_argument("--cancelled-by", required=True)
     agents_cancel_plan.add_argument("--reason", required=True)
+    agents_stop = agents_sub.add_parser("stop", help="независимо запросить STOP для running workflow")
+    agents_stop.add_argument("workflow_id")
+    agents_stop.add_argument("--requested-by", required=True)
+    agents_stop.add_argument("--reason", required=True)
     agents_execute_plan = agents_sub.add_parser("execute-plan", help="исполнить только ранее одобренный workflow")
     agents_execute_plan.add_argument("proposal_id")
     agents_coordinate = agents_sub.add_parser("coordinate", help="низкоуровневый запуск явно предоставленного workflow JSON")
@@ -684,9 +730,19 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
                     return 0
+                elif args.agents_command == "stop":
+                    result = planner.stop_controller.request_stop(
+                        args.workflow_id, requested_by=args.requested_by, reason=args.reason,
+                    )
+                    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+                    return 0 if result.accepted else 1
                 elif args.agents_command == "execute-plan":
                     renderer = StreamRenderer()
-                    result = planner.execute_approved(args.proposal_id, on_event=renderer.render)
+                    result = _run_with_stop_signals(
+                        lambda cancellation: planner.execute_approved(
+                            args.proposal_id, on_event=renderer.render, cancellation=cancellation,
+                        )
+                    )
                     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
                     return 0 if result.status is AgentWorkflowStatus.SUCCEEDED else 1
                 elif args.agents_command == "coordinate":
@@ -695,8 +751,10 @@ def main(argv: list[str] | None = None) -> int:
                         plan_path = root / plan_path
                     plan = json.loads(plan_path.read_text(encoding="utf-8"))
                     renderer = StreamRenderer()
-                    result = AgentCoordinator(root, store, factory=factory).execute(
-                        plan, on_event=renderer.render,
+                    result = _run_with_stop_signals(
+                        lambda cancellation: AgentCoordinator(root, store, factory=factory).execute(
+                            plan, on_event=renderer.render, cancellation=cancellation,
+                        )
                     )
                     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
                     return 0 if result.status is AgentWorkflowStatus.SUCCEEDED else 1

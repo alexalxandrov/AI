@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from origin.core.storage import SCHEMA_VERSION
 from origin.core import (
     DurableEventBus, EventBusClosedError, EventRecord, SQLiteStore,
     StorageConflictError, StorageIntegrityError,
@@ -206,15 +207,15 @@ class DurableEventBusTests(unittest.TestCase):
         with self.assertRaises(StorageConflictError):
             self.bus.subscribe(lambda event: None, consumer_id="fixed", event_type="beta")
 
-    def test_schema_v1_migrates_to_v2(self):
+    def test_schema_v1_migrates_through_latest_schema(self):
         with self.store.transaction():
             self.store._connection.execute("DROP TABLE event_deliveries")
             self.store._connection.execute("DROP TABLE event_consumers")
-            self.store._connection.execute("DELETE FROM schema_migrations WHERE version = 2")
+            self.store._connection.execute("DELETE FROM schema_migrations WHERE version IN (2, 3)")
         self.store.close()
         self.store = SQLiteStore(self.path)
-        self.assertEqual(self.store.schema_version, 2)
-        self.assertEqual(self.store.migrate(), 2)
+        self.assertEqual(self.store.schema_version, SCHEMA_VERSION)
+        self.assertEqual(self.store.migrate(), SCHEMA_VERSION)
         with self.store._lock:
             rows = self.store._connection.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' "

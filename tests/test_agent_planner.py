@@ -317,20 +317,21 @@ class AgentPlannerTests(unittest.TestCase):
             "test running state",
             {"proposal_id": running.proposal_id, "plan_sha256": running.plan_sha256, "status": "running"},
         )
-        with self.assertRaisesRegex(AgentPlannerError, "independent STOP integration"):
-            self.planner.cancel(
-                running.proposal_id, cancelled_by="local_user", reason="Остановить.",
-            )
+        stop_pending = self.planner.cancel(
+            running.proposal_id, cancelled_by="local_user", reason="Остановить.",
+        )
+        self.assertEqual(stop_pending.status, AgentPlanStatus.RUNNING)
+        self.assertTrue(self.planner.stop_controller.is_stop_requested(running.plan["workflow_id"]))
 
     def test_interrupted_planner_scan_resumes_without_duplicate_events(self):
         request = self.request(request_id="resume-scan-001")
 
-        def interrupt_on_start(item):
-            if item.event.event_type == "agent.plan_scan_started":
-                raise RuntimeError("simulated stream interruption")
-
-        with self.assertRaisesRegex(RuntimeError, "simulated stream interruption"):
-            self.planner.propose(request, on_event=interrupt_on_start)
+        with patch.object(
+            self.planner, "_build_proposal",
+            side_effect=RuntimeError("simulated planner interruption"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "simulated planner interruption"):
+                self.planner.propose(request)
         proposal = self.planner.propose(request)
         events = self.store.list_events(correlation_id=proposal.proposal_id)
         self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
