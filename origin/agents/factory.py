@@ -790,6 +790,9 @@ class AgentFactory:
         candidate = self._load(candidate_id)
         if candidate.status not in {CandidateStatus.APPROVED, CandidateStatus.ROLLED_BACK}:
             raise CandidateTransitionError("Only explicitly approved candidates can be activated.")
+        activated_by = _text(activated_by, "activated_by", 128)
+        # Recheck immutable capability/skill references at the activation boundary.
+        self._validate_references(candidate.spec)
         agent_dir = self._active_agent_dir(candidate.spec.agent_id)
         version_dir = self._safe_path(agent_dir / candidate.spec.version)
         artifact_path = self._safe_path(version_dir / "agent.json")
@@ -812,14 +815,27 @@ class AgentFactory:
             "artifact": str(artifact_path.relative_to(self.root)),
             "updated_at": _now(), "history": history[-32:],
         }
-        self._atomic_json(pointer_path, pointer)
+
+        previous_candidate: AgentCandidate | None = None
+        if previous and previous.get("candidate_id") != candidate.candidate_id:
+            try:
+                previous_candidate = self._load(previous["candidate_id"])
+            except CandidateNotFoundError:
+                previous_candidate = None
+            if previous_candidate is not None and previous_candidate.status is CandidateStatus.ACTIVE:
+                previous_candidate = self._transition(
+                    previous_candidate, CandidateStatus.ROLLED_BACK, actor=activated_by,
+                    reason=f"Версия заменена активацией {candidate.spec.version}.",
+                    event_type="agent.candidate_superseded",
+                )
+
         try:
-            updated = self._transition(
+            self._atomic_json(pointer_path, pointer)
+            return self._transition(
                 candidate, CandidateStatus.ACTIVE, actor=activated_by,
                 reason="Кандидат активирован после явного одобрения.",
                 event_type="agent.candidate_activated",
             )
-            return updated
         except Exception:
             if previous is None:
                 try:
@@ -828,6 +844,14 @@ class AgentFactory:
                     pass
             else:
                 self._atomic_json(pointer_path, previous)
+            if previous_candidate is not None:
+                latest_previous = self._load(previous_candidate.candidate_id)
+                if latest_previous.status is CandidateStatus.ROLLED_BACK:
+                    self._transition(
+                        latest_previous, CandidateStatus.ACTIVE, actor="factory-rollback",
+                        reason="Новая активация не завершилась; восстановлена предыдущая активная версия.",
+                        event_type="agent.candidate_reactivated",
+                    )
             raise
 
     def rollback_agent(self, agent_id: str, *, target_version: str, rolled_back_by: str) -> dict[str, Any]:
@@ -845,8 +869,15 @@ class AgentFactory:
         artifact_path = self._safe_path(target_dir / "agent.json")
         artifact = self._read_json(artifact_path)
         spec = _parse_spec(artifact["spec"])
-        if spec.agent_id != agent_id or spec.version != target_version:
+        if (
+            spec.agent_id != agent_id or spec.version != target_version
+            or artifact.get("spec_sha256") != spec.spec_sha256
+            or artifact.get("candidate_id") != "candidate_" + spec.spec_sha256[:24]
+        ):
             raise AgentFactoryError("Rollback artifact identity mismatch.")
+        target_candidate = self._load(artifact["candidate_id"])
+        if target_candidate.status is not CandidateStatus.ROLLED_BACK:
+            raise CandidateTransitionError("Rollback target candidate is not in rolled_back state.")
         old_pointer = pointer
         history = [item for item in pointer.get("history", []) if item.get("version") != target_version]
         history.append({key: pointer.get(key) for key in ("version", "candidate_id", "spec_sha256")})
@@ -858,14 +889,12 @@ class AgentFactory:
         }
         self._atomic_json(pointer_path, updated_pointer)
         try:
-            self.events.publish(EventRecord(
-                component="agent_factory", event_type="agent.rolled_back",
-                correlation_id=artifact["candidate_id"],
-                message="Активная версия агента возвращена к ранее активированному снимку.",
-                payload={"agent_id": agent_id, "from_version": old_pointer["version"],
-                         "to_version": target_version, "actor": _text(rolled_back_by, "rolled_back_by", 128),
-                         "spec_sha256": artifact["spec_sha256"]},
-            ))
+            self._emit(
+                target_candidate, "agent.rolled_back",
+                "Активная версия агента возвращена к ранее активированному снимку.",
+                from_version=old_pointer["version"], to_version=target_version,
+                actor=_text(rolled_back_by, "rolled_back_by", 128),
+            )
         except Exception:
             self._atomic_json(pointer_path, old_pointer)
             raise
@@ -899,10 +928,18 @@ class AgentFactory:
         if not pointer_path.exists():
             return None
         pointer = self._read_json(pointer_path)
+        if pointer.get("agent_id") != agent_id:
+            raise AgentFactoryError("Active pointer agent_id does not match the requested agent.")
         artifact_path = self._safe_path(self.root / pointer["artifact"])
         artifact = self._read_json(artifact_path)
-        if artifact.get("spec_sha256") != pointer.get("spec_sha256"):
-            raise AgentFactoryError("Active pointer hash does not match its immutable artifact.")
+        spec = _parse_spec(artifact.get("spec"))
+        if (
+            artifact.get("spec_sha256") != pointer.get("spec_sha256")
+            or artifact.get("spec_sha256") != spec.spec_sha256
+            or artifact.get("candidate_id") != pointer.get("candidate_id")
+            or spec.agent_id != agent_id or spec.version != pointer.get("version")
+        ):
+            raise AgentFactoryError("Active pointer does not match its immutable artifact.")
         return {"pointer": pointer, "artifact": artifact}
 
 
