@@ -37,6 +37,13 @@ _EVENT_LABELS = {
     "agent.workflow_verification_completed": "ПРОВЕРКА ПРОЙДЕНА",
     "agent.workflow_verification_failed": "ПРОВЕРКА НЕ ПРОЙДЕНА",
     "agent.workflow_verification_inconclusive": "ПРОВЕРКА НЕОПРЕДЕЛЁННА",
+    "agent.plan_proposed": "ПЛАН ПРЕДЛОЖЕН",
+    "agent.plan_blocked": "ПЛАН ЗАБЛОКИРОВАН",
+    "agent.plan_approved": "ПЛАН ОДОБРЕН",
+    "agent.plan_rejected": "ПЛАН ОТКЛОНЁН",
+    "agent.plan_execution_started": "ПЛАН В РАБОТЕ",
+    "agent.plan_completed": "ПЛАН ВЫПОЛНЕН",
+    "agent.plan_failed": "ПЛАН ОШИБКА",
 }
 
 
@@ -98,6 +105,23 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     node_id = payload.get("node_id")
     capability = payload.get("capability_id") or payload.get("capability")
     version = payload.get("version") or payload.get("capability_version")
+    proposal_id = payload.get("proposal_id")
+    if proposal_id:
+        parts.append(f"proposal={_clean(proposal_id)}")
+    approved_by = payload.get("approved_by")
+    if approved_by:
+        parts.append(f"одобрил={_clean(approved_by)}")
+    missing = payload.get("missing_capabilities")
+    if missing:
+        parts.append(f"нет_capabilities={_truncate(','.join(_clean(item) for item in missing), 48)}")
+    selections = payload.get("selections")
+    if selections:
+        selected_ids = [str(item.get("agent_id", "")) for item in selections if isinstance(item, Mapping)]
+        if selected_ids:
+            parts.append(f"агенты={_truncate(','.join(_clean(item) for item in selected_ids), 48)}")
+    plan_hash = payload.get("plan_sha256")
+    if plan_hash:
+        parts.append(f"plan_sha256={_short_hash(plan_hash)}")
     workflow_id = payload.get("workflow_id")
     step_id = payload.get("step_id")
     if workflow_id:
