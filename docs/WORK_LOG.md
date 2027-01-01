@@ -150,3 +150,14 @@
 - main.py подключает общий renderer к CLI/TUI reason, выводит DAG после исполнения и использует общий durable trace view для `trace TASK_ID`; `--details` включает operation provenance.
 - Добавлена `docs/REASONING_STREAM_TUI_V0.md`; обновлены NEXT_TASK и PROJECT_STATE.
 - Код/документация на ветке пока ожидают CI; не заявлять PR #14 verified до полного matrix.
+
+
+## 2027-01-01 — Reasoning Stream TUI v0: CI validation
+
+- PR #14 code head `50c71c33c231757afccd13541d965ada7c3a91f44aa5057bb028d94f2a27a3fb` validated by CI run `53138172723`.
+- All four matrix jobs passed on Python 3.11, 3.12, 3.13 and 3.14. On Python 3.14 the complete suite reported 321/321 tests, OK.
+- Every matrix job passed Unit tests, Bootstrap setup, Diagnostics, Runtime platform detection and TUI smoke test.
+- Additional tests cover real success/failure/blocked event payloads, CLI reason/trace/provenance integration, durable ordering, non-TTY output, long messages, broken pipes, terminal control sanitization, DAG dependencies and missing verification records.
+- During validation, CLI integration caught that successful event status fields were truncated in the live line; renderer prioritization and compact field notation were corrected before the green run.
+- Earlier failing runs 53137962757 and 53138059650 exposed test/formatting issues; corrected. Do not cite them as successful.
+- PR #14 remains open and unmerged; no changes have been made directly to main.
