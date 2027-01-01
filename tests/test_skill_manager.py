@@ -499,14 +499,18 @@ class SkillManagerTests(unittest.TestCase):
         self.manager.test_candidate("math-helper")
         self.manager.approve_candidate("math-helper", approved_by="reviewer", note="ok")
         candidate_path = self.root / self.manager.show_skill("math-helper")["candidate_path"]
-        candidate_path.write_text(candidate_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+        tampered_candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
+        tampered_candidate["executable"] = True
+        candidate_path.write_text(json.dumps(tampered_candidate), encoding="utf-8")
         with self.assertRaisesRegex(SkillConflictError, "candidate artifact identity"):
             self.manager.activate_skill("math-helper", activated_by="operator")
 
     def test_proposal_file_is_rechecked_before_candidate_creation(self):
         self.run_to_proposal()
         proposal_path = self.root / self.manager.show_skill("math-helper")["proposal_path"]
-        proposal_path.write_text(proposal_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+        tampered_proposal = json.loads(proposal_path.read_text(encoding="utf-8"))
+        tampered_proposal["status"] = "blocked"
+        proposal_path.write_text(json.dumps(tampered_proposal), encoding="utf-8")
         with self.assertRaisesRegex(SkillConflictError, "Proposal artifact identity"):
             self.manager.build_candidate("math-helper")
 
