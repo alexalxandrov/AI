@@ -60,6 +60,14 @@ python main.py agents approve-plan <proposal_id> --approved-by local_user --note
 python main.py agents reject-plan <proposal_id> --rejected-by local_user --reason "Не запускать"
 ```
 
+Отменить предложение до начала исполнения (в статусе proposed или approved):
+
+```bash
+python main.py agents cancel-plan <proposal_id> --cancelled-by local_user --reason "Отложить"
+```
+
+Уже запущенный workflow нельзя отменить через Planner v0; для него требуется отдельный независимый STOP control.
+
 Запустить можно только одобренное предложение:
 
 ```bash
@@ -72,7 +80,7 @@ python main.py agents execute-plan <proposal_id>
 
 `proposed → approved → running → completed|failed`
 
-Альтернативные переходы: `proposed → rejected`; отсутствие требуемого агента даёт `blocked`.
+Альтернативные переходы: `proposed → rejected|cancelled`, `approved → cancelled`; отсутствие требуемого агента даёт `blocked`.
 
 Все переходы durable и привязаны к `proposal_id`; proposal и approval имеют provenance. Повтор одинакового запроса, approval и terminal execution идемпотентен.
 
@@ -81,6 +89,7 @@ python main.py agents execute-plan <proposal_id>
 - `agent.plan_blocked`
 - `agent.plan_approved`
 - `agent.plan_rejected`
+- `agent.plan_cancelled`
 - `agent.plan_execution_started`
 - `agent.plan_completed`
 - `agent.plan_failed`
