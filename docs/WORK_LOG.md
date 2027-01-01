@@ -456,3 +456,10 @@
 - Добавлена проверка совпадения SHA-256 сохранённого executor output с фактическим JSON artifact перед записью graph/Horn branch evidence.
 - Добавлены integration/negative tests: missing verifier provenance, tampered graph artifact hash, malformed Horn trace, fault injection после частичной graph reconciliation и retry без дублирования evidence.
 - Новый код и тесты ещё не запускались CI; статус — implementation pending CI. Следом проверить budgets/limit exhaustion и failure/cancellation recovery.
+
+
+## 2027-01-01 — CI repair: mappingproxy serialization in malformed Horn trace test
+
+- CI #53208766667 обнаружил один тестовый дефект: вложенные immutable output mappings представлены как mappingproxy, который стандартный json.dumps напрямую не сериализует.
+- Исправлен тестовый canonical hash calculation: nested mapping-like values нормализуются в dict через JSON default handler; production coordinator logic не менялась.
+- Остальные новые тесты, выполненные до ошибки, прошли на Python 3.11; полный matrix остаётся красным до повторного CI.

@@ -148,3 +148,6 @@ PR #40 добавил append-only evidence для каждой сохранён�
 - Подтверждены SQLite close/reopen, integrity/FK checks, повторная reconciliation без новых evidence IDs и fail-closed contradictory verifier history.
 - Следующий implementation increment усиливает проверку artifact SHA-256 и тестирует partial reconciliation retry, missing verifier provenance и malformed graph/Horn traces; CI ещё ожидается.
 - P0 остаётся открытым: budgets/limit exhaustion, failure/cancellation recovery и полный fault-injection coverage не закрыты.
+
+
+- CI #53208766667: failure во всех четырёх matrix jobs из-за одного тестового TypeError (mappingproxy is not JSON serializable) в malformed Horn trace test. Production path не затронут этим traceback; исправление encoder подготовлено, повторный CI ожидается.

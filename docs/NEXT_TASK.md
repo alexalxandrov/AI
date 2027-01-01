@@ -99,3 +99,8 @@ CI #53206710727 выявил:
 - повреждённый graph artifact hash и malformed Horn match trace обязаны fail-closed.
 
 До CI эти изменения считаются implementation pending CI. Следующий этап — budgets/limit exhaustion и failure/cancellation recovery.
+
+
+### CI repair — mappingproxy in malformed Horn trace test (2027-01-01)
+
+CI #53208766667 завершился failure из-за тестового JSON encoder: immutable nested mappings (mappingproxy) не сериализуются стандартным json.dumps. Исправлен encoder в тесте. Повторный CI обязателен; P0 остаётся открытым.

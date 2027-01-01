@@ -708,6 +708,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     output_hash = hashlib.sha256(json.dumps(
                         output, ensure_ascii=False, sort_keys=True,
                         separators=(",", ":"), allow_nan=False,
+                        default=lambda value: dict(value) if hasattr(value, "items") else value,
                     ).encode("utf-8")).hexdigest()
                     payload = dict(executor_event.payload)
                     payload["output"] = output
