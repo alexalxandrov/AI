@@ -527,45 +527,45 @@ class SkillManager:
         new_records = list(records)
         new_records[matches[0]] = updated
         self._atomic_json(self.registry_path, new_records)
-        source_ref = f"{updated['id']}@{updated['version']}"
-        previous = self.store.list_provenance(subject_type="skill", subject_id=source_ref)
-        provenance = ProvenanceRecord(
-            subject_type="skill",
-            subject_id=source_ref,
-            origin_type=ProvenanceType.DERIVED_VALUE,
-            source=f"markdown_skill:{source_ref}",
-            method=event_type,
-            method_version=SKILL_FORMAT_VERSION,
-            parent_ids=(previous[-1].provenance_id,) if previous else (),
-            artifact_sha256=updated["sha256"],
-            details={
-                "from_status": transition["from"],
-                "to_status": transition["to"],
-                "actor": actor,
-                "skill_sha256": updated["sha256"],
-                "proposal_sha256": updated.get("proposal_sha256"),
-                "candidate_id": updated.get("candidate_id"),
-            },
-        )
-        event = EventRecord(
-            component="skill_manager",
-            event_type=event_type,
-            occurred_at=datetime.now(timezone.utc),
-            correlation_id=f"skill_{updated['id']}_{updated['version']}",
-            message=message,
-            payload={
-                "skill_id": updated["id"],
-                "version": updated["version"],
-                "status": updated["status"],
-                "sha256": updated["sha256"],
-                "actor": actor,
-                "transition": transition,
-                "proposal_id": updated.get("proposal_id"),
-                "candidate_id": updated.get("candidate_id"),
-            },
-            provenance_ids=(provenance.provenance_id,),
-        )
         try:
+            source_ref = f"{updated['id']}@{updated['version']}"
+            previous = self.store.list_provenance(subject_type="skill", subject_id=source_ref)
+            provenance = ProvenanceRecord(
+                subject_type="skill",
+                subject_id=source_ref,
+                origin_type=ProvenanceType.DERIVED_VALUE,
+                source=f"markdown_skill:{source_ref}",
+                method=event_type,
+                method_version=SKILL_FORMAT_VERSION,
+                parent_ids=(previous[-1].provenance_id,) if previous else (),
+                artifact_sha256=updated["sha256"],
+                details={
+                    "from_status": transition["from"],
+                    "to_status": transition["to"],
+                    "actor": actor,
+                    "skill_sha256": updated["sha256"],
+                    "proposal_sha256": updated.get("proposal_sha256"),
+                    "candidate_id": updated.get("candidate_id"),
+                },
+            )
+            event = EventRecord(
+                component="skill_manager",
+                event_type=event_type,
+                occurred_at=datetime.now(timezone.utc),
+                correlation_id=f"skill_{updated['id']}_{updated['version']}",
+                message=message,
+                payload={
+                    "skill_id": updated["id"],
+                    "version": updated["version"],
+                    "status": updated["status"],
+                    "sha256": updated["sha256"],
+                    "actor": actor,
+                    "transition": transition,
+                    "proposal_id": updated.get("proposal_id"),
+                    "candidate_id": updated.get("candidate_id"),
+                },
+                provenance_ids=(provenance.provenance_id,),
+            )
             with self.store.transaction():
                 self.store.save_provenance(provenance)
                 receipt = self.events.publish(event)
@@ -638,6 +638,8 @@ class SkillManager:
             "skill_id": record["id"],
             "version": record["version"],
             "skill_sha256": record["sha256"],
+            "language": parsed.metadata.get("language", "unspecified"),
+            "compatibility": parsed.metadata.get("compatibility", "unspecified"),
             "sections_present": sorted(name for name, text in sections.items() if text.strip()),
             "required_sections": list(_REQUIRED_SECTIONS),
             "missing_required_sections": missing_required,
@@ -697,6 +699,8 @@ class SkillManager:
             "skill_sha256": record["sha256"],
             "analysis_id": analysis["analysis_id"],
             "requested_capabilities": analysis["requested_capabilities"],
+            "declared_language": analysis["language"],
+            "declared_compatibility": analysis["compatibility"],
             "available_capabilities": analysis["supported_capabilities"],
             "missing_capabilities": analysis["unsupported_capabilities"],
             "missing_required_sections": analysis["missing_required_sections"],
