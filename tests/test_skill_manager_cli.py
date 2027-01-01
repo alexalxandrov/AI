@@ -10,7 +10,7 @@ from pathlib import Path
 import main as origin_main
 
 
-def cli_markdown():
+def cli_markdown(version="1.0.0"):
     sections = [
         ("Purpose", "Точное вычисление."),
         ("Scope / Out of scope", "Только типизированная арифметика."),
@@ -29,7 +29,7 @@ def cli_markdown():
         "---",
         "id: cli-math",
         "name: CLI math skill",
-        "version: 1.0.0",
+        f"version: {version}",
         "description: CLI end-to-end Skill lifecycle test.",
         'requested_capabilities: ["math.evaluate"]',
         "---",
@@ -77,6 +77,45 @@ class SkillManagerCliTests(unittest.TestCase):
             self.assertEqual(registry[0]["status"], "active")
             self.assertTrue((root / registry[0]["manifest_path"]).is_file())
 
+
+
+    def test_cli_import_preserves_multiple_immutable_versions_of_same_skill_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / "skill-v1.md"
+            second = root / "skill-v2.md"
+            first.write_text(cli_markdown("1.0.0"), encoding="utf-8")
+            second.write_text(cli_markdown("2.0.0"), encoding="utf-8")
+
+            for source in (first, second):
+                with redirect_stdout(io.StringIO()):
+                    code = origin_main.main([
+                        "--root", str(root), "skills", "import", str(source),
+                    ])
+                self.assertEqual(code, 0)
+
+            registry = json.loads((root / "skills" / "registry.json").read_text(encoding="utf-8"))
+            self.assertEqual([(item["id"], item["version"]) for item in registry], [
+                ("cli-math", "1.0.0"), ("cli-math", "2.0.0"),
+            ])
+
+            ambiguous = io.StringIO()
+            with redirect_stdout(ambiguous):
+                code = origin_main.main([
+                    "--root", str(root), "skills", "analyze", "cli-math",
+                ])
+            self.assertEqual(code, 2)
+            self.assertIn("несколько версий", ambiguous.getvalue())
+
+            selected = io.StringIO()
+            with redirect_stdout(selected):
+                code = origin_main.main([
+                    "--root", str(root), "skills", "analyze", "cli-math",
+                    "--version", "2.0.0",
+                ])
+            self.assertEqual(code, 0)
+            report = json.loads(selected.getvalue())
+            self.assertEqual(report["version"], "2.0.0")
 
 if __name__ == "__main__":
     unittest.main()
