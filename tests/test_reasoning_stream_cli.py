@@ -46,7 +46,7 @@ class ReasoningStreamCliTests(unittest.TestCase):
             trace = trace_output.getvalue()
             self.assertIn("ЖУРНАЛ СОБЫТИЙ", trace)
             self.assertIn("PROVENANCE", trace)
-            self.assertIn("method=math.evaluate", trace)
+            self.assertIn("метод=origin.math.evaluate_expression", trace)
 
 
 if __name__ == "__main__":
