@@ -1218,17 +1218,23 @@ class AgentCoordinator:
                 outputs, failed, on_event=on_event, cancellation=token,
             )
 
-        terminal_event = self._publish(
-            workflow_id, "agent.workflow_completed", "complete",
-            f"Координатор: сценарий «{normalized['title']}» завершён.",
-            {
-                "workflow_id": workflow_id, "plan_sha256": plan_sha256,
-                "title": normalized["title"], "status": "succeeded",
-                "step_ids": [step["step_id"] for step in ordered_steps],
-                "output_sha256": {item.step_id: item.output_sha256 for item in step_results},
-            },
-            on_event=on_event,
-        )
+        with self.store.transaction():
+            if self._should_stop(workflow_id, token):
+                return self._finish_cancelled(
+                    workflow_id, plan_sha256, normalized["title"], step_results, outputs,
+                    reason=token.reason, on_event=on_event,
+                )
+            terminal_event = self._publish(
+                workflow_id, "agent.workflow_completed", "complete",
+                f"Координатор: сценарий «{normalized['title']}» завершён.",
+                {
+                    "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                    "title": normalized["title"], "status": "succeeded",
+                    "step_ids": [step["step_id"] for step in ordered_steps],
+                    "output_sha256": {item.step_id: item.output_sha256 for item in step_results},
+                },
+                on_event=on_event,
+            )
         return AgentWorkflowResult(
             workflow_id=workflow_id, plan_sha256=plan_sha256,
             status=AgentWorkflowStatus.SUCCEEDED, steps=tuple(step_results),
