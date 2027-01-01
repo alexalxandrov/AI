@@ -54,3 +54,7 @@
 
 ## DEC-017 — Skill versions are immutable and pinned by exact identity
 Статус: implementation decision in PR #17. A Skill identity is the tuple (id, version, SHA-256). Different versions of the same id may coexist; duplicate id/version pairs are rejected. AgentFactory resolves references by exact id/version and independently checks source SHA-256. Activation copies source bytes into a version-specific active directory; updates do not overwrite an existing active artifact.
+
+
+## DEC-018 — Desktop Observation v0 is read-only and permission-passive
+Статус: implementation decision for PR #20. Desktop adapters may detect platform/session state, report capability/permission status and enumerate only metadata exposed through an available native read-only provider. They never invoke input synthesis, window mutation, shell/root or permission-bypass paths. XDG Portal and macOS TCC are checked passively; no permission request/dialog is triggered automatically. Capabilities without a verified provider are unsupported/temporarily_unavailable, not assumed available.
