@@ -47,14 +47,13 @@ Kali Linux — основная Linux-машина проекта. Фактич�
 
 ## Текущее состояние на 2027-01-01
 
-PR #2–#13 включены в main. PR #14 Reasoning Stream TUI v0 включён в main: merge commit a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323.
+Main includes Reasoning Stream TUI (#14), Agent Factory (#15), Agent Runtime (#16), Safe Skill Analysis/Integration (#17) and Skill audit hardening (#19). Latest main baseline before PR #20 is `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`.
 
-PR #15 Agent Factory v0 включён в main: merge commit db38910ee6d1bd29377bae01359a36714805075f1c52cf6bfe94611f88fed095. Финальный PR CI run 53140792703: Python 3.11–3.14 success; 344 tests on Python 3.14.
+PR #19 final CI run `53146531311` passed Python 3.11–3.14 with 395/395 tests on Python 3.14. Main push run `53146620512` also passed.
 
-PR #16 Agent Runtime v0 включён в main: merge commit ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98. PR CI run 53142459152: Python 3.11–3.14 success; 356 tests on Python 3.14. Main push runs 53142537819 and 53142576958 both passed; first run confirms 356 tests on Python 3.14.
+Current development: `agent/gpt6/desktop-observation-v0`, based directly on that main HEAD. It adds typed desktop observation models, passive platform/session detection, X11 optional python-xlib read-only metadata, Wayland passive Portal preflight, macOS Quartz metadata/TCC preflight, `main.py desktop capabilities/observe` and mocked provider/CLI tests. CI pending; no claims of validation yet. Details: `docs/DESKTOP_OBSERVATION_V0.md`.
 
-Текущая разработка — Safe Skill Analysis / Integration v0 в ветке agent/gpt6/skill-integration-v0, созданной непосредственно от main commit ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98. PR ещё не открыт, CI не запускался. Реализованы bounded Markdown parser, capability/policy analysis, declarative proposal/candidate, static tests, approval/activation/deprecation/rejection lifecycle, SQLite event/provenance and root CLI. Спецификация: docs/SAFE_SKILL_INTEGRATION_V0.md. Следующий шаг после PR #17: PR #18 — capability reporting и read-only Computer Control adapters для Kali X11, Kali Wayland и macOS.
-
+Scope is read-only only. No click/type/focus mutations, no portal/TCC prompts, no shell/root/uinput or bypass. Known gaps: Wayland global window listing unsupported; macOS AX tree/pixel capture not implemented; X11 needs optional python-xlib.
 ## Готовое сообщение для продолжения
 «Продолжай ORIGIN по HANDOFF.md. Сначала изучи AGENTS.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md; проверь актуальный Git HEAD. Выполни одну приоритетную задачу, не повторяя уже сделанное. Обнови состояние, журнал, решения и тесты. Не заявляй о проверках, которые не запускал».
 
