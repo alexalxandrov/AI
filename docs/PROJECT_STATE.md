@@ -32,10 +32,13 @@
 - origin/math/logic_audit.py: независимый semantic evaluator поверх того же AST и связанные in-memory audit records.
 - origin/math/deduction.py: bounded forward-chaining engine для typed positive Horn facts/rules; round-based, deterministic, range-restricted, set semantics; PR #11, CI passed 281/281.
 - origin/math/deduction_audit.py: независимая проверка derivation steps, premise provenance и fixed-point closure; in-memory audit bundle.
-- Audit paths создают связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord в памяти; SQLite/DurableEventBus интеграция ещё не подключена.
+- Базовые audit paths создают связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord; PR #13 подключает их к SQLite/DurableEventBus через ReasoningEngine.
 - origin/math/graph.py: typed immutable Graph/Edge, BFS для unweighted, Dijkstra для non-negative weighted, deterministic lexical tie-breaking; PR #12, CI passed 301/301.
 - origin/math/graph_audit.py: edge certificate, exact cost and independent Bellman-Ford-style optimality verification; in-memory audit bundle.
-- Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core; математические API экспортируются через origin.math.
+- origin/core/reasoning.py: закрытый реестр пяти возможностей, строгий typed JSON DAG, deterministic IDs, последовательное исполнение, явные $ref зависимости, независимые verification gates, persisted operation/verification/provenance/event records.
+- origin/core/reasoning_benchmark.py и benchmarks/reasoning-integration-v0/manifest.json: versioned end-to-end suite для всех пяти capabilities и передачи результата между узлами.
+- main.py: команды reason/capabilities/trace и русская TUI-команда «выполнить» с потоковой печатью реальных событий по SQLite sequence.
+- Публичные API моделей, EventBus, SQLiteStore и ReasoningEngine экспортируются через origin.core; математические API экспортируются через origin.math.
 - Core использует только стандартную библиотеку Python; сторонних зависимостей не добавлено.
 - Computer Control остаётся выключенным по умолчанию.
 
@@ -56,11 +59,12 @@
 | Propositional Logic v0 | Implemented in PR #10; 240/240 tests passed in CI on Python 3.11–3.14 |
 | Explicit Rule Deduction v0 | Implemented in PR #11; 281/281 tests passed in CI on Python 3.11–3.14 |
 | Graph Path Search v0 | Implemented in PR #12; 301/301 tests passed in CI on Python 3.11–3.14 |
-| Потоковая трассировка TUI | Planned |
-| Agent Factory / Self-Improvement | Planned |
+| Потоковая трассировка TUI | Basic real-event stream implemented in PR #13; richer DAG visualization planned for PR #14 |
+| Agent Factory / Self-Improvement | Planned for PR #15; isolated candidate/approval/rollback lifecycle |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
+- Reasoning Integration PR #13: CI pending; do not mark tested until final Python 3.11–3.14 matrix and setup/doctor/platform/TUI smoke steps pass.
 - Graph Path Search PR #12: push run 53118460200 and PR run 53118461742 — success on Python 3.11, 3.12, 3.13 and 3.14; 301/301 tests on Python 3.14 log; all four jobs passed setup, doctor, platform detection and TUI smoke test.
 - Explicit Rule Deduction PR #11: push run 53051445689 and PR runs 53051450896 / 53051452027 — success on Python 3.11, 3.12, 3.13 and 3.14; 281/281 tests on the Python 3.14 log; every job passed setup, doctor, platform detection and TUI smoke test.
 - Propositional Logic PR #10: push run 53050169289 and PR run 53050187258 — success on Python 3.11, 3.12, 3.13 and 3.14; 240/240 tests on the Python 3.14 log; all four jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
@@ -75,7 +79,8 @@
 - Во всех четырёх SQLite matrix jobs также прошли setup, doctor, platform и TUI smoke test.
 
 ## Последовательность интеграции
-- PR #2–#11 образуют последовательную цепочку от main; PR #2–#10 остаются отдельными PR и не считаются частью main.
+- PR #2–#12 образуют последовательную цепочку от main; PR #2–#12 остаются отдельными PR и не считаются частью main.
+- PR #13: branch agent/gpt6/reasoning-integration-v0 строится поверх точного HEAD PR #12; CI pending.
 - PR #7: https://github.com/alexalxandrov/AI/pull/7; строится поверх PR #6.
 - PR #8: https://github.com/alexalxandrov/AI/pull/8; строится поверх PR #7.
 - PR #9: https://github.com/alexalxandrov/AI/pull/9; строится поверх PR #8.
@@ -90,4 +95,4 @@
 - Первая baseline включает точную арифметику/рациональные числа, expression parsing, простые уравнения, propositional logic, explicit-rule deduction и graph path search.
 
 ## Следующий шаг
-PR #12 Graph Path Search v0 реализован, CI pending. Следующий этап после проверки — PR #13 Reasoning Integration v0: typed capability registry, deterministic plan/DAG, sequential TaskRuntime executor, persisted audit/provenance, verification gates и end-to-end benchmark. Полный контракт — docs/NEXT_TASK.md.
+PR #13 Reasoning Integration v0 реализован в отдельной stacked branch; CI pending. Он связывает пять baseline capabilities через typed DAG, последовательный исполнитель, независимые проверки, durable SQLite provenance/events и русский поток реальных событий. После проверки PR #13 — PR #14 Reasoning Stream TUI v0 (более наглядное отображение DAG/ветвей/проверок), затем PR #15 Agent Factory v0. Подробный handoff и acceptance criteria — docs/NEXT_TASK.md.
