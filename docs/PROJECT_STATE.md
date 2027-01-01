@@ -58,3 +58,22 @@ Implemented: typed desktop models; passive platform/session detection; X11 optio
 CI baseline: PR #19 Skill audit hardening CI run 53146531311 passed Python 3.11–3.14 with 395/395 tests on Python 3.14; main push run 53146620512 also passed. Current main HEAD before PR #20: 68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870.
 
 Limitations: X11 requires optional python-xlib; Wayland global window list is not portable and remains unsupported; macOS AX tree and pixel capture are not implemented, and window metadata may be degraded without Screen Recording. No click/type/focus mutation, root, uinput, shell or bypass.
+
+
+## Current work — PR #20 Desktop Capability Reporting / Read-only Observation v0
+
+Branch: `agent/gpt6/desktop-observation-v0`, based on main head `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`.
+
+Implementation includes:
+- Typed platform, capability, window, UI element and desktop snapshot models.
+- Passive platform/session detection with XDG_SESSION_TYPE priority and read-only os-release parsing.
+- Linux/X11: optional python-xlib read-only EWMH/window metadata provider; no input APIs.
+- Linux/Wayland: passive XDG Portal service preflight only; no Request/permission dialog; global window list unsupported in portable v0.
+- macOS: optional PyObjC Quartz window metadata; Accessibility and Screen Recording preflight only; no TCC prompt. Window metadata is degraded if Screen Recording cannot be confirmed; AX tree/pixel capture remain unimplemented.
+- CLI `main.py desktop capabilities` and `main.py desktop observe`.
+- Actions pointer_click, keyboard_input, text_entry and window_focus are disabled_by_policy.
+- 21 adapter/model tests + 3 CLI tests; full CI pending.
+
+CI baseline: PR #19 run `53146531311` and main push run `53146620512` both passed Python 3.11–3.14; 395/395 tests on Python 3.14.
+
+Limitations: X11 requires optional python-xlib; Wayland global window inventory is unsupported; macOS AX tree and pixel capture are not implemented; no input or desktop mutation exists in v0.
