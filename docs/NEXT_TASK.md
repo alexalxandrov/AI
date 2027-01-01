@@ -100,3 +100,24 @@
 6. Bounded/time-budget tests, verifier disagreement/inconclusive tests, STOP at each handoff, and full CI across Python 3.11–3.14 plus bootstrap/doctor/platform/TUI smoke.
 
 Не объявлять P0 закрытым, пока эти acceptance criteria не реализованы и не подтверждены зелёным CI.
+
+
+### P0 progress — durable hypotheses and branches (PR #36)
+
+Implemented on branch `agent/gpt6/durable-hypothesis-branch-stream-v1`; PR #36 is open and is not part of main yet.
+
+- Added `HypothesisManager` and typed `HypothesisRecord` / `BranchRecord` read models.
+- Creation and lifecycle transitions are append-only events in the existing SQLite-backed DurableEventBus.
+- Each event has provenance; transitions link to prior provenance.
+- State is reconstructed from durable event history; same-task hypothesis/branch references and legal transitions are checked.
+- Russian TUI renders hypothesis and branch creation/status events.
+- `TaskRuntime.get_trace` now resolves provenance referenced by task events.
+- Push workflow #53171299724 passed on Python 3.11–3.14: 465 unit tests per interpreter, bootstrap setup, doctor, platform detection and TUI smoke.
+
+**Not yet complete:** recipe compiler, AgentPlanner and AgentCoordinator do not automatically create/update hypotheses or branches. This must be added only at real algorithmic decision points, with evidence and operation provenance. Do not synthesize hypotheses or branches.
+
+Next P0 work:
+1. Connect typed hypothesis/branch lifecycle to actual recipe execution and agent handoffs without adding a second runtime.
+2. Add real branch points to bounded algorithms where alternatives are actually enumerated; record pruning reasons and counterexamples.
+3. Add branch-level verifier outcomes and ensure only independently verified branches can support a final hypothesis.
+4. Continue remaining equation domain, Horn goal, graph bound/inconclusive and STOP-boundary coverage.

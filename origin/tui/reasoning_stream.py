@@ -40,6 +40,10 @@ _EVENT_LABELS = {
     "agent.workflow_cancelled": "СЦЕНАРИЙ ОТМЕНЁН",
     "agent.execution_cancelled": "АГЕНТ ОСТАНОВЛЕН",
     "reasoning.operation_cancelled": "ОПЕРАЦИЯ ОТМЕНЕНА",
+    "reasoning.hypothesis_created": "ГИПОТЕЗА СОЗДАНА",
+    "reasoning.hypothesis_status_changed": "СТАТУС ГИПОТЕЗЫ",
+    "reasoning.branch_created": "ВЕТВЬ ОТКРЫТА",
+    "reasoning.branch_status_changed": "СТАТУС ВЕТВИ",
     "agent.workflow_verification_completed": "ПРОВЕРКА ПРОЙДЕНА",
     "agent.workflow_verification_failed": "ПРОВЕРКА НЕ ПРОЙДЕНА",
     "agent.workflow_verification_inconclusive": "ПРОВЕРКА НЕОПРЕДЕЛЁННА",
@@ -75,6 +79,12 @@ _STATUS_LABELS = {
     "inconclusive": "НЕОПРЕДЕЛЁННО",
     "pruned": "ОТСЕЧЕНО",
     "needs_review": "ТРЕБУЕТ ПРОВЕРКИ",
+    "proposed": "ПРЕДЛОЖЕНА",
+    "testing": "ПРОВЕРЯЕТСЯ",
+    "supported": "ПОДТВЕРЖДЕНА",
+    "rejected": "ОТВЕРГНУТА",
+    "superseded": "ЗАМЕНЕНА",
+    "open": "ОТКРЫТА",
 }
 
 
@@ -118,12 +128,24 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     node_id = payload.get("node_id")
     capability = payload.get("capability_id") or payload.get("capability")
     version = payload.get("version") or payload.get("capability_version")
+    hypothesis_id = payload.get("hypothesis_id")
+    branch_id = payload.get("branch_id")
+    if hypothesis_id:
+        parts.append(f"гипотеза={_clean(hypothesis_id)[:20]}")
+    if branch_id:
+        parts.append(f"ветвь={_clean(branch_id)[:20]}")
     proposal_id = payload.get("proposal_id")
     if proposal_id:
         parts.append(f"proposal={_clean(proposal_id)}")
     approved_by = payload.get("approved_by") or payload.get("rejected_by") or payload.get("cancelled_by")
     if approved_by:
         parts.append(f"актор={_clean(approved_by)}")
+    statement = payload.get("statement")
+    if statement:
+        parts.append(f"тезис={_truncate(_clean(statement), 44)}")
+    condition = payload.get("condition")
+    if condition:
+        parts.append(f"условие={_truncate(_clean(condition), 44)}")
     reason = payload.get("reason") or payload.get("error")
     if reason:
         parts.append(f"причина={_truncate(_clean(reason), 48)}")

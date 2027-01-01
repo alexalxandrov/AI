@@ -434,6 +434,13 @@ class TaskRuntime:
                 subject_type="task_graph", subject_id=graph.graph_id
             ):
                 provenance[record.provenance_id] = record
+        # Hypothesis and branch records are event-sourced; load their provenance
+        # directly from the durable events so trace inspection remains complete.
+        for stored in events:
+            for provenance_id in stored.event.provenance_ids:
+                record = self.store.get_provenance(provenance_id)
+                if record is not None:
+                    provenance[record.provenance_id] = record
 
         # Resolve provenance ancestors so a child task trace is self-contained
         # enough to inspect its input lineage without separately fetching IDs.
