@@ -135,6 +135,12 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     verification_status = payload.get("verification_status")
     if verification_status:
         parts.append(f"проверка={_STATUS_LABELS.get(str(verification_status), _clean(verification_status))}")
+    checked_hash = payload.get("checked_output_sha256")
+    if checked_hash:
+        parts.append(f"проверяемый_sha256={_short_hash(checked_hash)[:8]}")
+    evidence = payload.get("evidence")
+    if evidence:
+        parts.append(f"evidence={_truncate(_clean(evidence), 48)}")
     input_hash = payload.get("input_sha256")
     result_hash = payload.get("result_sha256") or payload.get("output_sha256")
     if input_hash:
