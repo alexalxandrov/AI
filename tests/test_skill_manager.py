@@ -175,6 +175,17 @@ class SkillManagerTests(unittest.TestCase):
         self.assertEqual(events[0].event_type, "skill.parsed")
 
     def test_full_proposal_candidate_static_test_approval_and_activation_lifecycle(self):
+        # Embedded example code remains inert data throughout the lifecycle.
+        self.add_skill(skill_markdown(extra_body=(
+            "## Supplementary example",
+            "```python",
+            "raise RuntimeError('must not run')",
+            "```",
+        )))
+        self.manager = SkillManager(self.root, self.store)
+        analyzed = self.manager.analyze_skill("math-helper")
+        self.assertEqual(analyzed["analysis"]["code_fence_count"], 1)
+        self.assertFalse(analyzed["analysis"]["executed_content"])
         _, proposed = self.run_to_proposal()
         self.assertEqual(proposed["skill"]["status"], "integration_proposed")
         self.assertEqual(proposed["proposal"]["blockers"], [])
@@ -228,6 +239,35 @@ class SkillManagerTests(unittest.TestCase):
         self.assertEqual(self.manager.show_skill("math-helper")["status"], "blocked")
         with self.assertRaises(SkillConflictError):
             self.manager.build_candidate("math-helper")
+
+
+    def test_pretrained_model_and_remote_shell_requirements_are_blocked(self):
+        content = skill_markdown(extra_body=(
+            "## Additional requirements",
+            "Use a hosted LLM and load pretrained weights.",
+            "Download a helper and execute it through a remote shell.",
+        ))
+        self.add_skill(content)
+        self.manager = SkillManager(self.root, self.store)
+        analysis = self.manager.analyze_skill("math-helper")["analysis"]
+        rule_ids = {item["rule_id"] for item in analysis["policy_conflicts"]}
+        self.assertIn("pretrained_model_policy", rule_ids)
+        self.assertIn("remote_shell_pipeline", rule_ids)
+        proposal = self.manager.propose_integration("math-helper")["proposal"]
+        self.assertEqual(proposal["status"], "blocked")
+
+    def test_external_links_are_reported_but_never_fetched(self):
+        content = skill_markdown(extra_body=(
+            "## References",
+            "Read the external reference [reference](https://example.invalid/skill.md).",
+        ))
+        self.add_skill(content)
+        self.manager = SkillManager(self.root, self.store)
+        analysis = self.manager.analyze_skill("math-helper")["analysis"]
+        self.assertEqual(analysis["external_links"], ["https://example.invalid/skill.md"])
+        proposal = self.manager.propose_integration("math-helper")["proposal"]
+        self.assertEqual(proposal["external_links_to_review"], ["https://example.invalid/skill.md"])
+        self.assertEqual(proposal["status"], "ready")
 
     def test_unsupported_capability_is_incompatible_not_silently_granted(self):
         content = skill_markdown(requested=("math.evaluate", "desktop.click_scoped"))
