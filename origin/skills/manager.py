@@ -314,6 +314,8 @@ def _extract_sections(body: str) -> tuple[dict[str, str], int, tuple[str, ...], 
         if current is not None:
             chunks[current].append(line)
 
+    if fence_marker is not None:
+        raise SkillManagerError("Markdown code fence открыт, но не закрыт.")
     if heading_count > MAX_SECTIONS:
         raise SkillManagerError("Слишком много Markdown-секций.")
     for name, lines in chunks.items():
