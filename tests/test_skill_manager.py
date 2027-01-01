@@ -512,6 +512,24 @@ class SkillManagerTests(unittest.TestCase):
         records = [item for item in self.manager.list_skills() if item["id"] == "versioned-skill"]
         self.assertEqual([item["version"] for item in records], ["1.0.0", "2.0.0"])
 
+
+    def test_max_length_skill_id_and_version_use_bounded_durable_identifiers(self):
+        long_id = "a" + ("b" * 63)
+        long_version = "1.2.3-" + ("a" * 58)
+        source = self.root / "long-id.md"
+        source.write_text(skill_markdown(skill_id=long_id, version=long_version), encoding="utf-8")
+        record = self.manager.import_skill(source)
+        self.assertEqual(record["id"], long_id)
+        self.assertEqual(record["version"], long_version)
+        expected_subject = skill_subject_id(long_id, long_version)
+        expected_correlation = skill_correlation_id(long_id, long_version)
+        self.assertLessEqual(len(expected_subject), 128)
+        self.assertLessEqual(len(expected_correlation), 128)
+        self.assertEqual(len(self.store.list_provenance(
+            subject_type="skill", subject_id=expected_subject,
+        )), 1)
+        self.assertEqual(len(self.store.list_events(correlation_id=expected_correlation)), 1)
+
     def test_manager_import_journal_failure_rolls_back_registry_and_inbox_file(self):
         source = self.root / "rollback-import.md"
         source.write_text(skill_markdown(skill_id="rollback-import"), encoding="utf-8")
