@@ -245,7 +245,8 @@ class WaylandAdapterTests(unittest.TestCase):
         self.assertEqual(calls["count"], 1)
         with self.assertRaisesRegex(CapabilityUnavailableError, "did not request"):
             adapter.observe_desktop()
-        self.assertEqual(calls["count"], 2)
+        # Observation does not repeat the passive probe or issue a portal Request.
+        self.assertEqual(calls["count"], 1)
 
     def test_wayland_does_not_assume_portal_when_session_bus_is_absent(self):
         env = DesktopEnvironment(
