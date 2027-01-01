@@ -264,7 +264,7 @@ class AgentCoordinatorTests(unittest.TestCase):
             if item.event.event_type == "agent.workflow_step_started"
             and item.event.payload.get("step_id") == "followup"
         )
-        self.assertLess(verification_event.payload["verifier_execution_id"] is not None, True)
+        self.assertIsNotNone(verification_event.payload["verifier_execution_id"])
         verification_sequence = next(
             item.sequence for item in streamed
             if item.event.event_type == "agent.workflow_verification_completed"
@@ -309,6 +309,7 @@ class AgentCoordinatorTests(unittest.TestCase):
     def test_required_executor_cannot_run_without_verifier_or_downstream_gate(self):
         plan = self.verified_plan(workflow_id="missing-verifier")
         plan["steps"] = [step for step in plan["steps"] if step["step_id"] != "verify"]
+        next(step for step in plan["steps"] if step["step_id"] == "followup")["depends_on"] = ["compute"]
         with self.assertRaisesRegex(AgentWorkflowError, "requires an independent verifier"):
             self.coordinator.execute(plan)
         self.assertEqual(self.store.list_events(correlation_id="missing-verifier"), ())
