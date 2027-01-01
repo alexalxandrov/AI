@@ -299,3 +299,23 @@
 - PR #25 merged: `b8861a3f3c336ca8440f2d88f06b240d988e25176dd20f7a64008e26704e1cc9`.
 - PR CI `53152601341`: Python 3.11–3.14 success; push CI `53152594502`: success; post-merge main CI `53152735363`: success.
 - Next: Independent Agent Verification v0. See `docs/NEXT_TASK.md`.
+
+
+## 2027-01-01 — Independent rational verifier capability (PR #27)
+- Добавлена закрытая capability `math.verify_rational` на отдельном `fractions.Fraction` oracle.
+- Результат содержит verdict passed/failed/inconclusive, checked output SHA-256, method ID и evidence.
+- Разделены статус исполнения verifier и verdict проверяемого утверждения: capability может корректно исполниться и вернуть failed/inconclusive, не маскируя его как passed.
+- Независимые VerificationRecord, provenance и durable event сохраняются.
+- PR #27 merged: `7467b81d51295386c36c96a9450d90ce6a4a9136809e56fb5566029313463519`; PR/push/post-merge CI success.
+
+## 2027-01-01 — Обязательный independent verifier gate (PR #28)
+- Добавлены workflow roles executor/verifier, `requires_verification` и `verifies`.
+- Обязательный executor требует ровно одного отдельного verifier с отдельной agent identity/version/candidate и непересекающимся набором capabilities.
+- Downstream шаги обязаны зависеть от verifier; ссылки `$meta` позволяют передавать точный output hash.
+- Координатор проверяет verdict, checked hash, evidence и method ID; сохраняет VerificationRecord и provenance.
+- Только passed открывает downstream; failed/inconclusive/malformed evidence блокируют workflow.
+- Русский TUI показывает verifier, verdict, hash и evidence.
+- Добавлены тесты на успех, failed/inconclusive, wrong hash, self-verification, отсутствующий verifier/gate, idempotent replay и stream.
+- PR #28 merged: `39439fa265a93d661a17526acdacfec216241f87ccf6a1b4b776a92dba7f9764`.
+- PR CI `53155890859`, push CI `53155888788`, post-merge main CI `53155969631`: success Python 3.11–3.14.
+- Next: Agent Planner & Explicit Approval Gate v0. См. `docs/NEXT_TASK.md`.
