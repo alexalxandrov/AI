@@ -61,6 +61,7 @@ _REQUIRED_SECTIONS = (
     "Tests",
     "Provenance requirements",
 )
+REQUIRED_SKILL_SECTIONS = _REQUIRED_SECTIONS
 _SECTION_ALIASES = {
     "purpose": "Purpose",
     "scope": "Scope",
@@ -1368,4 +1369,5 @@ __all__ = [
     "SkillNotFoundError",
     "SkillConflictError",
     "parse_skill_markdown",
+    "REQUIRED_SKILL_SECTIONS",
 ]
