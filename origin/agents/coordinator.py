@@ -502,7 +502,7 @@ class AgentCoordinator:
             None,
         )
         if started_record is None:
-            agent_pins: dict[str, dict[str, str]] = {}
+            agent_pins: dict[str, dict[str, Any]] = {}
             for step in ordered_steps:
                 agent_id = step["agent_id"]
                 if agent_id in agent_pins:
@@ -514,7 +514,26 @@ class AgentCoordinator:
                     "candidate_id": active["pointer"]["candidate_id"],
                     "version": active["pointer"]["version"],
                     "spec_sha256": active["artifact"]["spec_sha256"],
+                    "capability_ids": sorted(
+                        item["capability_id"] for item in active["artifact"]["spec"]["capabilities"]
+                    ),
                 }
+            by_id = {step["step_id"]: step for step in ordered_steps}
+            for verifier_step in ordered_steps:
+                if verifier_step["role"] != "verifier":
+                    continue
+                target_step = by_id[verifier_step["verifies"]]
+                target_pin = agent_pins[target_step["agent_id"]]
+                verifier_pin = agent_pins[verifier_step["agent_id"]]
+                if (
+                    verifier_step["agent_id"] == target_step["agent_id"]
+                    or verifier_pin["candidate_id"] == target_pin["candidate_id"]
+                    or verifier_pin["spec_sha256"] == target_pin["spec_sha256"]
+                    or not set(verifier_pin["capability_ids"]).isdisjoint(target_pin["capability_ids"])
+                ):
+                    raise AgentWorkflowError(
+                        f"Verifier {verifier_step['step_id']!r} must use a distinct agent and disjoint capability set."
+                    )
             self._publish(
                 workflow_id, "agent.workflow_started", "start",
                 f"Координатор: начат сценарий «{normalized['title']}».",
@@ -532,7 +551,23 @@ class AgentCoordinator:
                 raise AgentWorkflowError("Stored workflow start event has no valid agent version pins.")
 
         outputs: dict[str, dict[str, Any]] = {}
+        metadata: dict[str, dict[str, Any]] = {}
         step_results: list[AgentWorkflowStepResult] = []
+        verified_targets = {
+            event.payload.get("target_step_id")
+            for event in prior_events
+            if event.event_type == "agent.workflow_verification_completed"
+        }
+        verification_events = {
+            event.payload.get("target_step_id"): event
+            for event in prior_events
+            if event.event_type in {
+                "agent.workflow_verification_completed",
+                "agent.workflow_verification_failed",
+                "agent.workflow_verification_inconclusive",
+            }
+        }
+        by_id = {step["step_id"]: step for step in ordered_steps}
         for step in ordered_steps:
             step_id = step["step_id"]
             existing_step = next(
@@ -543,9 +578,26 @@ class AgentCoordinator:
             )
             if existing_step is not None:
                 restored = self._step_result(existing_step)
+                verification_event = verification_events.get(step_id)
+                if verification_event is not None:
+                    restored = replace(
+                        restored,
+                        verification_status=verification_event.payload.get("verdict"),
+                        verification_independent=True,
+                    )
                 step_results.append(restored)
                 if restored.output is not None:
                     outputs[step_id] = dict(restored.output)
+                metadata[step_id] = {
+                    "output_sha256": existing_step.payload.get("output_sha256"),
+                    "agent_id": existing_step.payload.get("agent_id"),
+                    "agent_version": existing_step.payload.get("agent_version"),
+                    "candidate_id": existing_step.payload.get("candidate_id"),
+                    "spec_sha256": existing_step.payload.get("spec_sha256"),
+                    "execution_id": existing_step.payload.get("execution_id"),
+                    "task_id": existing_step.payload.get("task_id"),
+                    "capability_ids": existing_step.payload.get("capability_ids", ()),
+                }
                 continue
 
             prior_failure = next(
@@ -589,7 +641,7 @@ class AgentCoordinator:
                 )
 
             try:
-                resolved_inputs = _resolve_references(step["inputs"], outputs)
+                resolved_inputs = _resolve_references(step["inputs"], outputs, metadata)
             except AgentWorkflowError as exc:
                 failed = AgentWorkflowStepResult(
                     step_id=step_id, agent_id=step["agent_id"], status="failed",
@@ -620,6 +672,8 @@ class AgentCoordinator:
                     {
                         "workflow_id": workflow_id, "plan_sha256": plan_sha256,
                         "step_id": step_id, "agent_id": step["agent_id"],
+                        "role": step["role"], "verifies": step["verifies"],
+                        "requires_verification": step["requires_verification"],
                         "depends_on": step["depends_on"], "input_sha256": input_sha256,
                         "agent_version": pin["version"], "candidate_id": pin["candidate_id"],
                         "spec_sha256": pin["spec_sha256"], "status": "running",
