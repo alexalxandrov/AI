@@ -74,20 +74,21 @@ def _timestamp(value: Any) -> str:
     return _clean(value)[:24] or "время неизвестно"
 
 
-def format_event(sequence: int, event: Any, *, width: int = 120) -> str:
+def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     """Format one durable event using only its persisted fields."""
     payload = dict(getattr(event, "payload", {}) or {})
     event_type = _clean(getattr(event, "event_type", "event"))
     label = _EVENT_LABELS.get(event_type, "СОБЫТИЕ")
+    short_type = event_type.rsplit(".", 1)[-1] if label != "СОБЫТИЕ" else event_type
     parts = [f"[{sequence:05d} {_timestamp(getattr(event, 'occurred_at', '?'))}]",
-             f"[{label}]", event_type]
+             f"[{label}]", short_type]
     node_id = payload.get("node_id")
     capability = payload.get("capability_id") or payload.get("capability")
     version = payload.get("version") or payload.get("capability_version")
     if node_id:
         parts.append(f"узел={_clean(node_id)}")
     if capability:
-        suffix = f" v{_clean(version)}" if version else ""
+        suffix = f"@{_clean(version)}" if version else ""
         parts.append(f"механизм={_clean(capability)}{suffix}")
     status = payload.get("operation_status")
     if status:
@@ -98,9 +99,9 @@ def format_event(sequence: int, event: Any, *, width: int = 120) -> str:
     input_hash = payload.get("input_sha256")
     result_hash = payload.get("result_sha256")
     if input_hash:
-        parts.append(f"вход={_short_hash(input_hash)}")
+        parts.append(f"вход={_short_hash(input_hash)[:8]}")
     if result_hash:
-        parts.append(f"результат={_short_hash(result_hash)}")
+        parts.append(f"выход={_short_hash(result_hash)[:8]}")
     message = _clean(getattr(event, "message", "") or "")
     line = " ".join(parts)
     if message:
@@ -144,7 +145,7 @@ def render_graph(
     operations: Iterable[Any] = (),
     verifications: Iterable[Any] = (),
     *,
-    width: int = 120,
+    width: int = 180,
 ) -> list[str]:
     """Render DAG nodes in deterministic topological order with real audit states."""
     operation_by_node = {
