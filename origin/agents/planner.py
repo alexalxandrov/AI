@@ -1,0 +1,619 @@
+"""Deterministic agent routing and explicit approval for typed task recipes."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from enum import Enum
+from threading import RLock
+from typing import Any
+from uuid import NAMESPACE_URL, uuid5
+
+from ..core.events import DurableEventBus
+from ..core.models import EventRecord, ProvenanceRecord, ProvenanceType
+from ..core.reasoning import StreamEvent
+from ..core.storage import SQLiteStore
+from .coordinator import AgentCoordinator, AgentWorkflowResult, AgentWorkflowStatus
+from .factory import AgentFactory, AgentFactoryError, CandidateStatus
+
+
+AGENT_PLANNER_VERSION = "0.1.0"
+MAX_PLAN_REQUEST_BYTES = 16_384
+MAX_ACTIVE_CANDIDATES = 64
+_AUTONOMY_ORDER = {"A0": 0, "A1": 1, "A2": 2, "A3": 3}
+
+
+class AgentPlannerError(RuntimeError):
+    """Invalid typed task request, proposal state or approval."""
+
+
+class AgentPlanStatus(str, Enum):
+    PROPOSED = "proposed"
+    BLOCKED = "blocked"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class AgentPlanProposal:
+    proposal_id: str
+    request_sha256: str
+    plan_sha256: str | None
+    status: AgentPlanStatus
+    plan: Mapping[str, Any] | None
+    selections: tuple[Mapping[str, Any], ...] = ()
+    missing_capabilities: tuple[str, ...] = ()
+    rejections: tuple[Mapping[str, Any], ...] = ()
+    rationale: str = ""
+    duplicate: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "proposal_id": self.proposal_id,
+            "request_sha256": self.request_sha256,
+            "plan_sha256": self.plan_sha256,
+            "status": self.status.value,
+            "plan": _thaw(self.plan) if self.plan is not None else None,
+            "selections": [_thaw(item) for item in self.selections],
+            "missing_capabilities": list(self.missing_capabilities),
+            "rejections": [_thaw(item) for item in self.rejections],
+            "rationale": self.rationale,
+            "duplicate": self.duplicate,
+        }
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
+
+
+def _stable_id(kind: str, value: str) -> str:
+    return str(uuid5(NAMESPACE_URL, f"origin-agent-planner:{kind}:{value}"))
+
+
+def _thaw(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw(item) for item in value]
+    if isinstance(value, list):
+        return [_thaw(item) for item in value]
+    return value
+
+
+def _text(value: Any, field: str, maximum: int) -> str:
+    if not isinstance(value, str) or not value.strip() or value != value.strip() or len(value) > maximum:
+        raise AgentPlannerError(f"{field} must be a non-empty trimmed string (max {maximum}).")
+    return value
+
+
+def _normalise_request(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, Mapping):
+        raise AgentPlannerError("Task request must be a JSON object.")
+    allowed = {"request_id", "task_type", "title", "inputs", "requires_verification"}
+    if set(raw) - allowed or not {"task_type", "title", "inputs"} <= set(raw):
+        raise AgentPlannerError("Task request has unknown or missing fields.")
+    request_id = raw.get("request_id")
+    if request_id is not None:
+        request_id = _text(request_id, "request_id", 64)
+    task_type = _text(raw["task_type"], "task_type", 64)
+    if task_type != "math.evaluate":
+        raise AgentPlannerError("Planner v0 supports only the typed task_type 'math.evaluate'.")
+    title = _text(raw["title"], "title", 160)
+    inputs = raw["inputs"]
+    if not isinstance(inputs, Mapping) or set(inputs) != {"expression"}:
+        raise AgentPlannerError("math.evaluate inputs must contain exactly one field: expression.")
+    expression = _text(inputs["expression"], "inputs.expression", 4096)
+    requires_verification = raw.get("requires_verification", True)
+    if not isinstance(requires_verification, bool):
+        raise AgentPlannerError("requires_verification must be boolean.")
+    normalized = {
+        "task_type": task_type,
+        "title": title,
+        "inputs": {"expression": expression},
+        "requires_verification": requires_verification,
+    }
+    if request_id is not None:
+        normalized["request_id"] = request_id
+    if len(_canonical(normalized).encode("utf-8")) > MAX_PLAN_REQUEST_BYTES:
+        raise AgentPlannerError("Task request exceeds the configured size limit.")
+    return normalized
+
+
+def _executor_operations() -> list[dict[str, Any]]:
+    return [{
+        "node_id": "calculate",
+        "capability": "math.evaluate",
+        "arguments": {"expression": {"$input": "expression"}},
+    }]
+
+
+def _executor_bindings() -> dict[str, Any]:
+    return {
+        "numerator": {"$ref": "calculate", "path": ["numerator"]},
+        "denominator": {"$ref": "calculate", "path": ["denominator"]},
+    }
+
+
+def _verifier_operations() -> list[dict[str, Any]]:
+    return [{
+        "node_id": "verify_rational",
+        "capability": "math.verify_rational",
+        "arguments": {
+            "expression": {"$input": "expression"},
+            "numerator": {"$input": "numerator"},
+            "denominator": {"$input": "denominator"},
+            "output_sha256": {"$input": "output_sha256"},
+        },
+    }]
+
+
+def _verifier_bindings() -> dict[str, Any]:
+    return {
+        "verdict": {"$ref": "verify_rational", "path": ["verdict"]},
+        "checked_output_sha256": {"$ref": "verify_rational", "path": ["checked_output_sha256"]},
+        "evidence": {"$ref": "verify_rational", "path": ["evidence"]},
+        "method_id": {"$ref": "verify_rational", "path": ["method_id"]},
+    }
+
+
+class AgentPlanner:
+    """Select active agents for a bounded typed recipe, then require explicit approval."""
+
+    def __init__(
+        self,
+        root: str,
+        store: SQLiteStore,
+        *,
+        factory: AgentFactory | None = None,
+        coordinator: AgentCoordinator | None = None,
+    ) -> None:
+        self.root = root
+        self.store = store
+        self.factory = factory or AgentFactory(root, store)
+        self.coordinator = coordinator or AgentCoordinator(root, store, factory=self.factory)
+        self.events = DurableEventBus(store)
+        self._lock = RLock()
+
+    def _publish(
+        self,
+        proposal_id: str,
+        event_type: str,
+        key: str,
+        message: str,
+        payload: Mapping[str, Any],
+        *,
+        provenance: ProvenanceRecord | None = None,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> EventRecord:
+        event = EventRecord(
+            component="agent_planner",
+            event_type=event_type,
+            event_id=_stable_id(event_type, f"{proposal_id}:{key}"),
+            occurred_at=_now(),
+            correlation_id=proposal_id,
+            message=message,
+            payload=dict(payload),
+            provenance_ids=(provenance.provenance_id,) if provenance is not None else (),
+        )
+        with self.store.transaction():
+            if provenance is not None:
+                self.store.save_provenance(provenance)
+            receipt = self.events.publish(event)
+        if on_event is not None:
+            on_event(StreamEvent(receipt.sequence, event))
+        return event
+
+    def _active_candidates(
+        self,
+        capability_id: str,
+        *,
+        sample_inputs: Mapping[str, Any],
+        operations: list[Mapping[str, Any]],
+        sample_output: Mapping[str, Any],
+    ) -> tuple[list[tuple[Any, dict[str, Any], set[str]]], list[dict[str, str]]]:
+        matches: list[tuple[Any, dict[str, Any], set[str]]] = []
+        rejections: list[dict[str, str]] = []
+        candidates = self.factory.list_candidates()
+        if len(candidates) > MAX_ACTIVE_CANDIDATES:
+            raise AgentPlannerError("Active candidate registry exceeds planner v0 limit.")
+        for candidate in candidates:
+            if candidate.status is not CandidateStatus.ACTIVE:
+                continue
+            capability_ids = {item.capability_id for item in candidate.spec.capabilities}
+            if capability_id not in capability_ids:
+                continue
+            active = self.factory.get_active_agent(candidate.spec.agent_id)
+            if (
+                active is None
+                or active["pointer"]["candidate_id"] != candidate.candidate_id
+                or active["artifact"]["spec_sha256"] != candidate.spec.spec_sha256
+            ):
+                rejections.append({
+                    "candidate_id": candidate.candidate_id,
+                    "agent_id": candidate.spec.agent_id,
+                    "reason": "active pointer does not match the immutable candidate",
+                })
+                continue
+            try:
+                self.factory.prepare_execution_request(
+                    candidate.spec.agent_id, sample_inputs, operations, title="Planner contract preflight",
+                )
+                self.factory.validate_agent_output(candidate.spec.agent_id, sample_output)
+            except AgentFactoryError as exc:
+                rejections.append({
+                    "candidate_id": candidate.candidate_id,
+                    "agent_id": candidate.spec.agent_id,
+                    "reason": f"{type(exc).__name__}: {str(exc)[:300]}",
+                })
+                continue
+            matches.append((candidate, active, capability_ids))
+        matches.sort(key=lambda item: (
+            _AUTONOMY_ORDER.get(item[0].spec.autonomy_level, 99),
+            item[0].spec.agent_id,
+            item[0].candidate_id,
+        ))
+        return matches, rejections
+
+    def _build_proposal(
+        self, request: Mapping[str, Any], proposal_id: str, request_sha256: str,
+    ) -> tuple[dict[str, Any] | None, str | None, list[dict[str, Any]], list[str], list[dict[str, str]], str]:
+        executor_inputs = dict(request["inputs"])
+        executor_ops = _executor_operations()
+        executor_sample_output = {"numerator": 0, "denominator": 1}
+        executors, executor_rejections = self._active_candidates(
+            "math.evaluate",
+            sample_inputs=executor_inputs,
+            operations=executor_ops,
+            sample_output=executor_sample_output,
+        )
+        rejections = list(executor_rejections)
+        if not executors:
+            return None, None, [], ["math.evaluate"], rejections, (
+                "Нет активного агента с capability math.evaluate и совместимыми input/output contracts."
+            )
+
+        selected: list[tuple[str, Any, dict[str, Any], set[str], str]] = []
+        missing: list[str] = []
+        if request["requires_verification"]:
+            verifier_inputs = {
+                "expression": request["inputs"]["expression"],
+                "numerator": 0,
+                "denominator": 1,
+                "output_sha256": "0" * 64,
+            }
+            verifier_ops = _verifier_operations()
+            verifier_sample_output = {
+                "verdict": "passed",
+                "checked_output_sha256": "0" * 64,
+                "evidence": "sample verifier evidence",
+                "method_id": "stdlib_fraction_oracle.v1",
+            }
+            verifiers, verifier_rejections = self._active_candidates(
+                "math.verify_rational",
+                sample_inputs=verifier_inputs,
+                operations=verifier_ops,
+                sample_output=verifier_sample_output,
+            )
+            rejections.extend(verifier_rejections)
+            pair = next(
+                (
+                    (executor, verifier)
+                    for executor in executors
+                    for verifier in verifiers
+                    if executor[0].spec.agent_id != verifier[0].spec.agent_id
+                    and executor[0].candidate_id != verifier[0].candidate_id
+                    and executor[0].spec.spec_sha256 != verifier[0].spec.spec_sha256
+                    and executor[2].isdisjoint(verifier[2])
+                ),
+                None,
+            )
+            if pair is None:
+                missing.append("independent_verifier_pair")
+                return None, None, [], missing, rejections, (
+                    "Не найден отдельный активный verifier с непересекающейся capability."
+                )
+            selected.append(("compute", *pair[0], "Исполнитель: активный агент объявляет math.evaluate; контракты прошли preflight."))
+            selected.append(("verify", *pair[1], "Верификатор: отдельный агент с capability math.verify_rational и независимым методом."))
+        else:
+            executor = executors[0]
+            selected.append(("compute", *executor, "Исполнитель: минимальный autonomy level среди совместимых активных агентов."))
+
+        workflow_id = "workflow_" + proposal_id.removeprefix("proposal_")
+        steps: list[dict[str, Any]] = []
+        if request["requires_verification"]:
+            steps.append({
+                "step_id": "verify",
+                "agent_id": selected[1][1].spec.agent_id,
+                "role": "verifier",
+                "verifies": "compute",
+                "depends_on": ["compute"],
+                "inputs": {
+                    "expression": request["inputs"]["expression"],
+                    "numerator": {"$workflow_ref": "compute", "path": ["numerator"]},
+                    "denominator": {"$workflow_ref": "compute", "path": ["denominator"]},
+                    "output_sha256": {"$workflow_ref": "compute", "path": ["$meta", "output_sha256"]},
+                },
+                "operations": _verifier_operations(),
+                "output_bindings": _verifier_bindings(),
+            })
+        steps.append({
+            "step_id": "compute",
+            "agent_id": selected[0][1].spec.agent_id,
+            "requires_verification": request["requires_verification"],
+            "inputs": executor_inputs,
+            "operations": executor_ops,
+            "output_bindings": _executor_bindings(),
+        })
+        plan = {"workflow_id": workflow_id, "title": request["title"], "steps": steps}
+        selections = []
+        for step_id, candidate, active, capability_ids, rationale in selected:
+            selections.append({
+                "step_id": step_id,
+                "agent_id": candidate.spec.agent_id,
+                "candidate_id": candidate.candidate_id,
+                "version": candidate.spec.version,
+                "spec_sha256": candidate.spec.spec_sha256,
+                "capability_ids": sorted(capability_ids),
+                "autonomy_level": candidate.spec.autonomy_level,
+                "rationale": rationale,
+            })
+        rationale = (
+            "План построен по типизированной recipe math.evaluate; активные версии закреплены. "
+            + ("Добавлен обязательный отдельный verifier gate." if request["requires_verification"]
+               else "Независимая проверка отключена по запросу.")
+        )
+        return plan, _digest(plan), selections, missing, rejections, rationale
+
+    def _proposal_from_events(self, proposal_id: str, events: tuple[EventRecord, ...], *, duplicate: bool = False) -> AgentPlanProposal:
+        start = next(
+            (
+                event for event in events
+                if event.event_type in {"agent.plan_proposed", "agent.plan_blocked"}
+            ),
+            None,
+        )
+        if start is None:
+            raise AgentPlannerError(f"Proposal {proposal_id!r} does not exist.")
+        payload = start.payload
+        status = (
+            AgentPlanStatus.BLOCKED if start.event_type == "agent.plan_blocked"
+            else AgentPlanStatus.PROPOSED
+        )
+        for event in events:
+            if event.event_type == "agent.plan_approved":
+                status = AgentPlanStatus.APPROVED
+            elif event.event_type == "agent.plan_rejected":
+                status = AgentPlanStatus.REJECTED
+            elif event.event_type == "agent.plan_execution_started":
+                status = AgentPlanStatus.RUNNING
+            elif event.event_type == "agent.plan_completed":
+                status = AgentPlanStatus.COMPLETED
+            elif event.event_type == "agent.plan_failed":
+                status = AgentPlanStatus.FAILED
+        return AgentPlanProposal(
+            proposal_id=proposal_id,
+            request_sha256=payload["request_sha256"],
+            plan_sha256=payload.get("plan_sha256"),
+            status=status,
+            plan=payload.get("plan"),
+            selections=tuple(payload.get("selections", ())),
+            missing_capabilities=tuple(payload.get("missing_capabilities", ())),
+            rejections=tuple(payload.get("rejections", ())),
+            rationale=payload.get("rationale", ""),
+            duplicate=duplicate,
+        )
+
+    def get_proposal(self, proposal_id: str) -> AgentPlanProposal:
+        if not isinstance(proposal_id, str) or not proposal_id.startswith("proposal_"):
+            raise AgentPlannerError("Invalid proposal_id.")
+        return self._proposal_from_events(
+            proposal_id, self.store.list_events(correlation_id=proposal_id),
+        )
+
+    def propose(
+        self,
+        request: Mapping[str, Any],
+        *,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> AgentPlanProposal:
+        normalized = _normalise_request(request)
+        request_sha256 = _digest(normalized)
+        request_key = normalized.get("request_id", request_sha256)
+        proposal_id = "proposal_" + hashlib.sha256(request_key.encode("utf-8")).hexdigest()[:24]
+        with self._lock:
+            existing_events = self.store.list_events(correlation_id=proposal_id)
+            if existing_events:
+                existing = self._proposal_from_events(proposal_id, existing_events, duplicate=True)
+                if existing.request_sha256 != request_sha256:
+                    raise AgentPlannerError("request_id is already bound to different immutable task content.")
+                return existing
+            plan, plan_sha256, selections, missing, rejections, rationale = self._build_proposal(
+                normalized, proposal_id, request_sha256,
+            )
+            blocked = plan is None
+            provenance = ProvenanceRecord(
+                subject_type="agent_plan_proposal",
+                subject_id=proposal_id,
+                origin_type=ProvenanceType.USER_INPUT,
+                source=f"typed_task_request:{request_sha256}",
+                provenance_id=_stable_id("proposal_provenance", proposal_id),
+                method="AgentPlanner.propose",
+                method_version=AGENT_PLANNER_VERSION,
+                artifact_sha256=plan_sha256 or request_sha256,
+                details={
+                    "request_sha256": request_sha256,
+                    "task_type": normalized["task_type"],
+                    "selected_agent_ids": [item["agent_id"] for item in selections],
+                    "missing_capabilities": missing,
+                },
+                created_at=_now(),
+            )
+            event_type = "agent.plan_blocked" if blocked else "agent.plan_proposed"
+            self._publish(
+                proposal_id, event_type, "proposal",
+                "План заблокирован: отсутствуют совместимые активные агенты."
+                if blocked else "Сформировано предложение workflow; требуется явное одобрение.",
+                {
+                    "proposal_id": proposal_id,
+                    "request_sha256": request_sha256,
+                    "task_type": normalized["task_type"],
+                    "title": normalized["title"],
+                    "plan": plan,
+                    "plan_sha256": plan_sha256,
+                    "selections": selections,
+                    "missing_capabilities": missing,
+                    "rejections": rejections,
+                    "rationale": rationale,
+                    "status": "blocked" if blocked else "proposed",
+                },
+                provenance=provenance,
+                on_event=on_event,
+            )
+            return self.get_proposal(proposal_id)
+
+    def approve(
+        self,
+        proposal_id: str,
+        *,
+        approved_by: str,
+        note: str = "Explicit user approval.",
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> AgentPlanProposal:
+        actor = _text(approved_by, "approved_by", 128)
+        approval_note = _text(note, "note", 500)
+        with self._lock:
+            proposal = self.get_proposal(proposal_id)
+            if proposal.status is AgentPlanStatus.APPROVED:
+                return replace(proposal, duplicate=True)
+            if proposal.status is not AgentPlanStatus.PROPOSED or proposal.plan is None:
+                raise AgentPlannerError(f"Proposal cannot be approved from status {proposal.status.value}.")
+            if _digest(proposal.plan) != proposal.plan_sha256:
+                raise AgentPlannerError("Proposal plan hash does not match its immutable contents.")
+            provenance = ProvenanceRecord(
+                subject_type="agent_plan_approval",
+                subject_id=proposal_id,
+                origin_type=ProvenanceType.USER_INPUT,
+                source=f"approved_by:{actor}",
+                provenance_id=_stable_id("approval_provenance", proposal_id),
+                method="AgentPlanner.approve",
+                method_version=AGENT_PLANNER_VERSION,
+                parent_ids=(_stable_id("proposal_provenance", proposal_id),),
+                artifact_sha256=proposal.plan_sha256,
+                details={"approved_by": actor, "note": approval_note, "plan_sha256": proposal.plan_sha256},
+                created_at=_now(),
+            )
+            self._publish(
+                proposal_id, "agent.plan_approved", "approval",
+                f"План одобрен: {actor}. Исполнение ещё не началось.",
+                {
+                    "proposal_id": proposal_id, "approved_by": actor,
+                    "note": approval_note, "plan_sha256": proposal.plan_sha256,
+                    "status": "approved",
+                },
+                provenance=provenance, on_event=on_event,
+            )
+            return self.get_proposal(proposal_id)
+
+    def reject(
+        self,
+        proposal_id: str,
+        *,
+        rejected_by: str,
+        reason: str,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> AgentPlanProposal:
+        actor = _text(rejected_by, "rejected_by", 128)
+        rejection_reason = _text(reason, "reason", 500)
+        with self._lock:
+            proposal = self.get_proposal(proposal_id)
+            if proposal.status is AgentPlanStatus.REJECTED:
+                return replace(proposal, duplicate=True)
+            if proposal.status is not AgentPlanStatus.PROPOSED:
+                raise AgentPlannerError(f"Proposal cannot be rejected from status {proposal.status.value}.")
+            self._publish(
+                proposal_id, "agent.plan_rejected", "rejection",
+                f"План отклонён: {actor}.",
+                {
+                    "proposal_id": proposal_id, "rejected_by": actor,
+                    "reason": rejection_reason, "plan_sha256": proposal.plan_sha256,
+                    "status": "rejected",
+                },
+                on_event=on_event,
+            )
+            return self.get_proposal(proposal_id)
+
+    def execute_approved(
+        self,
+        proposal_id: str,
+        *,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> AgentWorkflowResult:
+        with self._lock:
+            proposal = self.get_proposal(proposal_id)
+            if proposal.status not in {AgentPlanStatus.APPROVED, AgentPlanStatus.RUNNING,
+                                       AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED}:
+                raise AgentPlannerError(
+                    f"Execution requires explicit approval; current status is {proposal.status.value}."
+                )
+            if proposal.plan is None or _digest(proposal.plan) != proposal.plan_sha256:
+                raise AgentPlannerError("Approved plan is missing or its hash has changed.")
+            if proposal.status in {AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED}:
+                return self.coordinator.execute(proposal.plan, on_event=on_event)
+            existing = self.store.list_events(correlation_id=proposal_id)
+            if not any(event.event_type == "agent.plan_execution_started" for event in existing):
+                self._publish(
+                    proposal_id, "agent.plan_execution_started", "execution-start",
+                    "Одобренный неизменённый план передан AgentCoordinator.",
+                    {"proposal_id": proposal_id, "plan_sha256": proposal.plan_sha256, "status": "running"},
+                    on_event=on_event,
+                )
+            try:
+                result = self.coordinator.execute(proposal.plan, on_event=on_event)
+            except Exception as exc:
+                self._publish(
+                    proposal_id, "agent.plan_failed", "execution-terminal",
+                    f"Исполнение плана завершилось ошибкой: {type(exc).__name__}.",
+                    {
+                        "proposal_id": proposal_id, "plan_sha256": proposal.plan_sha256,
+                        "status": "failed", "error_type": type(exc).__name__,
+                        "error": str(exc)[:1000],
+                    },
+                    on_event=on_event,
+                )
+                raise
+            event_type = (
+                "agent.plan_completed"
+                if result.status is AgentWorkflowStatus.SUCCEEDED else "agent.plan_failed"
+            )
+            self._publish(
+                proposal_id, event_type, "execution-terminal",
+                "Одобренный план выполнен." if event_type == "agent.plan_completed"
+                else "Одобренный план завершился ошибкой.",
+                {
+                    "proposal_id": proposal_id, "plan_sha256": proposal.plan_sha256,
+                    "workflow_id": result.workflow_id, "workflow_status": result.status.value,
+                    "status": "completed" if event_type == "agent.plan_completed" else "failed",
+                },
+                on_event=on_event,
+            )
+            return result
+
+
+__all__ = [
+    "AGENT_PLANNER_VERSION", "AgentPlanProposal", "AgentPlanStatus",
+    "AgentPlanner", "AgentPlannerError",
+]
