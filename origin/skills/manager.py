@@ -591,6 +591,10 @@ class SkillManager:
                     "actor": actor,
                     "skill_sha256": updated["sha256"],
                     "proposal_sha256": updated.get("proposal_sha256"),
+                    "analysis_sha256": updated.get("analysis", {}).get("analysis_sha256")
+                    if isinstance(updated.get("analysis"), dict) else None,
+                    "test_report_sha256": _sha256(_canonical(updated["test_report"]).encode("utf-8"))
+                    if isinstance(updated.get("test_report"), dict) else None,
                     "candidate_id": updated.get("candidate_id"),
                 },
             )
@@ -812,6 +816,7 @@ class SkillManager:
             "policy_conflicts": conflicts,
         }
         analysis["analysis_input_sha256"] = _sha256(_canonical(proposal_input).encode("utf-8"))
+        analysis["analysis_sha256"] = _sha256(_canonical(analysis).encode("utf-8"))
         updated = self._transition(
             record, "parsed",
             event_type="skill.parsed",
@@ -827,8 +832,15 @@ class SkillManager:
             raise SkillConflictError("Сначала выполните skills analyze; ожидается статус parsed.")
         raw, _ = self._source_bytes(record)
         analysis = record["analysis"]
-        if analysis.get("skill_sha256") != _sha256(raw):
-            raise SkillConflictError("Исходный Skill изменился после анализа.")
+        analysis_unhashed = {
+            key: value for key, value in analysis.items() if key != "analysis_sha256"
+        }
+        if (
+            analysis.get("skill_sha256") != _sha256(raw)
+            or analysis.get("analysis_sha256")
+            != _sha256(_canonical(analysis_unhashed).encode("utf-8"))
+        ):
+            raise SkillConflictError("Analysis report or source Skill changed after analysis.")
         blockers: list[str] = []
         if analysis["missing_required_sections"]:
             blockers.append("required_sections_missing")
@@ -845,6 +857,7 @@ class SkillManager:
             "version": record["version"],
             "skill_sha256": record["sha256"],
             "analysis_id": analysis["analysis_id"],
+            "analysis_sha256": analysis["analysis_sha256"],
             "requested_capabilities": analysis["requested_capabilities"],
             "declared_language": analysis["language"],
             "declared_compatibility": analysis["compatibility"],
@@ -935,6 +948,7 @@ class SkillManager:
             "skill_sha256": record["sha256"],
             "proposal_id": record["proposal_id"],
             "proposal_sha256": record["proposal_sha256"],
+            "analysis_sha256": proposal["analysis_sha256"],
             "capability_refs": proposal["available_capabilities"],
             "sections": record["analysis"]["sections_present"],
             "artifact_type": "declarative_skill_candidate",
@@ -989,6 +1003,7 @@ class SkillManager:
             or proposal.get("skill_id") != record.get("id")
             or proposal.get("version") != record.get("version")
             or proposal.get("skill_sha256") != record.get("sha256")
+            or proposal.get("analysis_sha256") != record.get("analysis", {}).get("analysis_sha256")
             or proposal.get("status") != "ready"
             or proposal.get("blockers")
         ):
@@ -1024,6 +1039,7 @@ class SkillManager:
             or candidate.get("skill_sha256") != record.get("sha256")
             or candidate.get("proposal_id") != record.get("proposal_id")
             or candidate.get("proposal_sha256") != record.get("proposal_sha256")
+            or candidate.get("analysis_sha256") != proposal.get("analysis_sha256")
             or candidate.get("capability_refs") != proposal.get("available_capabilities")
             or candidate.get("sections") != record.get("analysis", {}).get("sections_present")
             or not isinstance(snapshot, dict)
