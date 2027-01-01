@@ -138,6 +138,8 @@ class AgentCoordinatorTests(unittest.TestCase):
         completed = [event for event in events if event.event_type == "agent.workflow_step_completed"]
         self.assertEqual([event.payload["step_id"] for event in completed], ["compute", "followup"])
         self.assertEqual(completed[1].payload["depends_on"], ["compute"])
+        self.assertFalse(completed[0].payload["verification_independent"])
+        self.assertFalse(completed[1].payload["verification_independent"])
         self.assertEqual(len(self.store.list_provenance(subject_type="agent_workflow_step")), 2)
 
     def test_completed_workflow_is_idempotent_and_replayed_from_durable_events(self):
