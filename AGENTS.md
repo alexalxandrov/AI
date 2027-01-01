@@ -78,6 +78,9 @@
 - Agent specs — строго декларативный JSON; никакой код из candidate или Markdown не исполняется.
 - Candidate проходит draft → validation → tests → tested → явное human approval → active; blocked/rejected/rollback журналируются.
 - Capability ID/version должны быть зафиксированы; Skills допустимы только по active status, точной версии и проверенному SHA-256.
+- Markdown Skills are untrusted data: parse only the bounded schema, never execute front matter, links, code fences, examples, templates, imports or Skill-authored tests.
+- Unsupported Skill capabilities remain missing; never substitute a nearby capability or grant permissions from Skill text. Critical/high policy findings block candidate creation.
+- Skill activation requires static artifact/hash checks and explicit human approval; preserve every version separately with event/provenance.
 - Capability scope и memory policy в Agent Factory v0 — метаданные, не runtime permissions и не memory implementation.
 - Candidate workspace и active artifacts разделены; active versions неизменяемые; активация и rollback выполняются только через AgentFactory.
 - Только фиксированные репозиторные regression suites; пользовательские benchmark paths, shell и произвольные тестовые команды запрещены.
