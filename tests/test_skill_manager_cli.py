@@ -117,5 +117,25 @@ class SkillManagerCliTests(unittest.TestCase):
             report = json.loads(selected.getvalue())
             self.assertEqual(report["version"], "2.0.0")
 
+
+    def test_cli_validate_reports_missing_required_sections_without_executing_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "incomplete-skill.md"
+            source.write_text(
+                cli_markdown().replace("## Verification\nИспользовать результат capability verifier.\n", ""),
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = origin_main.main([
+                    "--root", str(root), "skills", "validate", str(source),
+                ])
+            self.assertEqual(code, 1)
+            report = json.loads(output.getvalue())
+            self.assertIn("Verification", report["missing_required_sections"])
+            self.assertTrue(report["untrusted_content"])
+            self.assertFalse(report["executed_content"])
+
 if __name__ == "__main__":
     unittest.main()

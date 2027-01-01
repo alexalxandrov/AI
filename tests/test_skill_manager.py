@@ -340,6 +340,23 @@ class SkillManagerTests(unittest.TestCase):
 
 
 
+
+    def test_durable_import_marker_requires_a_matching_sqlite_import_event(self):
+        registry_path = self.root / "skills" / "registry.json"
+        records = json.loads(registry_path.read_text(encoding="utf-8"))
+        records[0]["durable_import"] = True
+        registry_path.write_text(json.dumps(records), encoding="utf-8")
+        with self.assertRaisesRegex(SkillConflictError, "Durable Skill import event is missing"):
+            self.manager.show_skill("math-helper")
+
+    def test_registry_durable_import_marker_must_be_a_boolean(self):
+        registry_path = self.root / "skills" / "registry.json"
+        records = json.loads(registry_path.read_text(encoding="utf-8"))
+        records[0]["durable_import"] = "false"
+        registry_path.write_text(json.dumps(records), encoding="utf-8")
+        with self.assertRaisesRegex(SkillManagerError, "некорректные поля"):
+            self.manager.list_skills()
+
     def test_registry_status_tampering_is_detected_against_durable_event_journal(self):
         self.manager.analyze_skill("math-helper")
         registry_path = self.root / "skills" / "registry.json"
