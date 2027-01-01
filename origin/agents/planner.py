@@ -35,6 +35,7 @@ class AgentPlanStatus(str, Enum):
     BLOCKED = "blocked"
     APPROVED = "approved"
     REJECTED = "rejected"
+    CANCELLED = "cancelled"
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
@@ -399,6 +400,8 @@ class AgentPlanner:
                 status = AgentPlanStatus.APPROVED
             elif event.event_type == "agent.plan_rejected":
                 status = AgentPlanStatus.REJECTED
+            elif event.event_type == "agent.plan_cancelled":
+                status = AgentPlanStatus.CANCELLED
             elif event.event_type == "agent.plan_execution_started":
                 status = AgentPlanStatus.RUNNING
             elif event.event_type == "agent.plan_completed":
@@ -553,6 +556,37 @@ class AgentPlanner:
                     "proposal_id": proposal_id, "rejected_by": actor,
                     "reason": rejection_reason, "plan_sha256": proposal.plan_sha256,
                     "status": "rejected",
+                },
+                on_event=on_event,
+            )
+            return self.get_proposal(proposal_id)
+
+    def cancel(
+        self,
+        proposal_id: str,
+        *,
+        cancelled_by: str,
+        reason: str,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> AgentPlanProposal:
+        actor = _text(cancelled_by, "cancelled_by", 128)
+        cancellation_reason = _text(reason, "reason", 500)
+        with self._lock:
+            proposal = self.get_proposal(proposal_id)
+            if proposal.status is AgentPlanStatus.CANCELLED:
+                return replace(proposal, duplicate=True)
+            if proposal.status not in {AgentPlanStatus.PROPOSED, AgentPlanStatus.APPROVED}:
+                raise AgentPlannerError(
+                    f"Proposal cannot be cancelled from status {proposal.status.value}; "
+                    "running workflows require the independent STOP control."
+                )
+            self._publish(
+                proposal_id, "agent.plan_cancelled", "cancellation",
+                f"План отменён до исполнения: {actor}.",
+                {
+                    "proposal_id": proposal_id, "cancelled_by": actor,
+                    "reason": cancellation_reason, "plan_sha256": proposal.plan_sha256,
+                    "status": "cancelled",
                 },
                 on_event=on_event,
             )
