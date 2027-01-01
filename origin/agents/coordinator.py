@@ -706,6 +706,9 @@ class AgentCoordinator:
     ) -> AgentWorkflowResult:
         normalized, ordered_steps, plan_sha256 = _normalise_plan(plan)
         workflow_id = normalized["workflow_id"]
+        title = normalized["title"]
+        token = cancellation or CancellationToken()
+        token.add_checker(lambda: self.stop_controller.is_stop_requested(workflow_id))
         prior_events = self.store.list_events(correlation_id=workflow_id)
         for event in prior_events:
             prior_hash = event.payload.get("plan_sha256")
@@ -715,11 +718,18 @@ class AgentCoordinator:
                 )
         terminal = next(
             (event for event in reversed(prior_events)
-             if event.event_type in {"agent.workflow_completed", "agent.workflow_failed"}),
+             if event.event_type in {
+                 "agent.workflow_completed", "agent.workflow_failed", "agent.workflow_cancelled",
+             }),
             None,
         )
         if terminal is not None:
             return self._restore_terminal(workflow_id, plan_sha256, prior_events, terminal)
+        if self._should_stop(workflow_id, token):
+            return self._finish_cancelled(
+                workflow_id, plan_sha256, title, [], {},
+                reason=token.reason, on_event=on_event,
+            )
 
         started_record = next(
             (event for event in prior_events if event.event_type == "agent.workflow_started"),
