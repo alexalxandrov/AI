@@ -99,6 +99,7 @@ class SkillManagerTests(unittest.TestCase):
             "source_filename": "math.md",
             "stored_path": f"skills/inbox/{stored_name}",
             "status": "pending_review",
+            "durable_import": False,
             "imported_at": "2027-01-01T00:00:00+00:00",
         }
         registry_path = self.root / "skills" / "registry.json"

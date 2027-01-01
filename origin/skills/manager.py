@@ -518,18 +518,27 @@ class SkillManager:
         correlation_id = _skill_correlation_id(record["id"], record["version"])
         events = self.store.list_events(correlation_id=correlation_id)
         transitions = list(record.get("transitions", []))
+        durable_import = record.get("durable_import") is True
+        has_import_event = bool(events and events[0].event_type == "skill.imported")
         if not events:
-            # Compatibility with pre-SkillManager imports: only untouched inbox entries
-            # may exist without the newer SQLite import record.
-            if record.get("status", "pending_review") != "pending_review" or transitions:
+            # Compatibility with legacy inbox entries created before transactional
+            # Skill import. New imports must retain their durable import event.
+            if durable_import or record.get("status", "pending_review") != "pending_review" or transitions:
                 raise SkillConflictError("Skill registry lifecycle state has no durable SQLite event history.")
             return
+        if durable_import and not has_import_event:
+            raise SkillConflictError("Durable Skill import event is missing from the SQLite event journal.")
         subject_id = _skill_subject_id(record["id"], record["version"])
         provenance_records = self.store.list_provenance(
             subject_type="skill", subject_id=subject_id,
         )
-        if len(events) != len(provenance_records) or len(events) != len(transitions) + 1:
-            raise SkillConflictError("Skill registry, event journal and provenance chain have different history lengths.")
+        expected_event_count = len(transitions) + (1 if has_import_event else 0)
+        if len(events) != len(provenance_records) or len(events) != expected_event_count:
+            raise SkillConflictError(
+                "Skill registry, event journal and provenance chain have different history lengths "
+                f"(events={len(events)}, provenance={len(provenance_records)}, "
+                f"transitions={len(transitions)}, import_event={has_import_event})."
+            )
         provenance_by_id = {item.provenance_id: item for item in provenance_records}
         ordered_provenance: list[ProvenanceRecord] = []
         for event in events:
@@ -565,8 +574,9 @@ class SkillManager:
         latest = events[-1].payload
         if latest.get("status") != record.get("status", "pending_review"):
             raise SkillConflictError("Skill registry status differs from its latest durable event.")
+        provenance_offset = 1 if has_import_event else 0
         provenance_transitions = [
-            item.details.get("to_status") for item in ordered_provenance[1:]
+            item.details.get("to_status") for item in ordered_provenance[provenance_offset:]
         ]
         expected_statuses = [item.get("to") for item in transitions]
         if provenance_transitions != expected_statuses:
@@ -769,6 +779,7 @@ class SkillManager:
             "source_filename": source_path.name,
             "stored_path": str(target.relative_to(self.root)),
             "status": "pending_review",
+            "durable_import": True,
             "imported_at": now,
             "transitions": [],
         }
