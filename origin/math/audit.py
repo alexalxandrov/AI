@@ -22,6 +22,7 @@ from .parser import (
     BinaryNode,
     EvaluationLimits,
     EvaluationResult,
+    ExpressionError,
     ExpressionNode,
     NumberNode,
     ParsedExpression,
@@ -41,6 +42,16 @@ class AuditedEvaluation:
     expression: str
     result: Rational
     evaluation: EvaluationResult
+    operation: OperationRecord
+    verification: VerificationRecord
+    provenance: ProvenanceRecord
+    event: EventRecord
+
+
+@dataclass(frozen=True, slots=True)
+class AuditedRationalVerification:
+    expression: str
+    output: dict[str, object]
     operation: OperationRecord
     verification: VerificationRecord
     provenance: ProvenanceRecord
@@ -186,6 +197,164 @@ def evaluate_audited(
         expression=expression,
         result=evaluation.value,
         evaluation=evaluation,
+        operation=operation,
+        verification=verification,
+        provenance=provenance,
+        event=event,
+    )
+
+
+def verify_rational_audited(
+    expression: str,
+    numerator: int,
+    denominator: int,
+    output_sha256: str,
+    *,
+    task_id: str,
+    correlation_id: str | None = None,
+    limits: EvaluationLimits | None = None,
+) -> AuditedRationalVerification:
+    """Independently compare an agent's claimed rational result with a Fraction oracle."""
+    if not isinstance(task_id, str) or not task_id.strip():
+        raise ValueError("task_id must be a non-empty string.")
+    if isinstance(numerator, bool) or not isinstance(numerator, int):
+        raise ValueError("numerator must be an integer.")
+    if isinstance(denominator, bool) or not isinstance(denominator, int) or denominator <= 0:
+        raise ValueError("denominator must be a positive integer.")
+    if (
+        not isinstance(output_sha256, str) or len(output_sha256) != 64
+        or any(char not in "0123456789abcdef" for char in output_sha256)
+    ):
+        raise ValueError("output_sha256 must be a lowercase SHA-256 hex digest.")
+
+    correlation = correlation_id or str(uuid4())
+    started_at = datetime.now(timezone.utc)
+    claimed = Fraction(numerator, denominator)
+    expression_hash = hashlib.sha256(expression.encode("utf-8")).hexdigest()
+    verdict = "inconclusive"
+    oracle_value: Fraction | None = None
+    try:
+        parsed = parse_expression(expression, limits=limits)
+        oracle_value = _fraction_oracle(parsed.root)
+        verdict = "passed" if claimed == oracle_value else "failed"
+        evidence = (
+            f"method=stdlib_fraction_oracle.v1;"
+            f"claimed={_canonical_fraction(claimed)};"
+            f"oracle={_canonical_fraction(oracle_value)};"
+            f"expression_sha256={expression_hash}"
+        )
+    except (ExpressionError, ZeroDivisionError) as exc:
+        evidence = (
+            f"method=stdlib_fraction_oracle.v1;verdict=inconclusive;"
+            f"reason={type(exc).__name__}:{str(exc)[:300]};"
+            f"expression_sha256={expression_hash}"
+        )
+
+    finished_at = datetime.now(timezone.utc)
+    verification_status = {
+        "passed": VerificationStatus.PASSED,
+        "failed": VerificationStatus.FAILED,
+        "inconclusive": VerificationStatus.INCONCLUSIVE,
+    }[verdict]
+    output: dict[str, object] = {
+        "verdict": verdict,
+        "checked_output_sha256": output_sha256,
+        "evidence": evidence,
+        "method_id": "stdlib_fraction_oracle.v1",
+        "expected_numerator": oracle_value.numerator if oracle_value is not None else None,
+        "expected_denominator": oracle_value.denominator if oracle_value is not None else None,
+    }
+    input_payload = {
+        "expression": expression,
+        "numerator": numerator,
+        "denominator": denominator,
+        "output_sha256": output_sha256,
+    }
+    input_hash = hashlib.sha256(
+        json.dumps(input_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    output_hash = hashlib.sha256(
+        json.dumps(output, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    operation_id, verification_id, provenance_id, event_id = (str(uuid4()) for _ in range(4))
+    verification = VerificationRecord(
+        subject_type="math_rational_claim",
+        subject_id=operation_id,
+        verifier="stdlib_fraction_oracle",
+        method="independent_fraction_oracle_comparison",
+        verification_id=verification_id,
+        status=verification_status,
+        task_id=task_id,
+        independent=True,
+        evidence=(f"claim_output_sha256:{output_sha256}", f"verifier_output_sha256:{output_hash}", evidence),
+        details={
+            "verdict": verdict,
+            "claimed_result": _canonical_fraction(claimed),
+            "oracle_result": _canonical_fraction(oracle_value) if oracle_value is not None else None,
+            "expression_sha256": expression_hash,
+            "checked_output_sha256": output_sha256,
+        },
+        checked_at=finished_at,
+    )
+    provenance = ProvenanceRecord(
+        subject_type="math_rational_verification",
+        subject_id=operation_id,
+        origin_type=ProvenanceType.DERIVED_VALUE,
+        source=f"agent_output_sha256:{output_sha256}",
+        provenance_id=provenance_id,
+        method="origin.math.verify_rational",
+        method_version="0.1.0",
+        artifact_sha256=output_hash,
+        details={
+            "input_sha256": input_hash,
+            "output_sha256": output_hash,
+            "checked_output_sha256": output_sha256,
+            "verification_id": verification_id,
+            "method_id": "stdlib_fraction_oracle.v1",
+        },
+        created_at=finished_at,
+    )
+    event = EventRecord(
+        component="math_rational_verifier",
+        event_type="math.rational_verified",
+        event_id=event_id,
+        occurred_at=finished_at,
+        task_id=task_id,
+        correlation_id=correlation,
+        message=f"Независимая проверка рационального результата: {verdict}.",
+        payload={
+            "operation_id": operation_id,
+            "verification_id": verification_id,
+            "verdict": verdict,
+            "checked_output_sha256": output_sha256,
+            "verification_status": verification_status.value,
+            "method_id": "stdlib_fraction_oracle.v1",
+        },
+        provenance_ids=(provenance_id,),
+    )
+    operation = OperationRecord(
+        task_id=task_id,
+        engine_id="origin.math.rational_verifier",
+        engine_version="0.1.0",
+        algorithm="stdlib_fraction_oracle",
+        operation_id=operation_id,
+        status=OperationStatus.SUCCEEDED,
+        created_at=started_at,
+        started_at=started_at,
+        finished_at=finished_at,
+        input_hashes=(input_hash,),
+        result_hash=output_hash,
+        arguments=input_payload,
+        preconditions=("candidate_is_a_finite_rational", "output_sha256_is_well_formed"),
+        deterministic=True,
+        output=output,
+        verification_ids=(verification_id,),
+        provenance_ids=(provenance_id,),
+        event_ids=(event_id,),
+    )
+    return AuditedRationalVerification(
+        expression=expression,
+        output=output,
         operation=operation,
         verification=verification,
         provenance=provenance,
