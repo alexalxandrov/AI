@@ -118,7 +118,10 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
         parts.append(f"нет_capabilities={_truncate(','.join(_clean(item) for item in missing), 48)}")
     selections = payload.get("selections")
     if selections:
-        selected_ids = [str(item.get("agent_id", "")) for item in selections if isinstance(item, Mapping)]
+        selected_ids = [
+            f"{item.get('agent_id', '')}@{item.get('version', '?')}"
+            for item in selections if isinstance(item, Mapping)
+        ]
         if selected_ids:
             parts.append(f"агенты={_truncate(','.join(_clean(item) for item in selected_ids), 48)}")
     rationale = payload.get("rationale")
