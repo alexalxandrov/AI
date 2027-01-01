@@ -528,7 +528,9 @@ class SkillManager:
         provenance_records = self.store.list_provenance(
             subject_type="skill", subject_id=subject_id,
         )
-        if len(events) != len(provenance_records) or len(events) != len(transitions) + 1:
+        has_import_event = events[0].event_type == "skill.imported"
+        expected_event_count = len(transitions) + (1 if has_import_event else 0)
+        if len(events) != len(provenance_records) or len(events) != expected_event_count:
             raise SkillConflictError("Skill registry, event journal and provenance chain have different history lengths.")
         provenance_by_id = {item.provenance_id: item for item in provenance_records}
         ordered_provenance: list[ProvenanceRecord] = []
@@ -565,8 +567,10 @@ class SkillManager:
         latest = events[-1].payload
         if latest.get("status") != record.get("status", "pending_review"):
             raise SkillConflictError("Skill registry status differs from its latest durable event.")
+        first_transition_index = 1 if has_import_event else 0
         provenance_transitions = [
-            item.details.get("to_status") for item in ordered_provenance[1:]
+            item.details.get("to_status")
+            for item in ordered_provenance[first_transition_index:]
         ]
         expected_statuses = [item.get("to") for item in transitions]
         if provenance_transitions != expected_statuses:
