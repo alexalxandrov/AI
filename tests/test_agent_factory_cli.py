@@ -11,7 +11,35 @@ from unittest.mock import patch
 
 import main as origin_main
 
-from tests.test_agent_factory import passed_regression, spec
+def cli_spec():
+    return {
+        "format_version": "1.0.0",
+        "agent_id": "arithmetic-helper",
+        "name": "Агент точной арифметики",
+        "version": "0.1.0",
+        "description": "Декларативный тестовый агент.",
+        "purpose": "Вычислять точные арифметические выражения.",
+        "autonomy_level": "A0",
+        "memory_policy": {"mode": "none", "max_bytes": 0, "retention_seconds": 0},
+        "capabilities": [{
+            "capability_id": "math.evaluate", "version": "0.1.0",
+            "scope": ["typed_json_request"],
+        }],
+        "skill_refs": [],
+        "input_contract": {"type": "object", "required": ["expression"],
+                            "properties": {"expression": {"type": "string"}}},
+        "output_contract": {"type": "object", "required": ["canonical"],
+                             "properties": {"canonical": {"type": "string"}}},
+        "budgets": {"max_operations": 1, "max_input_bytes": 4096, "max_output_bytes": 4096},
+    }
+
+
+def cli_regression():
+    suites = [
+        {"suite_id": name, "passed": 1, "total": 1, "deterministic": 1, "success": True}
+        for name in ("math", "equations", "logic", "deduction", "graph", "reasoning")
+    ]
+    return {"suite_count": 6, "passed_suites": 6, "success": True, "suites": suites}
 
 
 class AgentFactoryCliTests(unittest.TestCase):
@@ -19,7 +47,7 @@ class AgentFactoryCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             spec_path = root / "agent.json"
-            spec_path.write_text(json.dumps(spec(), ensure_ascii=False), encoding="utf-8")
+            spec_path.write_text(json.dumps(cli_spec(), ensure_ascii=False), encoding="utf-8")
 
             output = io.StringIO()
             with redirect_stdout(output):
@@ -31,7 +59,7 @@ class AgentFactoryCliTests(unittest.TestCase):
             self.assertIsNotNone(match)
             candidate_id = match.group(1)
 
-            with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            with patch("origin.agents.factory.run_regression_suite", return_value=cli_regression()):
                 validated = io.StringIO()
                 with redirect_stdout(validated):
                     validate_code = origin_main.main([
