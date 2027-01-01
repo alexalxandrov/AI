@@ -3,7 +3,7 @@
 Дата актуализации: 2027-01-01  
 Репозиторий: https://github.com/alexalxandrov/AI  
 Каноническая ветка: `main`  
-Проверенный HEAD: `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`
+Проверенный HEAD перед текущей веткой разработки: `49196cf05e5cd37e3d77fef75ac81b2750a918526db4f8e914c259abf86fa3f3`
 
 ## Последние интеграции
 
@@ -31,6 +31,12 @@
 5. P2 — Computer Control как вспомогательное направление.
 
 ## Реализовано в main
+
+### Последние изменения после PR #39
+- В разработке на ветке `agent/gpt6/p0-branch-evidence-stream-v1`: durable branch evidence API, материализация реальных truth-table assignments в child branches, provenance links и verifier-gated статусы. Изменения ещё не слиты и не протестированы CI.
+- PR #39 расширил четыре typed recipes: уравнения получили domain/declared-variable checks, propositional logic — satisfiable/tautology/entailment и counterexamples, Horn — goals/proof chains, graph — blocked nodes/max cost.
+- Push CI #53195290200, PR CI #53195510864 и post-merge main CI #53195706109 завершились success на Python 3.11–3.14.
+- Следующая реализация: реальные алгоритмические альтернативы, branch evidence, причины pruning и verifier-linked branch lifecycle.
 
 ### Reasoning и TUI
 - Типизированные задачи и DAG, TaskRuntime, SQLite persistence и DurableEventBus.

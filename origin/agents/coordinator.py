@@ -569,6 +569,196 @@ class AgentCoordinator:
             )
         return hypothesis_id, branch_id
 
+
+    def _sync_algorithmic_branches(
+        self,
+        workflow_id: str,
+        step_id: str,
+        task_id: str | None,
+        *,
+        verdict: str,
+        on_event: Callable[[StreamEvent], None] | None,
+    ) -> None:
+        """Persist actual truth-table alternatives; never synthesize other branch types."""
+        if not task_id:
+            return
+        step_event = next((
+            event for event in self.store.list_events(correlation_id=workflow_id)
+            if event.event_type == "agent.workflow_step_completed"
+            and event.payload.get("step_id") == step_id
+            and event.payload.get("role") == "executor"
+        ), None)
+        if step_event is None:
+            return
+        output = step_event.payload.get("output")
+        artifact = output.get("result") if isinstance(output, Mapping) else None
+        if not isinstance(artifact, Mapping) or "truth_table" not in artifact:
+            return
+        rows = artifact.get("truth_table")
+        formula = artifact.get("formula")
+        query = artifact.get("query", {})
+        if not isinstance(rows, list) or not isinstance(formula, str) or not isinstance(query, Mapping):
+            raise AgentWorkflowError("Truth-table branch evidence is malformed; workflow stopped fail-closed.")
+        if len(rows) > 4096:
+            raise AgentWorkflowError("Truth-table branch count exceeds the published hard limit.")
+        hypothesis_id, root_branch_id = self._hypothesis_ids(workflow_id, step_id)
+        manager = HypothesisManager(TaskRuntime(self.store), on_event=on_event)
+        hypothesis = next((
+            item for item in manager.list_hypotheses(task_id)
+            if item.hypothesis_id == hypothesis_id
+        ), None)
+        root_branch = next((
+            item for item in manager.list_branches(task_id)
+            if item.branch_id == root_branch_id
+        ), None)
+        if hypothesis is None or root_branch is None:
+            raise AgentWorkflowError("Truth-table branches require the durable verification hypothesis.")
+        parents = [
+            item.provenance_id for item in self.store.list_provenance(
+                subject_type="agent_execution", subject_id=step_event.payload.get("execution_id"),
+            )
+        ]
+        for operation in self.store.list_operations(task_id=task_id):
+            parents.extend(operation.provenance_ids)
+        parents = list(dict.fromkeys(parents))
+        formula_hash = hashlib.sha256(formula.encode("utf-8")).hexdigest()
+        maximum = 256
+        for index, row in enumerate(rows[:maximum]):
+            if not isinstance(row, Mapping):
+                raise AgentWorkflowError("Truth-table row is malformed; workflow stopped fail-closed.")
+            assignment = row.get("assignment")
+            value = row.get("value")
+            if not isinstance(assignment, Mapping) or not assignment or not isinstance(value, bool):
+                raise AgentWorkflowError("Truth-table assignment/value is malformed; workflow stopped fail-closed.")
+            canonical_assignment = json.dumps(
+                dict(assignment), ensure_ascii=True, sort_keys=True, separators=(",", ":"),
+            )
+            branch_id = "br_logic_" + hashlib.sha256(
+                f"{workflow_id}:{step_id}:{formula_hash}:{canonical_assignment}".encode("utf-8")
+            ).hexdigest()[:32]
+            assignment_text = ", ".join(
+                f"{name}={'И' if item else 'Л'}"
+                for name, item in sorted(assignment.items())
+            )
+            decision = "supported" if value else "rejected"
+            reason = (
+                "формула истинна при данном назначении"
+                if value else "контрпример: формула ложна при данном назначении"
+                if query.get("question") in {"tautology", "entailment"}
+                else "назначение не является свидетелем выполнимости: формула ложна"
+            )
+            branches = {item.branch_id: item for item in manager.list_branches(task_id)}
+            branch = branches.get(branch_id)
+            if branch is None:
+                branch = manager.fork_branch(
+                    task_id, hypothesis_id,
+                    title=f"Таблица истинности · строка {index + 1}",
+                    condition=f"Формула SHA-256 {formula_hash[:12]}; назначение: {assignment_text}.",
+                    parent_branch_id=root_branch_id, branch_id=branch_id,
+                    parent_provenance_ids=tuple(parents),
+                )
+            if branch.status == "open" or (branch.status == "inconclusive" and verdict == "pending"):
+                branch = manager.transition_branch(
+                    task_id, branch_id, "running",
+                    reason="Алгоритм перебрал назначение; ожидается независимая проверка артефакта.",
+                )
+            manager.record_branch_evidence(
+                task_id, branch_id,
+                {
+                    "kind": "truth_table_assignment",
+                    "formula_sha256": formula_hash,
+                    "row_index": index,
+                    "assignment": dict(assignment),
+                    "formula_value": value,
+                    "question": query.get("question", "satisfiable"),
+                    "decision": decision,
+                    "reason": reason,
+                    "artifact_sha256": step_event.payload.get("output_sha256"),
+                },
+                parent_provenance_ids=tuple(parents),
+            )
+            target_status = (
+                decision if verdict == "passed"
+                else "inconclusive" if verdict in {"failed", "inconclusive"}
+                else "running"
+            )
+            current = next(
+                item for item in manager.list_branches(task_id)
+                if item.branch_id == branch_id
+            )
+            if target_status == "running" or current.status == target_status:
+                continue
+            if current.status in {"supported", "rejected", "pruned", "blocked", "cancelled", "superseded"}:
+                raise AgentWorkflowError(
+                    f"Branch {branch_id} has terminal status {current.status}, "
+                    f"but verified evidence requires {target_status}."
+                )
+            if current.status == "inconclusive" and target_status in {"supported", "rejected"}:
+                manager.transition_branch(
+                    task_id, branch_id, "running",
+                    reason="Получено повторно восстановленное независимое подтверждение.",
+                )
+            current = next(
+                item for item in manager.list_branches(task_id)
+                if item.branch_id == branch_id
+            )
+            if current.status == "running":
+                manager.transition_branch(
+                    task_id, branch_id, target_status,
+                    reason=reason if verdict == "passed" else (
+                        "Проверка артефакта не завершилась passed; ветвь не подтверждается."
+                    ),
+                    parent_provenance_ids=tuple(parents),
+                )
+
+        omitted = len(rows) - min(len(rows), maximum)
+        if omitted:
+            limit_branch_id = "br_logic_limit_" + hashlib.sha256(
+                f"{workflow_id}:{step_id}:{formula_hash}:{maximum}".encode("utf-8")
+            ).hexdigest()[:24]
+            limit_branches = {item.branch_id: item for item in manager.list_branches(task_id)}
+            limit_branch = limit_branches.get(limit_branch_id)
+            if limit_branch is None:
+                limit_branch = manager.fork_branch(
+                    task_id, hypothesis_id,
+                    title="Ограничение детализации ветвей",
+                    condition=f"Из {len(rows)} назначений отдельно записаны первые {maximum}; пропущено {omitted}.",
+                    parent_branch_id=root_branch_id, branch_id=limit_branch_id,
+                    parent_provenance_ids=tuple(parents),
+                )
+            if limit_branch.status == "open" or (limit_branch.status == "inconclusive" and verdict == "pending"):
+                limit_branch = manager.transition_branch(
+                    task_id, limit_branch_id, "running",
+                    reason="Достигнут лимит durable-ветвей для одного workflow.",
+                )
+            manager.record_branch_evidence(
+                task_id, limit_branch_id,
+                {
+                    "kind": "branch_trace_limit",
+                    "formula_sha256": formula_hash,
+                    "total_rows": len(rows),
+                    "recorded_rows": maximum,
+                    "omitted_rows": omitted,
+                    "reason": "лимит durable-ветвей 256; вычисление truth table завершено полностью",
+                    "artifact_sha256": step_event.payload.get("output_sha256"),
+                    "decision": "inconclusive",
+                },
+                parent_provenance_ids=tuple(parents),
+            )
+            if verdict in {"failed", "inconclusive", "passed"}:
+                current_limit = next(
+                    item for item in manager.list_branches(task_id)
+                    if item.branch_id == limit_branch_id
+                )
+                if current_limit.status in {"supported", "rejected", "pruned", "blocked", "cancelled", "superseded"}:
+                    raise AgentWorkflowError("Branch trace-limit record has an inconsistent terminal status.")
+                if current_limit.status == "running":
+                    manager.transition_branch(
+                        task_id, limit_branch_id, "inconclusive",
+                        reason="Не все назначения представлены отдельными durable-ветвями.",
+                        parent_provenance_ids=tuple(parents),
+                    )
+
     def _finalize_verification_hypothesis(
         self,
         workflow_id: str,
@@ -631,6 +821,9 @@ class AgentCoordinator:
                 raise AgentWorkflowError(
                     f"Cannot reconcile branch {branch_id} with verifier verdict {verdict}: {exc}"
                 ) from exc
+        self._sync_algorithmic_branches(
+            workflow_id, step_id, task_id, verdict=verdict, on_event=on_event,
+        )
 
     def _reconcile_workflow_hypotheses(
         self,
@@ -1473,6 +1666,9 @@ class AgentCoordinator:
                 self._ensure_verification_hypothesis(
                     workflow_id, step_id, result.task_id, result.execution_id,
                     output_sha256, on_event=on_event,
+                )
+                self._sync_algorithmic_branches(
+                    workflow_id, step_id, result.task_id, verdict="pending", on_event=on_event,
                 )
             step_results.append(completed)
 

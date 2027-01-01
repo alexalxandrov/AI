@@ -32,7 +32,8 @@ branch = manager.transition_branch(
 
 Current API:
 - `propose` / `list_hypotheses` / `transition_hypothesis`;
-- `fork_branch` / `list_branches` / `transition_branch`.
+- `fork_branch` / `list_branches` / `transition_branch`;
+- `record_branch_evidence` appends bounded JSON evidence with its own evidence ID and provenance lineage. Repeating identical evidence is idempotent.
 
 ## Durability and audit
 
@@ -65,7 +66,10 @@ Events:
 - `reasoning.hypothesis_created`;
 - `reasoning.hypothesis_status_changed`;
 - `reasoning.branch_created`;
-- `reasoning.branch_status_changed`.
+- `reasoning.branch_status_changed`;
+- `reasoning.branch_evidence_recorded`.
+
+Branch evidence is append-only and is never itself a verifier verdict. A branch remains running until the independent workflow verifier returns `passed`; failed/inconclusive verification leaves its status inconclusive.
 
 The renderer displays the durable event sequence, hypothesis/branch ID, statement or condition, status and recorded reason. The callback is presentation-only; callback failure does not invalidate a persisted event.
 

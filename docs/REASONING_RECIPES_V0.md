@@ -29,11 +29,17 @@ Executor and verifier must have different agent IDs, candidate IDs, spec hashes 
 
 Planner never creates, approves or activates agents. Missing verifier candidates or a non-independent pair block proposal creation. Recipe verification cannot be disabled. No operation runs until the user explicitly approves the immutable proposal; version drift or changed hashes block execution.
 
+## Algorithmic branch evidence
+
+The propositional truth-table executor enumerates concrete variable assignments. After the executor handoff, the Coordinator creates one durable child branch per recorded assignment (up to 256 per workflow), stores the exact assignment/value as append-only branch evidence and links it to executor operation provenance. Only after the independent verifier confirms the complete result artifact are true assignments marked `supported` and false assignments marked `rejected`. A false row in a tautology/entailment query is explicitly rendered as a counterexample. If the durable branch limit is reached, the omitted count is represented by an `inconclusive` trace-limit branch; no missing assignments are presented as evaluated branch records.
+
+No branch objects are fabricated for equations, Horn rules or graph routes until those algorithms expose their own bounded candidate/pruning trace. Their current outputs remain independently verified, but branch-level exploration evidence is still future work.
+
 ## Deliberate v0 boundaries
 
 - Propositional entailment is compiled to the equivalent implication `(premise1 & ... & premiseN) -> conclusion`; a false truth-table row is a concrete counterexample. Supplied variable lists are checked against the parsed formula and the solver retains the complete bounded truth table.
-- Equation domain restrictions are not accepted.
-- Horn goals are not separately represented; the capability computes bounded closure and returns its derivation chain.
+- Equation domain restrictions, declared variables and excluded values are now represented in typed inputs and checked by the independent recipe oracle (PR #39).
+- Horn goals are represented as typed ground atoms with proof-chain output (PR #39), but alternative rule-match pruning decisions are not yet durable branches.
 - The compiler never starts execution. Callers use Planner/Coordinator/STOP/approval flow.
 - Computer Control, shell and external side effects are outside recipes.
 - JSON contract `additionalProperties: true` is opt-in and remains subject to bounded JSON/byte validation.

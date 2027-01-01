@@ -5,6 +5,8 @@ thoughts. Every state change is validated and persisted before it is streamed.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Mapping
@@ -78,6 +80,7 @@ class BranchRecord:
     created_at: datetime
     updated_at: datetime
     provenance_ids: tuple[str, ...]
+    evidence_ids: tuple[str, ...] = ()
 
 
 class HypothesisManager:
@@ -167,6 +170,7 @@ class HypothesisManager:
         condition: str,
         parent_branch_id: str | None = None,
         branch_id: str | None = None,
+        parent_provenance_ids: tuple[str, ...] = (),
     ) -> BranchRecord:
         task_id = _identifier(task_id, "task_id")
         hypothesis_id = _identifier(hypothesis_id, "hypothesis_id")
@@ -187,7 +191,9 @@ class HypothesisManager:
         if any(item.branch_id == identifier for item in self.list_branches(task_id)):
             raise HypothesisError("branch_id already exists in this task.")
         task = self._task(task_id)
-        parents = hypothesis.provenance_ids
+        parents = tuple(dict.fromkeys((
+            *hypothesis.provenance_ids, *self._validated_parent_ids(parent_provenance_ids),
+        )))
         if parent_branch_id is not None:
             parent = next(item for item in self.list_branches(task_id) if item.branch_id == parent_branch_id)
             parents = tuple(dict.fromkeys((*parents, *parent.provenance_ids)))
@@ -229,6 +235,62 @@ class HypothesisManager:
         )
         return next(item for item in self.list_branches(task_id) if item.branch_id == branch_id)
 
+
+    def record_branch_evidence(
+        self,
+        task_id: str,
+        branch_id: str,
+        evidence: Mapping[str, Any],
+        *,
+        parent_provenance_ids: tuple[str, ...] = (),
+    ) -> BranchRecord:
+        """Append one bounded, replayable evidence record to an existing branch."""
+        task_id = _identifier(task_id, "task_id")
+        branch_id = _identifier(branch_id, "branch_id")
+        if not isinstance(evidence, Mapping) or not evidence:
+            raise HypothesisError("branch evidence must be a non-empty JSON object.")
+        try:
+            encoded = json.dumps(
+                dict(evidence), ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False,
+            )
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise HypothesisError(f"branch evidence must be finite JSON: {exc}") from exc
+        if len(encoded.encode("utf-8")) > 8192:
+            raise HypothesisError("branch evidence exceeds 8192 bytes.")
+        branches = {item.branch_id: item for item in self.list_branches(task_id)}
+        current = branches.get(branch_id)
+        if current is None:
+            raise HypothesisError("branch does not exist in this task.")
+        evidence_id = "evidence_" + hashlib.sha256(
+            f"{branch_id}:{encoded}".encode("utf-8")
+        ).hexdigest()[:32]
+        if evidence_id in current.evidence_ids:
+            return current
+        if current.status not in {"open", "running", "inconclusive"}:
+            raise HypothesisError("evidence can only be appended to an open, running or inconclusive branch.")
+        task = self._task(task_id)
+        parents = tuple(dict.fromkeys((
+            *current.provenance_ids, *self._validated_parent_ids(parent_provenance_ids),
+        )))
+        payload = {
+            "branch_id": branch_id,
+            "hypothesis_id": current.hypothesis_id,
+            "evidence_id": evidence_id,
+            "evidence_type": str(evidence.get("kind", "algorithmic_evidence"))[:64],
+            "decision": str(evidence.get("decision", "unclassified"))[:32],
+            "reason": str(evidence.get("reason", "Причина не указана"))[:512],
+            "evidence": dict(evidence),
+        }
+        self._publish(
+            task_id, task.correlation_id, "reasoning.branch_evidence_recorded",
+            f"Для ветви «{current.title}» зафиксировано проверяемое evidence.",
+            payload,
+            subject_type="reasoning_branch_evidence", subject_id=evidence_id,
+            method="hypothesis.record_branch_evidence", parent_ids=parents,
+        )
+        return next(item for item in self.list_branches(task_id) if item.branch_id == branch_id)
+
     def list_hypotheses(self, task_id: str) -> tuple[HypothesisRecord, ...]:
         task_id = _identifier(task_id, "task_id")
         state: dict[str, dict[str, Any]] = {}
@@ -267,14 +329,20 @@ class HypothesisManager:
                     "condition": payload["condition"], "status": payload["status"],
                     "parent_branch_id": payload.get("parent_branch_id"), "reason": None,
                     "created_at": event.occurred_at, "updated_at": event.occurred_at,
-                    "provenance_ids": list(event.provenance_ids),
+                    "provenance_ids": list(event.provenance_ids), "evidence_ids": [],
                 }
             elif event.event_type == "reasoning.branch_status_changed" and identifier in state:
                 state[identifier]["status"] = payload["status"]
                 state[identifier]["reason"] = payload.get("reason")
                 state[identifier]["updated_at"] = event.occurred_at
                 state[identifier]["provenance_ids"].extend(event.provenance_ids)
-        return tuple(BranchRecord(**{**item, "provenance_ids": tuple(item["provenance_ids"])})
+            elif event.event_type == "reasoning.branch_evidence_recorded" and identifier in state:
+                evidence_id = payload.get("evidence_id")
+                if isinstance(evidence_id, str) and evidence_id not in state[identifier]["evidence_ids"]:
+                    state[identifier]["evidence_ids"].append(evidence_id)
+                state[identifier]["provenance_ids"].extend(event.provenance_ids)
+        return tuple(BranchRecord(**{**item, "provenance_ids": tuple(item["provenance_ids"]),
+                                     "evidence_ids": tuple(item["evidence_ids"])})
                      for item in state.values())
 
     def _validated_parent_ids(self, values: tuple[str, ...]) -> tuple[str, ...]:
