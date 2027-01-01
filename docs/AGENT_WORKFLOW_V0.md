@@ -92,27 +92,38 @@ Verifier output обязан содержать:
     {
       "step_id": "verify",
       "agent_id": "math-verifier",
+      "role": "verifier",
+      "verifies": "solve",
       "depends_on": ["solve"],
       "inputs": {
-        "candidate": {
-          "$workflow_ref": "solve",
-          "path": ["value"]
-        }
+        "expression": "2+2",
+        "numerator": {"$workflow_ref": "solve", "path": ["numerator"]},
+        "denominator": {"$workflow_ref": "solve", "path": ["denominator"]},
+        "output_sha256": {"$workflow_ref": "solve", "path": ["$meta", "output_sha256"]}
       },
       "operations": [
         {
-          "node_id": "check",
-          "capability": "logic.propositional",
-          "arguments": {"formula": "P -> P"}
+          "node_id": "verify_rational",
+          "capability": "math.verify_rational",
+          "arguments": {
+            "expression": {"$input": "expression"},
+            "numerator": {"$input": "numerator"},
+            "denominator": {"$input": "denominator"},
+            "output_sha256": {"$input": "output_sha256"}
+          }
         }
       ],
       "output_bindings": {
-        "valid": {"$ref": "check", "path": ["valid"]}
+        "verdict": {"$ref": "verify_rational", "path": ["verdict"]},
+        "checked_output_sha256": {"$ref": "verify_rational", "path": ["checked_output_sha256"]},
+        "evidence": {"$ref": "verify_rational", "path": ["evidence"]},
+        "method_id": {"$ref": "verify_rational", "path": ["method_id"]}
       }
     },
     {
       "step_id": "solve",
       "agent_id": "math-specialist",
+      "requires_verification": true,
       "inputs": {"expression": "2+2"},
       "operations": [
         {
@@ -122,7 +133,8 @@ Verifier output обязан содержать:
         }
       ],
       "output_bindings": {
-        "value": {"$ref": "calculate", "path": ["canonical"]}
+        "numerator": {"$ref": "calculate", "path": ["numerator"]},
+        "denominator": {"$ref": "calculate", "path": ["denominator"]}
       }
     }
   ]
