@@ -1,78 +1,87 @@
 # Следующая задача ORIGIN
 
 Приоритет: P0.
-Статус: PR #12 Graph Path Search v0 реализован; CI validation pending. Следующая задача начинается после проверки PR #12.
+Текущая задача: PR #13 Reasoning Integration v0 — реализация добавлена; CI validation pending.
+Ветка PR: agent/gpt6/reasoning-integration-v0, stacked base — точный HEAD PR #12. Не начинать эту работу от main и не сливать предыдущие PR автоматически.
 
-## Последовательность реализованных baseline-компонентов
+## Реализованная последовательность baseline
 
 - PR #7 Task Runtime v0: lifecycle, atomic persistence, graph/provenance/event trace; 109/109 tests passed on Python 3.11–3.14.
 - PR #8 Mathematical/Symbolic Baseline v0: own Rational, bounded arithmetic parser, independent Fraction oracle; 153/153 tests passed.
-- PR #9 Simple Equations v0: exact single-variable linear equations, independent substitution/classification oracle; 202/202 tests passed.
-- PR #10 Propositional Logic v0: bounded AST, exhaustive truth table, SAT/UNSAT and tautology classification; 240/240 tests passed.
-- PR #11 Explicit Rule Deduction v0: positive range-restricted Horn rules, bounded forward chaining, derivation provenance and independent fixed-point verifier; 281/281 tests passed.
-- PR #12 Graph Path Search v0: typed directed/undirected graph, BFS/Dijkstra, deterministic tie-breaking, independent Bellman-Ford-style optimality verifier; 301/301 tests passed on Python 3.11–3.14.
+- PR #9 Simple Equations v0: exact single-variable linear equations and independent oracle; 202/202 tests passed.
+- PR #10 Propositional Logic v0: bounded AST, exhaustive truth table and classification; 240/240 tests passed.
+- PR #11 Explicit Rule Deduction v0: positive Horn forward chaining and independent fixed-point verifier; 281/281 tests passed.
+- PR #12 Graph Path Search v0: BFS/Dijkstra and independent optimality verifier; 301/301 tests passed.
+- PR #13 Reasoning Integration v0: closed typed capability registry, deterministic DAG, sequential execution, reference passing, verification gates, durable SQLite audit/provenance/events, Russian event stream and end-to-end benchmark; CI pending.
 
-## PR #12 acceptance
+## PR #13 acceptance criteria
 
-- Typed immutable Graph and Edge records; unique node and edge identifiers; endpoint validation.
-- Either all edges unweighted or all weighted with non-negative integer costs; mixed and negative weights rejected.
-- BFS for unweighted graphs, Dijkstra for weighted graphs.
-- Deterministic equal-cost tie: lexicographically smallest complete node sequence, then edge-ID sequence.
-- Directed/undirected support; parallel edges, cycles and zero-weight edges handled deterministically.
-- Explicit source=target and unreachable semantics; no partial path on unreachable.
-- Resource limits for nodes, edges and expanded nodes; limit breach raises, never returns a partial optimum.
-- Independent verifier checks edge-by-edge validity, exact cost, reachability and optimality using a different bounded relaxation algorithm.
-- In-memory linked OperationRecord, VerificationRecord, ProvenanceRecord and EventRecord.
-- Versioned benchmark format 1.0.0 / suite 0.1.0, 20 cases, repeated execution for determinism.
-- CI push run 53118460200 and PR run 53118461742 passed on Python 3.11–3.14; 301/301 tests on Python 3.14 log; setup, doctor, platform detection and TUI smoke test passed in all jobs.
-- Update docs/PROJECT_STATE.md, docs/NEXT_TASK.md, docs/WORK_LOG.md, README.md and PR description with verified commit/run IDs.
-- Do not merge PR #12 or any earlier stacked PR without explicit user instruction.
+1. Closed registry with stable capability IDs and versions for exact arithmetic, linear equations, propositional logic, positive Horn deduction and graph shortest path.
+2. Strict typed JSON request; unknown fields/capabilities, duplicate IDs, missing dependencies and cycles rejected before task persistence.
+3. Deterministic task/correlation/graph IDs from canonical request content.
+4. Build and persist a TaskGraph with explicit dependencies.
+5. Sequential topological execution only; no parallel executor.
+6. Explicit JSON output references use the object with keys $ref and path, and must also be listed in depends_on.
+7. Each solver runs its independent verifier; dependent outputs are released only after PASSED.
+8. Failure or unverified output blocks remaining nodes. Persist FAILED/BLOCKED operations and NOT_RUN verifications; no silent downstream execution.
+9. Persist operation, verification, provenance and event records through existing schema v2 / TaskRuntime / SQLiteStore / DurableEventBus. No duplicate storage layer or migration.
+10. Input/output hashes, capability/version, algorithm, verifier and dependency provenance are inspectable.
+11. Russian CLI/TUI: capabilities, reason request.json, trace task_id, TUI commands возможности and выполнить request.json.
+12. Streaming shows actual persisted events with SQLite sequence numbers. No fabricated hidden chain-of-thought.
+13. Versioned benchmark 1.0.0 / suite 0.1.0 includes all five capabilities and dependency/reference execution; each case runs twice and semantic output is deterministic.
+14. CI Python 3.11–3.14 and setup/doctor/platform/TUI smoke tests must pass.
+15. Update PROJECT_STATE, NEXT_TASK, WORK_LOG, README, AGENTS and HANDOFF with verified commit and CI run IDs.
 
-## Next: PR #13 — Reasoning Integration v0
+## PR #13 operational commands
 
-Purpose: connect existing verified primitives through TaskRuntime without introducing a general LLM or opaque planner.
+    python -m unittest discover -s tests -v
+    python -m origin.core.reasoning_benchmark --manifest benchmarks/reasoning-integration-v0/manifest.json
+    python main.py setup
+    python main.py doctor
+    python main.py capabilities
+    python main.py reason examples/reasoning-request.json
 
-### Scope
-- Add a bounded deterministic orchestration layer that accepts a typed task request, not free-form execution instructions.
-- Represent a reasoning plan as a TaskGraph with explicit dependencies and typed operation inputs/outputs.
-- Register only existing capabilities: exact arithmetic, single-variable linear equations, propositional logic, Horn deduction and graph path search.
-- Method selection must be explicit and inspectable: task kind / declared operation type maps to a registered capability. No model-based classification, hidden APIs or implicit fallback.
-- Execute sequentially in v0. Parallel DAG execution remains disabled.
-- Persist task transitions, operation records, verification records, provenance and events using the existing SQLiteStore / TaskRuntime / DurableEventBus contracts. First inspect current storage schema and transaction APIs; do not invent a parallel persistence layer.
-- Each operation output must be verified before dependent nodes are released.
-- Failed verification blocks downstream nodes and records a failed/blocked task state; never silently continue with an unverified result.
-- Record input/output hashes, selected capability, algorithm/version, parent artifact IDs, verification status and event sequence.
-- Deterministic replay of the same typed request must preserve plan structure and operation selection. UUID/timestamps may differ and must be excluded from semantic determinism comparison.
-- Cancellation is cooperative at safe checkpoints. Emergency STOP remains independent.
+## Next: PR #14 — Reasoning Stream TUI v0
 
-### Acceptance criteria
-1. Typed request schema and strict validation; unknown operation types rejected.
-2. Capability registry exposes stable IDs, versions, input/output schemas and verification requirement.
-3. Planner builds a DAG with stable node IDs and explicit data dependencies.
-4. Sequential executor runs ready nodes only and persists every state transition.
-5. No dependent operation runs before all dependency verifications pass.
-6. Independent tests cover success, invalid input, unsupported capability, dependency failure, verifier failure, retry/child-task behaviour, cancellation and deterministic plan generation.
-7. Versioned benchmark contains fixed end-to-end tasks spanning at least arithmetic, equation, logic, deduction and graph path search.
-8. Every completed task has a recoverable trace through TaskRuntime and SQLite; audit data must not remain only in process memory.
-9. No TUI, Computer Control, agent self-modification or neural training in PR #13.
+Purpose: turn the already real durable event stream into a compact, readable, live Russian terminal experience without inventing model thoughts.
 
-## After PR #13
+Scope:
+- Dedicated TUI event renderer with stable sequence, timestamp, task/node, capability/version, operation state and verification state.
+- Render DAG dependencies and blocked branches from TaskGraph and persisted events.
+- Show actual input/result hashes and provenance links on demand.
+- Keep compact white-on-black terminal style; graceful plain-text fallback when stdout is not a TTY.
+- Read-only trace inspection and live execution stream; no computer control.
+- Tests for event ordering, terminal fallback, interrupted output, long messages and branch/verification states.
+- Never display fabricated chain-of-thought; label each item as event, operation, evidence, verification or dependency state.
 
-- PR #14: durable audit integration / recovery gaps only if PR #13 reveals missing contracts; avoid duplicating TaskRuntime storage.
-- PR #15: streaming TUI event/trace viewer, read-only first.
-- Later: capability-scoped Agent Factory and skill integration; isolated candidates, tests, approval and rollback.
-- Computer Control stays separate: platform adapters, permission diagnostics and read-only observation conformance before any click/type action.
-- Own neural architecture experiments only after the symbolic baseline and benchmark evidence justify a measurable gap.
+## Next: PR #15 — Agent Factory v0
+
+Only after the integrated reasoning and streaming trace are verified:
+- Typed agent/skill specifications and immutable capability references.
+- Generate candidate artifacts in isolated workspace; never edit active runtime directly.
+- Static validation, unit tests, benchmark regression and explicit approval gate.
+- Candidate lifecycle: draft -> validation -> tests -> approved -> active; rejection and rollback.
+- No self-modification of running process, no arbitrary execution from Markdown and no automatic permission escalation.
+- Agent Factory must use the existing ReasoningEngine and provenance/event trace.
+
+## Later stages
+
+- PR #16: Skill analysis and safe integration pipeline, only if not fully covered by Agent Factory.
+- PR #17: Computer Control capability reporting and read-only observation adapters for Kali X11, Kali Wayland and macOS.
+- Later: policy-gated click/type actions with postcondition verification and independent STOP.
+- Own neural architecture experiments only after symbolic benchmarks identify measurable limitations. All user restrictions remain in force.
 
 ## Non-negotiable restrictions
 
-- No ready-made LLM, pretrained weights, imported weights, distillation, hidden model APIs, model fallback or imitation learning.
+- No ready-made LLM, pretrained/imported weights, distillation, hidden model APIs, model fallback or imitation learning.
 - No Gradient Descent and no training on corpora.
-- No parallel task DAG execution until separately decided and benchmarked.
+- No parallel task DAG execution until separately specified and benchmarked.
 - No Computer Control actions, shell/root escalation or bypass of platform permissions.
 - Markdown Skills are untrusted declarative input, never directly executable.
-- Preserve STOP as independent from reasoning and runtime.
+- Russian is the primary user-facing language.
+- Stream only real events and verifiable operations; never invent hidden reasoning.
+- STOP remains independent from reasoning and runtime.
 
 ## Agent handoff
 
-Before work: read AGENTS.md and HANDOFF.md, then PROJECT_STATE.md, DECISIONS.md, this file, WORK_LOG.md and the relevant component specification. Verify actual branch HEAD and PR base/head. PR #12 is stacked on PR #11; neither is part of main. Never branch from main for this stacked task. Do not merge unless the user explicitly instructs. Run the documented commands and record actual outputs; do not claim local validation if only CI ran.
+Before work: read AGENTS.md and HANDOFF.md, then PROJECT_STATE.md, DECISIONS.md, this file, WORK_LOG.md and the relevant component specification. Verify actual branch HEAD and PR base/head. PR #13 is stacked on PR #12; PR #12 and earlier PRs remain separate and are not part of main until actually merged. Never branch from main for this explicitly stacked chain. Do not merge unless the user explicitly instructs. Run the documented commands and record actual outputs; do not claim local validation if only CI ran.
