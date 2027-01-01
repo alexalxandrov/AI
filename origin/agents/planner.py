@@ -222,9 +222,13 @@ class AgentPlanner:
         self,
         capability_id: str,
         *,
+        proposal_id: str,
+        request_sha256: str,
+        step_id: str,
         sample_inputs: Mapping[str, Any],
         operations: list[Mapping[str, Any]],
         sample_output: Mapping[str, Any],
+        on_event: Callable[[StreamEvent], None] | None = None,
     ) -> tuple[list[tuple[Any, dict[str, Any], set[str]]], list[dict[str, str]]]:
         matches: list[tuple[Any, dict[str, Any], set[str]]] = []
         rejections: list[dict[str, str]] = []
@@ -244,11 +248,24 @@ class AgentPlanner:
                 or active["pointer"]["candidate_id"] != candidate.candidate_id
                 or active["artifact"]["spec_sha256"] != candidate.spec.spec_sha256
             ):
+                reason = "active pointer does not match the immutable candidate"
                 rejections.append({
                     "candidate_id": candidate.candidate_id,
                     "agent_id": candidate.spec.agent_id,
-                    "reason": "active pointer does not match the immutable candidate",
+                    "reason": reason,
                 })
+                self._publish(
+                    proposal_id, "agent.plan_candidate_checked",
+                    f"candidate:{step_id}:{candidate.candidate_id}",
+                    f"Кандидат {candidate.spec.agent_id} отклонён: active pointer не совпадает.",
+                    {
+                        "proposal_id": proposal_id, "request_sha256": request_sha256,
+                        "step_id": step_id, "candidate_id": candidate.candidate_id,
+                        "agent_id": candidate.spec.agent_id, "capability_id": capability_id,
+                        "candidate_status": "rejected", "reason": reason,
+                    },
+                    on_event=on_event,
+                )
                 continue
             try:
                 self.factory.prepare_execution_request(
@@ -256,12 +273,39 @@ class AgentPlanner:
                 )
                 self.factory.validate_agent_output(candidate.spec.agent_id, sample_output)
             except AgentFactoryError as exc:
+                reason = f"{type(exc).__name__}: {str(exc)[:300]}"
                 rejections.append({
                     "candidate_id": candidate.candidate_id,
                     "agent_id": candidate.spec.agent_id,
-                    "reason": f"{type(exc).__name__}: {str(exc)[:300]}",
+                    "reason": reason,
                 })
+                self._publish(
+                    proposal_id, "agent.plan_candidate_checked",
+                    f"candidate:{step_id}:{candidate.candidate_id}",
+                    f"Кандидат {candidate.spec.agent_id} не прошёл проверку контрактов.",
+                    {
+                        "proposal_id": proposal_id, "request_sha256": request_sha256,
+                        "step_id": step_id, "candidate_id": candidate.candidate_id,
+                        "agent_id": candidate.spec.agent_id, "capability_id": capability_id,
+                        "candidate_status": "rejected", "reason": reason,
+                    },
+                    on_event=on_event,
+                )
                 continue
+            self._publish(
+                proposal_id, "agent.plan_candidate_checked",
+                f"candidate:{step_id}:{candidate.candidate_id}",
+                f"Кандидат {candidate.spec.agent_id} прошёл проверку capability и contracts.",
+                {
+                    "proposal_id": proposal_id, "request_sha256": request_sha256,
+                    "step_id": step_id, "candidate_id": candidate.candidate_id,
+                    "agent_id": candidate.spec.agent_id, "capability_id": capability_id,
+                    "candidate_status": "accepted",
+                    "autonomy_level": candidate.spec.autonomy_level,
+                    "spec_sha256": candidate.spec.spec_sha256,
+                },
+                on_event=on_event,
+            )
             matches.append((candidate, active, capability_ids))
         matches.sort(key=lambda item: (
             _AUTONOMY_ORDER.get(item[0].spec.autonomy_level, 99),
@@ -272,15 +316,18 @@ class AgentPlanner:
 
     def _build_proposal(
         self, request: Mapping[str, Any], proposal_id: str, request_sha256: str,
+        *, on_event: Callable[[StreamEvent], None] | None = None,
     ) -> tuple[dict[str, Any] | None, str | None, list[dict[str, Any]], list[str], list[dict[str, str]], str]:
         executor_inputs = dict(request["inputs"])
         executor_ops = _executor_operations()
         executor_sample_output = {"numerator": 0, "denominator": 1}
         executors, executor_rejections = self._active_candidates(
             "math.evaluate",
+            proposal_id=proposal_id, request_sha256=request_sha256, step_id="compute",
             sample_inputs=executor_inputs,
             operations=executor_ops,
             sample_output=executor_sample_output,
+            on_event=on_event,
         )
         rejections = list(executor_rejections)
         if not executors:
@@ -306,9 +353,11 @@ class AgentPlanner:
             }
             verifiers, verifier_rejections = self._active_candidates(
                 "math.verify_rational",
+                proposal_id=proposal_id, request_sha256=request_sha256, step_id="verify",
                 sample_inputs=verifier_inputs,
                 operations=verifier_ops,
                 sample_output=verifier_sample_output,
+                on_event=on_event,
             )
             rejections.extend(verifier_rejections)
             pair = next(
@@ -457,9 +506,53 @@ class AgentPlanner:
                 if existing.request_sha256 != request_sha256:
                     raise AgentPlannerError("request_id is already bound to different immutable task content.")
                 return existing
-            plan, plan_sha256, selections, missing, rejections, rationale = self._build_proposal(
-                normalized, proposal_id, request_sha256,
+            existing_terminal = any(
+                event.event_type in {"agent.plan_proposed", "agent.plan_blocked"}
+                for event in existing_events
             )
+            if existing_terminal:
+                existing = self._proposal_from_events(proposal_id, existing_events, duplicate=True)
+                if existing.request_sha256 != request_sha256:
+                    raise AgentPlannerError("request_id is already bound to different immutable task content.")
+                return existing
+            for event in existing_events:
+                prior_hash = event.payload.get("request_sha256")
+                if prior_hash is not None and prior_hash != request_sha256:
+                    raise AgentPlannerError("request_id is already bound to a different in-progress task.")
+            self._publish(
+                proposal_id, "agent.plan_scan_started", "scan-start",
+                "Начата проверка активных агентов, capabilities и contracts.",
+                {
+                    "proposal_id": proposal_id, "request_sha256": request_sha256,
+                    "task_type": normalized["task_type"], "status": "scanning",
+                },
+                on_event=on_event,
+            )
+            plan, plan_sha256, selections, missing, rejections, rationale = self._build_proposal(
+                normalized, proposal_id, request_sha256, on_event=on_event,
+            )
+            for selection in selections:
+                self._publish(
+                    proposal_id, "agent.plan_agent_selected",
+                    f"selected:{selection['step_id']}",
+                    f"Выбран агент {selection['agent_id']} v{selection['version']} для {selection['step_id']}.",
+                    {
+                        "proposal_id": proposal_id, "request_sha256": request_sha256,
+                        "selection": selection, "status": "selected",
+                    },
+                    on_event=on_event,
+                )
+            if plan is not None:
+                self._publish(
+                    proposal_id, "agent.plan_dag_built", "dag-built",
+                    "Построен workflow DAG; проверены зависимости и agent version pins.",
+                    {
+                        "proposal_id": proposal_id, "request_sha256": request_sha256,
+                        "plan_sha256": plan_sha256, "step_ids": [item["step_id"] for item in plan["steps"]],
+                        "agent_pins": plan["agent_pins"], "status": "built",
+                    },
+                    on_event=on_event,
+                )
             blocked = plan is None
             provenance = ProvenanceRecord(
                 subject_type="agent_plan_proposal",
