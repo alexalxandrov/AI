@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from threading import RLock
+from pathlib import Path
 from typing import Any, Callable
 from uuid import NAMESPACE_URL, uuid5
 
@@ -24,7 +25,6 @@ from ..core.storage import SQLiteStore
 from .factory import AgentFactory, AgentFactoryError
 from .runtime import (
     AgentExecutionError,
-    AgentExecutionResult,
     AgentExecutionStatus,
     AgentRuntime,
 )
@@ -278,7 +278,7 @@ class AgentCoordinator:
 
     def __init__(
         self,
-        root: str,
+        root: str | Path,
         store: SQLiteStore,
         *,
         factory: AgentFactory | None = None,
