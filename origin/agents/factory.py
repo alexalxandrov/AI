@@ -741,7 +741,10 @@ class AgentFactory:
         return candidate
 
     def create_candidate(self, spec_data: Mapping[str, Any] | AgentSpec) -> AgentCandidate:
-        spec = spec_data if isinstance(spec_data, AgentSpec) else _load_spec_from_data(spec_data)
+        # Re-parse even typed AgentSpec values; public dataclass construction must not
+        # become a validation bypass for nested contracts or pinned references.
+        raw_spec = spec_data.to_dict() if isinstance(spec_data, AgentSpec) else spec_data
+        spec = _load_spec_from_data(raw_spec)
         candidate_id = "candidate_" + spec.spec_sha256[:24]
         path = self._candidate_path(candidate_id)
         try:
