@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from origin.agents.factory import AgentFactory, CandidateStatus
 from origin.agents.runtime import (
+    AgentExecutionError,
     AgentExecutionStatus,
     AgentRuntime,
 )
@@ -229,7 +230,7 @@ class AgentRuntimeTests(unittest.TestCase):
             "numerator": {"$ref": "missing", "path": ["numerator"]},
             "denominator": {"$ref": "sum", "path": ["denominator"]},
         }
-        with self.assertRaisesRegex(Exception, "unknown operation node"):
+        with self.assertRaisesRegex(AgentExecutionError, "unknown operation node"):
             self.runtime.execute(
                 "arithmetic-helper", {"expression": "2+2"},
                 operations(), invalid,
