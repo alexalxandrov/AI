@@ -33,6 +33,8 @@ MAX_HEADING_LENGTH = 100
 MAX_POLICY_FINDINGS = 128
 MAX_DECLARED_CAPABILITIES = 32
 MAX_SKILL_REGISTRY_RECORDS = 10_000
+MAX_SKILL_REGISTRY_BYTES = 20_000_000
+MAX_SKILL_JSON_ARTIFACT_BYTES = 4_000_000
 
 _REQUIRED_METADATA = {"id", "name", "version", "description"}
 _OPTIONAL_METADATA = {"language", "compatibility", "requested_capabilities"}
@@ -462,6 +464,8 @@ class SkillManager:
             self.registry_path.parent.mkdir(parents=True, exist_ok=True)
             self._atomic_json(self.registry_path, [])
         try:
+            if self.registry_path.stat().st_size > MAX_SKILL_REGISTRY_BYTES:
+                raise SkillManagerError("Skill registry exceeds the 20 MB size limit.")
             raw = self.registry_path.read_text(encoding="utf-8")
             records = _load_json_strict(raw)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
@@ -1043,7 +1047,10 @@ class SkillManager:
         return report
 
     def _read_json(self, path: Path) -> dict[str, Any]:
+        path = self._safe_path(path)
         try:
+            if path.stat().st_size > MAX_SKILL_JSON_ARTIFACT_BYTES:
+                raise SkillManagerError(f"JSON artifact {path.name} exceeds the 4 MB size limit.")
             value = _load_json_strict(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             raise SkillManagerError(f"Не удалось прочитать JSON artifact {path.name}: {exc}") from exc
