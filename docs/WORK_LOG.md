@@ -275,3 +275,12 @@
 - Added `main.py desktop status` and `main.py desktop observe`.
 - Input, window mutation and pixel capture remain disabled by policy. No permissions are requested and no package installation is performed.
 - Full CI validation is pending; mocks are used so CI does not need a graphical session.
+
+## 2027-01-01 — Уточнение приоритетов ORIGIN пользователем
+
+- Пользователь закрепил потоковое мышление на русском языке и агентную архитектуру как главные приоритеты проекта.
+- Зафиксирован порядок: (1) русскоязычный поток реальных событий выполнения, (2) специализированные агенты и оркестрация, (3) фабрика агентов и их независимое тестирование/улучшение, (4) собственное ядро рассуждений, (5) Computer Control как вспомогательная функция.
+- Уточнено, что поток должен показывать реальные операции, декомпозицию, статусы, вызовы инструментов, промежуточные результаты, проверки, ошибки и исправления; не должен фабриковать скрытые мысли модели.
+- Обновлены PROJECT_STATE, NEXT_TASK и HANDOFF. Следующий инженерный шаг — аудит уже реализованных Reasoning Stream / Agent Factory / Agent Runtime и определение сквозного тестируемого сценария с несколькими агентами, русским потоком, verifier и durable provenance.
+- X11 Observer semantic fixes отложены до выполнения приоритетного среза.
+
