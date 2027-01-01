@@ -131,3 +131,15 @@ Lifecycle: pending_review → parsed → integration_proposed → candidate_buil
 - AGENT_FACTORY_V0.md и AGENT_RUNTIME_V0.md — создание, проверка, активация и исполнение декларативных агентов.
 - SAFE_SKILL_INTEGRATION_V0.md — анализ и безопасная интеграция Markdown Skills.
 - PROJECT_STATE.md, DECISIONS.md, WORK_LOG.md, NEXT_TASK.md — текущее состояние и межагентная память.
+
+
+## Desktop observation (read-only v0)
+
+Use the root entrypoint to inspect platform capabilities and, when supported, visible-window metadata:
+
+```sh
+python main.py desktop status
+python main.py desktop observe
+```
+
+This release has no click, typing, keyboard, pointer, window mutation, screenshot or shell-action command. Wayland portal sessions are not opened automatically; macOS permissions are checked without prompting. See [docs/COMPUTER_CONTROL_V0.md](docs/COMPUTER_CONTROL_V0.md) and [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md).

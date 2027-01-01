@@ -4,46 +4,44 @@
 Репозиторий: https://github.com/alexalxandrov/AI
 Каноническая ветка: `main`.
 
-## Текущее состояние Git
+## Git state
 
-- Текущий main: `af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09`.
-- PR #17 Safe Skill Analysis / Integration v0 слит 2027-01-01 13:36 UTC.
-- PR #17 validation run `53145868216`: success Python 3.11–3.14; 392/392 unit tests on Python 3.14; bootstrap setup, diagnostics, runtime platform detection and TUI smoke test all passed.
-- Post-merge main push run `53145975026`: success Python 3.11–3.14.
-- PR #18 на исходной Skill-ветке был создан до синхронизации с merge PR #17; его ветка diverged и текущий CI красный. Не сливать PR #18 напрямую.
-- Продолжение hardening перенесено в `agent/gpt6/skill-integration-hardening-v0`; оно должно пройти собственный полный CI перед открытием/слиянием следующего PR.
+- Main HEAD: `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`.
+- PR #17 and #19 are merged.
+- PR #18 was closed as superseded after its valid hardening commits were transferred to PR #19.
+- PR #19 validation run `53146531311`: Python 3.11–3.14 green; 395/395 tests on Python 3.14; bootstrap, doctor, platform detection and TUI smoke all green.
+- Main post-merge run `53146620512`: success.
+- Current branch `agent/gpt6/computer-observation-v0`; planned PR #20, CI pending.
 
-## Назначение и ограничения
+## Purpose and hard constraints
 
-ORIGIN — локальная платформа независимого reasoning и создания специализированных агентов.
+ORIGIN is a local platform for independent reasoning and specialized agent construction.
 
-- Готовые LLM, чужие веса, distillation, hidden model APIs and fallback запрещены.
-- Gradient Descent и обучение на корпусах запрещены.
-- Разрешены символические, математические, алгоритмические и поисковые методы, собственные нейросетевые архитектуры и эволюционная оптимизация объяснимых параметров.
-- Русский — основной язык; TUI — белый текст на чёрном фоне.
-- Корневой `main.py` — единая точка входа.
-- Markdown Skills — недоверенные декларативные документы; содержимое не исполняется напрямую.
-- Computer Control выключен по умолчанию; нужны реальные native permissions, Policy Gate, postcondition checks и независимый STOP.
+- No ready-made LLM, copied pretrained weights, distillation, hidden model APIs or runtime fallback.
+- No Gradient Descent or corpus training.
+- Symbolic, mathematical, algorithmic and search methods are allowed; own neural architectures and evolutionary optimization of explainable parameters remain future work.
+- Russian is primary interaction language; root `main.py` is the only supported entrypoint.
+- Markdown Skills are untrusted declarative documents, never executed as authored code.
+- Computer observation starts read-only. No actions are implemented in PR #20.
+- No permission prompts, root/uinput bypass, automatic package installs or hidden background monitoring.
 
-## Включено в main
+## Implemented
 
-- Typed core, EventBus, SQLite persistence/schema v2, DurableEventBus and Task Runtime.
-- Math/symbolic baseline: rational parser, linear equations, propositional logic, explicit Horn deduction, graph path search; bounded algorithms, independent verifiers and versioned benchmarks.
-- Reasoning Integration v0 and Reasoning Stream TUI v0.
-- Agent Factory v0 and Agent Runtime v0.
-- Skill Manager v0: bounded Markdown parser, exact versioned capability references, policy findings, candidate lifecycle, explicit human approval, immutable activation artifact, event/provenance audit.
+- Typed core models, event bus, SQLite schema v2, durable event delivery, task runtime.
+- Exact arithmetic, equations, propositional logic, explicit Horn deduction, graph path search; bounded algorithms and independent verifiers.
+- Reasoning Integration and Russian Reasoning Stream TUI.
+- Agent Factory and Agent Runtime with isolated candidates, immutable specs, validation, regression tests, explicit approval and rollback.
+- Skill import, bounded Markdown parsing, strict CLI validation, exact capability refs, policy screening, explicit candidate/approval/activation lifecycle and SQLite provenance audit.
+- Desktop environment detection, capability report, read-only X11 and macOS window metadata observation, Wayland consent boundary.
 
-## Текущие ограничения
+## Current PR #20 boundaries
 
-- Reasoning Integration принимает typed JSON plans; свободное русское естественно-языковое понимание не реализовано.
-- Skill policy scanner — bounded lexical screening, not a universal semantic prompt-injection classifier.
-- External Skill links are never fetched; Markdown and fenced code are never executed.
-- Skill activation does not grant permissions or inject Skill body into Agent Runtime.
-- Computer Control adapters and actions are not implemented. No clicks, typing, or window mutation are enabled.
-- No pretrained model, model API, corpus training or Gradient Descent in runtime.
+- X11: reads visible top-level window metadata, capped at 256 records; optional python-xlib is not installed automatically.
+- Wayland: no global window list; no portal/ScreenCast session is created.
+- macOS: Accessibility and Screen Recording permission checks are non-prompting; metadata only after preflight authorization.
+- Pixel capture, pointer input, keyboard input and window mutation are disabled by policy.
+- No active window changes, clicks, typing, shell, subprocess or privileged input injection.
 
-## Следующие задачи
+## Next
 
-1. Завершить Skill validation/import/provenance hardening в отдельном PR после полного CI.
-2. Затем: Computer Control observation v0 — common typed contract, read-only platform/capability detection and mocked conformance tests for Kali X11, Kali Wayland and macOS.
-3. Только позже — permission-gated reversible actions with postcondition verification and independent STOP.
+After PR #20 passes CI, prepare PR #21 for a separate permission-gated, reversible action interface with explicit approval, postcondition verification, durable provenance and independent STOP.

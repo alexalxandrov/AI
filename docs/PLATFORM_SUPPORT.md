@@ -116,3 +116,28 @@ Kali Linux — основная Linux-машина проекта. Первич�
 Официальные источники:
 - https://www.kali.org/docs/general-use/wayland/
 - https://www.kali.org/docs/introduction/what-image-to-download/
+
+
+## Implemented read-only observation v0
+
+The current implementation is intentionally narrower than the future Computer Control plan:
+
+| Target | Capability reporting | Read-only observation | Not implemented |
+|---|---|---|---|
+| Kali Linux X11 | Detects XDG session, DISPLAY and optional python-xlib availability | Bounded list of visible top-level window metadata via Xlib | Screenshot pixels, AT-SPI tree traversal, XTEST/input, window mutation |
+| Kali Linux Wayland | Reports session bus hint and ScreenCast consent requirement | Returns an explicit permission-required/unavailable state without opening a portal | Global window enumeration, PipeWire capture, RemoteDesktop/EIS input |
+| macOS | Non-prompting AX trust and Screen Recording preflight checks | CoreGraphics window metadata after Screen Recording preflight succeeds | Pixel capture, AX actions, pointer/keyboard events, focused-window determination |
+
+`python main.py desktop status` does not connect to the desktop server or create a portal session. `python main.py desktop observe` is an explicit read-only request. X11 window enumeration is bounded to 256 records and titles to 512 characters. Optional packages are detected lazily; no package is installed automatically.
+
+The macOS adapter calls `AXIsProcessTrusted()` and `CGPreflightScreenCaptureAccess()` only as non-prompting checks; it never calls a TCC request function. Screen Recording permission must already be granted before `CGWindowListCopyWindowInfo` is queried. The adapter returns metadata only, not image data.
+
+The Wayland adapter deliberately does not call `CreateSession`, `SelectSources`, `Start`, `OpenPipeWireRemote` or RemoteDesktop methods. Those require an explicit user-selected and consented flow. No permission dialog is initiated by ORIGIN.
+
+All adapters report `pointer_input`, `keyboard_input` and `window_mutation` as `disabled_by_policy`; screen capture is also disabled in v0. A capability marked `unsupported` or `permission_required` must not be promoted to `available` by inference or fallback.
+
+API references:
+- XDG ScreenCast: https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html
+- XDG RemoteDesktop: https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html
+- Apple Accessibility trust checks: https://developer.apple.com/documentation/applicationservices/axistrusted
+- Apple CoreGraphics window metadata: https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo
