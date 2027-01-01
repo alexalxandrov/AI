@@ -1249,9 +1249,16 @@ class AgentCoordinator:
         failed: AgentWorkflowStepResult,
         *,
         on_event: Callable[[StreamEvent], None] | None,
+        cancellation: CancellationToken,
     ) -> AgentWorkflowResult:
-        terminal_event = self._publish(
-            workflow_id, "agent.workflow_failed", "failed",
+        with self.store.transaction():
+            if self._should_stop(workflow_id, cancellation):
+                return self._finish_cancelled(
+                    workflow_id, plan_sha256, title, step_results, outputs,
+                    reason=cancellation.reason, on_event=on_event,
+                )
+            terminal_event = self._publish(
+                workflow_id, "agent.workflow_failed", "failed",
             f"Координатор: сценарий «{title}» остановлен на подзадаче {failed.step_id}.",
             {
                 "workflow_id": workflow_id, "plan_sha256": plan_sha256,
@@ -1261,8 +1268,8 @@ class AgentCoordinator:
                     item.step_id for item in step_results if item.status == "succeeded"
                 ],
             },
-            on_event=on_event,
-        )
+                on_event=on_event,
+            )
         return AgentWorkflowResult(
             workflow_id=workflow_id, plan_sha256=plan_sha256,
             status=AgentWorkflowStatus.FAILED, steps=tuple(step_results),
