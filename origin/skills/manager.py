@@ -514,6 +514,48 @@ class SkillManager:
             seen.add(key)
         return records
 
+    def _verify_durable_state(self, record: Mapping[str, Any]) -> None:
+        correlation_id = _skill_correlation_id(record["id"], record["version"])
+        events = self.store.list_events(correlation_id=correlation_id)
+        transitions = list(record.get("transitions", []))
+        if not events:
+            # Compatibility with pre-SkillManager imports: only untouched inbox entries
+            # may exist without the newer SQLite import record.
+            if record.get("status", "pending_review") != "pending_review" or transitions:
+                raise SkillConflictError("Skill registry lifecycle state has no durable SQLite event history.")
+            return
+        subject_id = _skill_subject_id(record["id"], record["version"])
+        provenance = self.store.list_provenance(subject_type="skill", subject_id=subject_id)
+        if len(events) != len(provenance) or len(events) != len(transitions) + 1:
+            raise SkillConflictError("Skill registry, event journal and provenance chain have different history lengths.")
+        for index, event in enumerate(events):
+            payload = event.payload
+            if (
+                event.component != "skill_manager"
+                or payload.get("skill_id") != record["id"]
+                or payload.get("version") != record["version"]
+                or payload.get("sha256") != record["sha256"]
+                or event.provenance_ids != (provenance[index].provenance_id,)
+                or provenance[index].artifact_sha256 != record["sha256"]
+            ):
+                raise SkillConflictError("Skill durable event/provenance identity mismatch.")
+        event_transitions = [
+            event.payload["transition"]
+            for event in events
+            if isinstance(event.payload.get("transition"), dict)
+        ]
+        if _canonical(event_transitions) != _canonical(transitions):
+            raise SkillConflictError("Skill registry lifecycle transitions differ from the durable event journal.")
+        latest = events[-1].payload
+        if latest.get("status") != record.get("status", "pending_review"):
+            raise SkillConflictError("Skill registry status differs from its latest durable event.")
+        provenance_transitions = [
+            item.details.get("to_status") for item in provenance[1:]
+        ]
+        expected_statuses = [item.get("to") for item in transitions]
+        if provenance_transitions != expected_statuses:
+            raise SkillConflictError("Skill provenance state transitions do not match the registry.")
+
     def _select(self, skill_id: str, version: str | None = None) -> dict[str, Any]:
         skill_id = _safe_text(skill_id, "skill_id", 64)
         if not _ID_RE.fullmatch(skill_id):
@@ -523,6 +565,7 @@ class SkillManager:
             raise SkillNotFoundError(f"Skill {skill_id!r} не найден.")
         if len(records) > 1:
             raise SkillManagerError(f"У Skill {skill_id!r} несколько версий; укажите точную version.")
+        self._verify_durable_state(records[0])
         return records[0]
 
     def _source_bytes(self, record: Mapping[str, Any]) -> tuple[bytes, Path]:
@@ -760,7 +803,10 @@ class SkillManager:
         return {**record, "last_event_sequence": receipt.sequence}
 
     def list_skills(self) -> list[dict[str, Any]]:
-        return self._load_registry()
+        records = self._load_registry()
+        for record in records:
+            self._verify_durable_state(record)
+        return records
 
     def show_skill(self, skill_id: str, version: str | None = None) -> dict[str, Any]:
         return dict(self._select(skill_id, version))
