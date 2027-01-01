@@ -20,6 +20,8 @@ from uuid import NAMESPACE_URL, uuid5
 
 from ..core.cancellation import CancellationToken, StopController
 from ..core.events import DurableEventBus
+from ..core.hypotheses import HypothesisManager
+from ..core.task_runtime import TaskRuntime
 from ..core.models import (
     EventRecord, ProvenanceRecord, ProvenanceType, VerificationRecord, VerificationStatus,
 )
@@ -476,6 +478,207 @@ class AgentCoordinator:
         return event
 
     @staticmethod
+    def _hypothesis_ids(workflow_id: str, step_id: str) -> tuple[str, str]:
+        key = f"{workflow_id}:{step_id}"
+        return (
+            "hyp_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:32],
+            "br_" + hashlib.sha256(("verification:" + key).encode("utf-8")).hexdigest()[:32],
+        )
+
+    def _ensure_verification_hypothesis(
+        self,
+        workflow_id: str,
+        step_id: str,
+        task_id: str | None,
+        execution_id: str | None,
+        output_sha256: str | None,
+        *,
+        on_event: Callable[[StreamEvent], None] | None,
+    ) -> tuple[str, str]:
+        if not task_id or not execution_id or not output_sha256:
+            raise AgentWorkflowError(
+                "A verification hypothesis requires the executor task, execution and output hash."
+            )
+        manager = HypothesisManager(TaskRuntime(self.store), on_event=on_event)
+        hypothesis_id, branch_id = self._hypothesis_ids(workflow_id, step_id)
+        hypothesis = next(
+            (item for item in manager.list_hypotheses(task_id)
+             if item.hypothesis_id == hypothesis_id),
+            None,
+        )
+        if hypothesis is None:
+            parents = [
+                item.provenance_id for item in self.store.list_provenance(
+                    subject_type="agent_execution", subject_id=execution_id,
+                )
+            ]
+            for operation in self.store.list_operations(task_id=task_id):
+                parents.extend(operation.provenance_ids)
+            manager.propose(
+                task_id,
+                f"Результат шага «{step_id}» соответствует исходной задаче.",
+                rationale=(
+                    f"Шаг {step_id} завершён агентом {execution_id}; результат {output_sha256} "
+                    "ожидает независимой проверки. До verdict гипотеза не считается подтверждённой."
+                ),
+                hypothesis_id=hypothesis_id,
+                parent_provenance_ids=tuple(dict.fromkeys(parents)),
+            )
+            hypothesis = next(
+                item for item in manager.list_hypotheses(task_id)
+                if item.hypothesis_id == hypothesis_id
+            )
+        if hypothesis.status == "proposed":
+            hypothesis = manager.transition_hypothesis(
+                task_id, hypothesis_id, "testing",
+                reason="Результат исполнителя получен; ожидается независимый verifier.",
+            )
+        branches = manager.list_branches(task_id)
+        branch = next((item for item in branches if item.branch_id == branch_id), None)
+        if branch is None:
+            branch = manager.fork_branch(
+                task_id, hypothesis_id,
+                title=f"Независимая проверка шага {step_id}",
+                condition=(
+                    f"Verifier должен проверить результат {output_sha256} "
+                    "отдельным методом и подтвердить точное совпадение артефакта."
+                ),
+                branch_id=branch_id,
+            )
+        if branch.status == "open":
+            manager.transition_branch(
+                task_id, branch_id, "running",
+                reason="Независимый verifier назначен координатором.",
+            )
+        self._publish(
+            workflow_id, "agent.workflow_hypothesis_linked", f"hypothesis-linked:{step_id}",
+            f"Для шага {step_id} создана проверяемая гипотеза и ветвь независимой проверки.",
+            {
+                "workflow_id": workflow_id, "step_id": step_id, "task_id": task_id,
+                "execution_id": execution_id, "output_sha256": output_sha256,
+                "hypothesis_id": hypothesis_id, "branch_id": branch_id,
+                "status": "testing",
+            },
+            task_id=task_id, on_event=on_event,
+        )
+        return hypothesis_id, branch_id
+
+    def _finalize_verification_hypothesis(
+        self,
+        workflow_id: str,
+        step_id: str,
+        task_id: str | None,
+        execution_id: str | None,
+        output_sha256: str | None,
+        verdict: str,
+        *,
+        reason: str,
+        parent_provenance_ids: tuple[str, ...] = (),
+        on_event: Callable[[StreamEvent], None] | None,
+    ) -> None:
+        hypothesis_id, branch_id = self._ensure_verification_hypothesis(
+            workflow_id, step_id, task_id, execution_id, output_sha256,
+            on_event=on_event,
+        )
+        manager = HypothesisManager(TaskRuntime(self.store), on_event=on_event)
+        hypothesis_status = {
+            "passed": "supported", "failed": "rejected", "inconclusive": "inconclusive",
+        }.get(verdict)
+        if hypothesis_status is None:
+            raise AgentWorkflowError(f"Unsupported verifier verdict for hypothesis: {verdict!r}.")
+        branch_status = hypothesis_status
+        hypothesis = next(
+            item for item in manager.list_hypotheses(task_id)
+            if item.hypothesis_id == hypothesis_id
+        )
+        if hypothesis.status == "proposed":
+            hypothesis = manager.transition_hypothesis(
+                task_id, hypothesis_id, "testing",
+                reason="Результат ожидает независимого verdict.",
+            )
+        if hypothesis.status != hypothesis_status:
+            try:
+                manager.transition_hypothesis(
+                    task_id, hypothesis_id, hypothesis_status, reason=reason,
+                    parent_provenance_ids=parent_provenance_ids,
+                )
+            except ValueError as exc:
+                raise AgentWorkflowError(
+                    f"Cannot reconcile hypothesis {hypothesis_id} with verifier verdict {verdict}: {exc}"
+                ) from exc
+        branch = next(
+            item for item in manager.list_branches(task_id)
+            if item.branch_id == branch_id
+        )
+        if branch.status == "open":
+            branch = manager.transition_branch(
+                task_id, branch_id, "running",
+                reason="Независимая проверка начала выполняться.",
+            )
+        if branch.status != branch_status:
+            try:
+                manager.transition_branch(
+                    task_id, branch_id, branch_status, reason=reason,
+                    parent_provenance_ids=parent_provenance_ids,
+                )
+            except ValueError as exc:
+                raise AgentWorkflowError(
+                    f"Cannot reconcile branch {branch_id} with verifier verdict {verdict}: {exc}"
+                ) from exc
+
+    def _reconcile_workflow_hypotheses(
+        self,
+        workflow_id: str,
+        *,
+        on_event: Callable[[StreamEvent], None] | None,
+    ) -> None:
+        events = self.store.list_events(correlation_id=workflow_id)
+        verification_by_target = {
+            event.payload.get("target_step_id"): event
+            for event in events
+            if event.event_type in {
+                "agent.workflow_verification_completed",
+                "agent.workflow_verification_failed",
+                "agent.workflow_verification_inconclusive",
+            }
+        }
+        for event in events:
+            if event.event_type != "agent.workflow_step_completed":
+                continue
+            payload = event.payload
+            if payload.get("role") != "executor" or not payload.get("requires_verification"):
+                continue
+            task_id = payload.get("task_id")
+            execution_id = payload.get("execution_id")
+            output_sha256 = payload.get("output_sha256")
+            step_id = payload.get("step_id")
+            if not all(isinstance(item, str) and item for item in (
+                task_id, execution_id, output_sha256, step_id,
+            )):
+                continue
+            verification = verification_by_target.get(step_id)
+            if verification is None:
+                verdict = "inconclusive"
+                reason = "Workflow завершился до получения независимого verdict; результат не подтверждён."
+                parents: tuple[str, ...] = ()
+            else:
+                verdict = str(verification.payload.get("verdict", "inconclusive"))
+                reason = str(verification.payload.get("evidence") or (
+                    f"Независимый verifier вынес verdict: {verdict}."
+                ))
+                target_subject_id = _stable_id("verification_subject", f"{workflow_id}:{step_id}")
+                parents = tuple(
+                    item.provenance_id for item in self.store.list_provenance(
+                        subject_type="agent_workflow_verification",
+                        subject_id=target_subject_id,
+                    )
+                )
+            self._finalize_verification_hypothesis(
+                workflow_id, step_id, task_id, execution_id, output_sha256, verdict,
+                reason=reason, parent_provenance_ids=parents, on_event=on_event,
+            )
+
+    @staticmethod
     def _step_result(event: EventRecord) -> AgentWorkflowStepResult:
         payload = event.payload
         return AgentWorkflowStepResult(
@@ -521,9 +724,22 @@ class AgentCoordinator:
             None,
         )
         if existing_event is not None:
-            return existing_event.payload["verdict"], VerificationStatus(
-                existing_event.payload["verification_status"]
+            verdict = existing_event.payload["verdict"]
+            target_subject_id = _stable_id(
+                "verification_subject", f"{workflow_id}:{target_step['step_id']}",
             )
+            parents = tuple(
+                item.provenance_id for item in self.store.list_provenance(
+                    subject_type="agent_workflow_verification", subject_id=target_subject_id,
+                )
+            )
+            self._finalize_verification_hypothesis(
+                workflow_id, target_step["step_id"], target_metadata.get("task_id"),
+                target_metadata.get("execution_id"), target_metadata.get("output_sha256"),
+                verdict, reason=str(existing_event.payload.get("evidence") or f"Verifier verdict: {verdict}."),
+                parent_provenance_ids=parents, on_event=on_event,
+            )
+            return verdict, VerificationStatus(existing_event.payload["verification_status"])
         verdict = verifier_output.get("verdict")
         checked_hash = verifier_output.get("checked_output_sha256")
         evidence = verifier_output.get("evidence")
@@ -634,10 +850,24 @@ class AgentCoordinator:
                 "verification_id": verification_id,
                 "target_execution_id": target_metadata["execution_id"],
                 "verifier_execution_id": verifier_result.execution_id,
+                "hypothesis_id": self._hypothesis_ids(workflow_id, target_step_id)[0],
+                "branch_id": self._hypothesis_ids(workflow_id, target_step_id)[1],
             },
             task_id=verifier_result.task_id,
             provenance=provenance,
             verification=verification,
+            on_event=on_event,
+        )
+        target_subject_id = _stable_id("verification_subject", f"{workflow_id}:{target_step_id}")
+        verification_parents = tuple(
+            item.provenance_id for item in self.store.list_provenance(
+                subject_type="agent_workflow_verification", subject_id=target_subject_id,
+            )
+        )
+        self._finalize_verification_hypothesis(
+            workflow_id, target_step_id, target_metadata.get("task_id"),
+            target_metadata.get("execution_id"), target_metadata.get("output_sha256"),
+            verdict, reason=evidence, parent_provenance_ids=verification_parents,
             on_event=on_event,
         )
         return verdict, status
@@ -646,6 +876,7 @@ class AgentCoordinator:
         self, workflow_id: str, plan_sha256: str, events: tuple[EventRecord, ...],
         terminal: EventRecord,
     ) -> AgentWorkflowResult:
+        self._reconcile_workflow_hypotheses(workflow_id, on_event=None)
         step_results = [
             self._step_result(event)
             for event in events
@@ -840,6 +1071,11 @@ class AgentCoordinator:
                     "task_id": existing_step.payload.get("task_id"),
                     "capability_ids": existing_step.payload.get("capability_ids", ()),
                 }
+                if step["role"] == "executor" and step["requires_verification"]:
+                    self._ensure_verification_hypothesis(
+                        workflow_id, step_id, restored.task_id, restored.execution_id,
+                        existing_step.payload.get("output_sha256"), on_event=on_event,
+                    )
                 if step["role"] == "verifier":
                     verification_event = verification_events.get(step["verifies"])
                     if verification_event is not None:
@@ -1227,6 +1463,11 @@ class AgentCoordinator:
                 "task_id": result.task_id,
                 "capability_ids": pin["capability_ids"],
             }
+            if step["role"] == "executor" and step["requires_verification"]:
+                self._ensure_verification_hypothesis(
+                    workflow_id, step_id, result.task_id, result.execution_id,
+                    output_sha256, on_event=on_event,
+                )
             step_results.append(completed)
 
         required_verifications = {
@@ -1300,6 +1541,7 @@ class AgentCoordinator:
         on_event: Callable[[StreamEvent], None] | None,
         remaining_steps: Sequence[Mapping[str, Any]] = (),
     ) -> AgentWorkflowResult:
+        self._reconcile_workflow_hypotheses(workflow_id, on_event=on_event)
         with self.store.transaction():
             prior = self.store.list_events(correlation_id=workflow_id)
             terminal = next(
@@ -1383,6 +1625,7 @@ class AgentCoordinator:
         cancellation: CancellationToken,
         remaining_steps: Sequence[Mapping[str, Any]] = (),
     ) -> AgentWorkflowResult:
+        self._reconcile_workflow_hypotheses(workflow_id, on_event=on_event)
         with self.store.transaction():
             if self._should_stop(workflow_id, cancellation):
                 return self._finish_cancelled(
