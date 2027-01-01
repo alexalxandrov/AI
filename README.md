@@ -150,6 +150,8 @@ Lifecycle: pending_review → parsed → integration_proposed → candidate_buil
 - SKILL_LIFECYCLE.md — жизненный цикл Skills.
 - AUTONOMY_MODEL.md — автономность и самоулучшение.
 - AGENT_FACTORY_V0.md и AGENT_RUNTIME_V0.md — создание, проверка, активация и исполнение декларативных агентов.
+- AGENT_PLANNER_V0.md — typed planning, immutable agent pins и явное approval.
+- INDEPENDENT_STOP_V0.md — независимый STOP control plane, durable cancellation и безопасные границы.
 - SAFE_SKILL_INTEGRATION_V0.md — анализ и безопасная интеграция Markdown Skills.
 - PROJECT_STATE.md, DECISIONS.md, WORK_LOG.md, NEXT_TASK.md — текущее состояние и межагентная память.
 
