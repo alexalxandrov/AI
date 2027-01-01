@@ -47,12 +47,13 @@ Kali Linux — основная Linux-машина проекта. Фактич�
 
 ## Текущее состояние на 2027-01-01
 
-PR #2–#13 включены в main через merge PR #13: `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`. Main push CI run `53136891587` — success. PR #13 matrix CI run `53119577771` — success, Python 3.11–3.14, 310 tests on Python 3.14.
+PR #2–#13 включены в main. PR #14 Reasoning Stream TUI v0 включён в main: merge commit a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323.
 
-PR #14 Reasoning Stream TUI v0 затем слит в main: merge commit `a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323`. Финальный PR #14 matrix run `53138264567` — success на Python 3.11–3.14; 321 тест на Python 3.14. Изменения PR #14 входят в main.
+PR #15 Agent Factory v0 включён в main: merge commit db38910ee6d1bd29377bae01359a36714805075f1c52cf6bfe94611f88fed095. Финальный PR CI run 53140792703: Python 3.11–3.14 success; 344 tests on Python 3.14.
 
-Agent Factory v0 (PR #15) реализован в ветке `agent/gpt6/agent-factory-v0-main`, основанной на merge commit PR #14. Финальный code HEAD `3292112ae51c3fbae19f5ff8c5f351925534db553ae0465bab887c632a148af9`; CI run `53140669982` passed Python 3.11–3.14, 344 tests on Python 3.14 and setup/doctor/platform/TUI smoke across all jobs. PR #15 is open and not merged; changes are not in main. Specification: `docs/AGENT_FACTORY_V0.md`. Next: Agent Runtime v0 (PR #16) — execute active declarative agents via ReasoningEngine with contract/budget gates.
+PR #16 Agent Runtime v0 включён в main: merge commit ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98. PR CI run 53142459152: Python 3.11–3.14 success; 356 tests on Python 3.14. Main push runs 53142537819 and 53142576958 both passed; first run confirms 356 tests on Python 3.14.
 
-Current development continues in stacked branch `agent/gpt6/agent-runtime-v0`, based on PR #15 docs head `c8ab167e5fafb7f3a1169bd8f3ec6116888dcc4d269f5cb8db2a543d19cbe337`. PR #16 adds active-agent execution through ReasoningEngine, output bindings/contracts, durable verification/provenance and idempotent retry. It is not in main. Read `docs/AGENT_RUNTIME_V0.md`; verify current head/CI before continuation.
+Текущая разработка — Safe Skill Analysis / Integration v0 в ветке agent/gpt6/skill-integration-v0, созданной непосредственно от main commit ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98. PR ещё не открыт, CI не запускался. Реализованы bounded Markdown parser, capability/policy analysis, declarative proposal/candidate, static tests, approval/activation/deprecation/rejection lifecycle, SQLite event/provenance and root CLI. Спецификация: docs/SAFE_SKILL_INTEGRATION_V0.md. Следующий шаг после PR #17: PR #18 — capability reporting и read-only Computer Control adapters для Kali X11, Kali Wayland и macOS.
+
 ## Готовое сообщение для продолжения
 «Продолжай ORIGIN по HANDOFF.md. Сначала изучи AGENTS.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md; проверь актуальный Git HEAD. Выполни одну приоритетную задачу, не повторяя уже сделанное. Обнови состояние, журнал, решения и тесты. Не заявляй о проверках, которые не запускал».
