@@ -352,9 +352,7 @@ def _failure_records(task_id: str, node_id: str, capability: Capability, argumen
         engine_version=capability.version, algorithm="bounded_capability_execution",
         operation_id=operation_id, status=OperationStatus.FAILED,
         created_at=now, started_at=now, finished_at=now, input_hashes=(input_hash,),
-        arguments=arguments, output={"error_type": type(error).__name__, "error": str(error),
-                 "capability_version": capability.version, "operation_status": OperationStatus.FAILED.value,
-                 "verification_status": VerificationStatus.NOT_RUN.value, "verifier": verification.verifier},
+        arguments=arguments, output={"error_type": type(error).__name__, "error": str(error)},
         deterministic=True,
     )
     verification = VerificationRecord(
@@ -375,6 +373,10 @@ def _failure_records(task_id: str, node_id: str, capability: Capability, argumen
         event_id=event_id, occurred_at=now, task_id=task_id, correlation_id=correlation_id,
         message=f"Операция {node_id} завершилась ошибкой: {error}",
         payload={"node_id": node_id, "capability": capability.capability_id,
+                 "capability_version": capability.version,
+                 "operation_status": OperationStatus.FAILED.value,
+                 "verification_status": VerificationStatus.NOT_RUN.value,
+                 "verifier": verification.verifier,
                  "error_type": type(error).__name__, "error": str(error)},
         provenance_ids=(provenance_id,),
     )
