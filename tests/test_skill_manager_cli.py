@@ -4,7 +4,7 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import main as origin_main
@@ -100,7 +100,7 @@ class SkillManagerCliTests(unittest.TestCase):
             ])
 
             ambiguous = io.StringIO()
-            with redirect_stdout(ambiguous):
+            with redirect_stderr(ambiguous):
                 code = origin_main.main([
                     "--root", str(root), "skills", "analyze", "cli-math",
                 ])
