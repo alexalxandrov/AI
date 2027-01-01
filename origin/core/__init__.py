@@ -39,6 +39,7 @@ from .task_runtime import (
     TaskTrace,
     TaskTransitionError,
 )
+from .hypotheses import BranchRecord, HypothesisError, HypothesisManager, HypothesisRecord
 from .reasoning import (
     Capability,
     CapabilityRegistry,
@@ -65,6 +66,10 @@ from .storage import (
 )
 
 __all__ = [
+    "BranchRecord",
+    "HypothesisError",
+    "HypothesisManager",
+    "HypothesisRecord",
     "Capability",
     "CapabilityRegistry",
     "REASONING_VERSION",
