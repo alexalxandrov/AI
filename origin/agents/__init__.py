@@ -1,11 +1,15 @@
-"""Agent candidate factory and lifecycle management for ORIGIN."""
+"""Declarative Agent Factory v0 public API."""
 from .factory import (
     AGENT_SPEC_FORMAT_VERSION,
     AgentCandidate,
     AgentFactory,
     AgentFactoryError,
     AgentSpec,
+    CandidateConflictError,
+    CandidateNotFoundError,
     CandidateStatus,
+    CandidateTransition,
+    CandidateTransitionError,
     CapabilityReference,
     SkillReference,
     load_agent_spec,
@@ -14,7 +18,8 @@ from .factory import (
 
 __all__ = [
     "AGENT_SPEC_FORMAT_VERSION", "AgentCandidate", "AgentFactory",
-    "AgentFactoryError", "AgentSpec", "CandidateStatus",
-    "CapabilityReference", "SkillReference", "load_agent_spec",
-    "run_regression_suite",
+    "AgentFactoryError", "AgentSpec", "CandidateConflictError",
+    "CandidateNotFoundError", "CandidateStatus", "CandidateTransition",
+    "CandidateTransitionError", "CapabilityReference", "SkillReference",
+    "load_agent_spec", "run_regression_suite",
 ]
