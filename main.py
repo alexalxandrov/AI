@@ -782,7 +782,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(pointer, ensure_ascii=False, indent=2))
             return 0
         except (OSError, ValueError, RuntimeError) as exc:
-            print(f"Ошибка Agent Factory: {exc}", file=sys.stderr)
+            print(f"Ошибка агентной системы: {exc}", file=sys.stderr)
             return 2
     if args.command == "desktop":
         try:
