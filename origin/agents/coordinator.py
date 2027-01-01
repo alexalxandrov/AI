@@ -736,6 +736,22 @@ class AgentCoordinator:
             if not isinstance(agent_pins, Mapping):
                 raise AgentWorkflowError("Stored workflow start event has no valid agent version pins.")
 
+        expected_agent_pins = normalized.get("agent_pins", {})
+        if expected_agent_pins:
+            if set(expected_agent_pins) != set(agent_pins):
+                raise AgentWorkflowError("Active agent set differs from the immutable approved agent pins.")
+            for agent_id, expected_pin in expected_agent_pins.items():
+                actual_pin = agent_pins[agent_id]
+                for field in ("candidate_id", "version", "spec_sha256"):
+                    if actual_pin.get(field) != expected_pin.get(field):
+                        raise AgentWorkflowError(
+                            f"Active {agent_id!r} {field} differs from the approved plan pin."
+                        )
+                if sorted(actual_pin.get("capability_ids", ())) != sorted(expected_pin.get("capability_ids", ())):
+                    raise AgentWorkflowError(
+                        f"Active {agent_id!r} capability set differs from the approved plan pin."
+                    )
+
         outputs: dict[str, dict[str, Any]] = {}
         metadata: dict[str, dict[str, Any]] = {}
         step_results: list[AgentWorkflowStepResult] = []
