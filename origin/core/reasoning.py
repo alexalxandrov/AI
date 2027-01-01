@@ -187,6 +187,12 @@ def validate_request(request: Any, registry: CapabilityRegistry | None = None) -
     """Validate the complete declarative DAG before any task is persisted."""
     registry = registry or CapabilityRegistry()
     data = _require_object(request, "request")
+    try:
+        request_size = len(_canonical(data).encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        raise ReasoningRequestError(f"Запрос не является корректным JSON: {exc}") from exc
+    if request_size > MAX_REQUEST_BYTES:
+        raise ReasoningRequestError(f"Размер запроса превышает лимит {MAX_REQUEST_BYTES} байт.")
     _check_fields(data, ("operations",), ("request_id", "title"), "request")
     operations = data["operations"]
     if not isinstance(operations, list) or not operations or len(operations) > MAX_NODES:
@@ -405,8 +411,11 @@ class ReasoningEngine:
             if existing.status is TaskStatus.SUCCEEDED:
                 operations = self.store.list_operations(task_id=task_id)
                 verifications = self.store.list_verifications(task_id=task_id)
-                events = tuple(item.event for item in self.store.list_task_event_snapshots(task_id))
+                stored_events = self.store.list_task_event_snapshots(task_id)
+                events = tuple(item.event for item in stored_events)
                 outputs = {op.node_id: op.output for op in operations if op.node_id and op.status is OperationStatus.SUCCEEDED}
+                for stored in stored_events:
+                    _stream(on_event, stored.sequence, stored.event)
                 return ReasoningExecution(task_id, graph_id, existing.status, outputs, operations,
                                           verifications, events, duplicate=True)
             raise ReasoningExecutionError(
@@ -470,6 +479,7 @@ class ReasoningEngine:
                 verifications.append(verification)
                 continue
 
+            arguments = item["arguments"]
             try:
                 arguments = _validate_arguments(
                     capability, _resolve_references(item["arguments"], outputs)
