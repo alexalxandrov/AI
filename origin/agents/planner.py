@@ -778,11 +778,13 @@ class AgentPlanner:
         proposal_id: str,
         *,
         on_event: Callable[[StreamEvent], None] | None = None,
+        cancellation: CancellationToken | None = None,
     ) -> AgentWorkflowResult:
         with self._lock:
             proposal = self.get_proposal(proposal_id)
             if proposal.status not in {AgentPlanStatus.APPROVED, AgentPlanStatus.RUNNING,
-                                       AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED}:
+                                       AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED,
+                                       AgentPlanStatus.CANCELLED}:
                 raise AgentPlannerError(
                     f"Execution requires explicit approval; current status is {proposal.status.value}."
                 )
@@ -802,6 +804,14 @@ class AgentPlanner:
                 raise AgentPlannerError("Approved plan hash has changed.")
             if proposal.status in {AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED}:
                 return self.coordinator.execute(plan_data, on_event=on_event)
+            if proposal.status is AgentPlanStatus.CANCELLED:
+                execution_cancelled = any(
+                    event.event_type == "agent.plan_execution_cancelled"
+                    for event in self.store.list_events(correlation_id=proposal_id)
+                )
+                if execution_cancelled:
+                    return self.coordinator.execute(plan_data, on_event=on_event)
+                raise AgentPlannerError("A proposal cancelled before execution cannot be executed.")
             self._assert_active_pins(plan_data, phase="approval")
             existing = self.store.list_events(correlation_id=proposal_id)
             if not any(event.event_type == "agent.plan_execution_started" for event in existing):
@@ -812,7 +822,9 @@ class AgentPlanner:
                     on_event=on_event,
                 )
             try:
-                result = self.coordinator.execute(plan_data, on_event=on_event)
+                result = self.coordinator.execute(
+                    plan_data, on_event=on_event, cancellation=cancellation,
+                )
             except Exception as exc:
                 self._publish(
                     proposal_id, "agent.plan_failed", "execution-terminal",
@@ -826,17 +838,24 @@ class AgentPlanner:
                 )
                 raise
             event_type = (
-                "agent.plan_completed"
-                if result.status is AgentWorkflowStatus.SUCCEEDED else "agent.plan_failed"
+                "agent.plan_completed" if result.status is AgentWorkflowStatus.SUCCEEDED
+                else "agent.plan_execution_cancelled" if result.status is AgentWorkflowStatus.CANCELLED
+                else "agent.plan_failed"
             )
             self._publish(
                 proposal_id, event_type, "execution-terminal",
                 "Одобренный план выполнен." if event_type == "agent.plan_completed"
+                else "Одобренный план отменён через независимый STOP."
+                if event_type == "agent.plan_execution_cancelled"
                 else "Одобренный план завершился ошибкой.",
                 {
                     "proposal_id": proposal_id, "plan_sha256": proposal.plan_sha256,
                     "workflow_id": result.workflow_id, "workflow_status": result.status.value,
-                    "status": "completed" if event_type == "agent.plan_completed" else "failed",
+                    "status": (
+                        "completed" if event_type == "agent.plan_completed"
+                        else "cancelled" if event_type == "agent.plan_execution_cancelled"
+                        else "failed"
+                    ),
                 },
                 on_event=on_event,
             )
