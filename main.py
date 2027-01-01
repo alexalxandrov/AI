@@ -506,6 +506,13 @@ def build_parser() -> argparse.ArgumentParser:
     agents_create.add_argument("spec", type=Path)
     agents_show = agents_sub.add_parser("show", help="подробности кандидата")
     agents_show.add_argument("candidate_id")
+    agents_prepare = agents_sub.add_parser("prepare", help="проверить вход и подготовить typed reasoning request")
+    agents_prepare.add_argument("agent_id")
+    agents_prepare.add_argument("inputs", type=Path)
+    agents_prepare.add_argument("operations", type=Path)
+    agents_check_output = agents_sub.add_parser("check-output", help="проверить выход по активному контракту")
+    agents_check_output.add_argument("agent_id")
+    agents_check_output.add_argument("output", type=Path)
     agents_validate = agents_sub.add_parser("validate", help="статически проверить и прогнать baseline")
     agents_validate.add_argument("candidate_id")
     agents_validate.add_argument("--actor", default="local_user")
@@ -630,6 +637,24 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.agents_command == "show":
                     candidate = factory.get_candidate(args.candidate_id)
                     print(json.dumps(candidate.to_dict(), ensure_ascii=False, indent=2))
+                elif args.agents_command == "prepare":
+                    inputs_path = args.inputs.expanduser()
+                    operations_path = args.operations.expanduser()
+                    if not inputs_path.is_absolute():
+                        inputs_path = root / inputs_path
+                    if not operations_path.is_absolute():
+                        operations_path = root / operations_path
+                    inputs = json.loads(inputs_path.read_text(encoding="utf-8"))
+                    operations = json.loads(operations_path.read_text(encoding="utf-8"))
+                    request = factory.prepare_execution_request(args.agent_id, inputs, operations)
+                    print(json.dumps(request, ensure_ascii=False, indent=2))
+                elif args.agents_command == "check-output":
+                    output_path = args.output.expanduser()
+                    if not output_path.is_absolute():
+                        output_path = root / output_path
+                    output = json.loads(output_path.read_text(encoding="utf-8"))
+                    checked = factory.validate_agent_output(args.agent_id, output)
+                    print(json.dumps({"valid": True, "output": checked}, ensure_ascii=False, indent=2))
                 elif args.agents_command == "validate":
                     candidate = factory.validate_candidate(args.candidate_id, actor=args.actor)
                     print(json.dumps(candidate.to_dict(), ensure_ascii=False, indent=2))
