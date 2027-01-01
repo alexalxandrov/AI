@@ -516,6 +516,8 @@ def build_parser() -> argparse.ArgumentParser:
     agents_sub.add_parser("benchmarks", help="запустить доверенные baseline suites")
     agents_plan = agents_sub.add_parser("plan", help="подобрать агентов и предложить workflow без исполнения")
     agents_plan.add_argument("request", type=Path, help="путь к типизированному task request JSON")
+    agents_show_plan = agents_sub.add_parser("show-plan", help="показать сохранённое предложение и его статус")
+    agents_show_plan.add_argument("proposal_id")
     agents_approve_plan = agents_sub.add_parser("approve-plan", help="явно одобрить неизменённое предложение workflow")
     agents_approve_plan.add_argument("proposal_id")
     agents_approve_plan.add_argument("--approved-by", required=True)
@@ -660,6 +662,10 @@ def main(argv: list[str] | None = None) -> int:
                     proposal = planner.propose(request, on_event=renderer.render)
                     print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
                     return 0 if proposal.status is AgentPlanStatus.PROPOSED else 1
+                elif args.agents_command == "show-plan":
+                    proposal = planner.get_proposal(args.proposal_id)
+                    print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
+                    return 0
                 elif args.agents_command == "approve-plan":
                     proposal = planner.approve(
                         args.proposal_id, approved_by=args.approved_by, note=args.note,
