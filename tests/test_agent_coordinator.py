@@ -149,7 +149,10 @@ class AgentCoordinatorTests(unittest.TestCase):
         self.assertEqual(completed[1].payload["depends_on"], ("compute",))
         self.assertFalse(completed[0].payload["verification_independent"])
         self.assertFalse(completed[1].payload["verification_independent"])
-        self.assertEqual(len(self.store.list_provenance(subject_type="agent_workflow_step")), 2)
+        provenance_count = self.store._connection.execute(
+            "SELECT COUNT(*) FROM provenance WHERE subject_type = 'agent_workflow_step'"
+        ).fetchone()[0]
+        self.assertEqual(provenance_count, 2)
 
     def test_completed_workflow_is_idempotent_and_replayed_from_durable_events(self):
         first = self.coordinator.execute(self.plan())
