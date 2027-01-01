@@ -785,7 +785,8 @@ class AgentCoordinator:
                 failed = AgentWorkflowStepResult(
                     step_id=step_id, agent_id=step["agent_id"], status="failed",
                     execution_id=None, task_id=None, output=None, output_sha256=None,
-                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    verification_status=None, role=step["role"], verifies=step["verifies"],
+                    depends_on=tuple(step["depends_on"]),
                     error="Active agent version no longer matches the immutable workflow pin.",
                 )
                 self._publish(
@@ -806,7 +807,8 @@ class AgentCoordinator:
                 failed = AgentWorkflowStepResult(
                     step_id=step_id, agent_id=step["agent_id"], status="failed",
                     execution_id=None, task_id=None, output=None, output_sha256=None,
-                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    verification_status=None, role=step["role"], verifies=step["verifies"],
+                    depends_on=tuple(step["depends_on"]),
                     error=f"{type(exc).__name__}: {str(exc)[:1000]}",
                 )
                 self._publish(
@@ -852,7 +854,8 @@ class AgentCoordinator:
                 failed = AgentWorkflowStepResult(
                     step_id=step_id, agent_id=step["agent_id"], status="failed",
                     execution_id=None, task_id=None, output=None, output_sha256=None,
-                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    verification_status=None, role=step["role"], verifies=step["verifies"],
+                    depends_on=tuple(step["depends_on"]),
                     error=f"{type(exc).__name__}: {str(exc)[:1000]}",
                 )
                 self._publish(
@@ -876,6 +879,7 @@ class AgentCoordinator:
                     execution_id=result.execution_id, task_id=result.task_id,
                     output=None, output_sha256=None,
                     verification_status=result.verification_status.value,
+                    role=step["role"], verifies=step["verifies"],
                     depends_on=tuple(step["depends_on"]),
                     error=result.error or "Agent execution did not produce a verified output.",
                 )
@@ -900,6 +904,7 @@ class AgentCoordinator:
                     execution_id=result.execution_id, task_id=result.task_id,
                     output=None, output_sha256=None,
                     verification_status=result.verification_status.value,
+                    role=step["role"], verifies=step["verifies"],
                     depends_on=tuple(step["depends_on"]),
                     error="Agent execution did not use the pinned active version.",
                 )
@@ -923,6 +928,7 @@ class AgentCoordinator:
                     execution_id=result.execution_id, task_id=result.task_id,
                     output=None, output_sha256=output_sha256,
                     verification_status=result.verification_status.value,
+                    role=step["role"], verifies=step["verifies"],
                     depends_on=tuple(step["depends_on"]),
                     error=f"Agent output exceeds workflow limit {MAX_WORKFLOW_OUTPUT_BYTES} bytes.",
                 )
