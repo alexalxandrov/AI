@@ -321,6 +321,25 @@ class AgentPlannerTests(unittest.TestCase):
                 running.proposal_id, cancelled_by="local_user", reason="Остановить.",
             )
 
+    def test_interrupted_planner_scan_resumes_without_duplicate_events(self):
+        request = self.request(request_id="resume-scan-001")
+
+        def interrupt_on_start(item):
+            if item.event.event_type == "agent.plan_scan_started":
+                raise RuntimeError("simulated stream interruption")
+
+        with self.assertRaisesRegex(RuntimeError, "simulated stream interruption"):
+            self.planner.propose(request, on_event=interrupt_on_start)
+        proposal = self.planner.propose(request)
+        events = self.store.list_events(correlation_id=proposal.proposal_id)
+        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+        self.assertEqual(
+            sum(event.event_type == "agent.plan_scan_started" for event in events), 1,
+        )
+        self.assertEqual(
+            sum(event.event_type == "agent.plan_proposed" for event in events), 1,
+        )
+
     def test_proposal_is_idempotent_for_same_request(self):
         request = self.request()
         first = self.planner.propose(request)
