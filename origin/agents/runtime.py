@@ -437,6 +437,7 @@ class AgentRuntime:
             "inputs": _plain_json(inputs),
             "operations": request["operations"],
             "output_bindings": bindings,
+            "title": request["title"],
         }
         input_sha256 = _digest(canonical_input)
         execution_id = "agentexec_" + hashlib.sha256(
