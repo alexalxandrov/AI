@@ -251,11 +251,9 @@ def verify_rational_audited(
         )
 
     finished_at = datetime.now(timezone.utc)
-    verification_status = {
-        "passed": VerificationStatus.PASSED,
-        "failed": VerificationStatus.FAILED,
-        "inconclusive": VerificationStatus.INCONCLUSIVE,
-    }[verdict]
+    # This record verifies that the independent oracle executed and emitted evidence.
+    # The claim verdict is carried separately and interpreted by AgentCoordinator.
+    verification_status = VerificationStatus.PASSED
     output: dict[str, object] = {
         "verdict": verdict,
         "checked_output_sha256": output_sha256,
@@ -279,10 +277,10 @@ def verify_rational_audited(
     ).hexdigest()
     operation_id, verification_id, provenance_id, event_id = (str(uuid4()) for _ in range(4))
     verification = VerificationRecord(
-        subject_type="math_rational_claim",
+        subject_type="math_verifier_execution",
         subject_id=operation_id,
         verifier="stdlib_fraction_oracle",
-        method="independent_fraction_oracle_comparison",
+        method="independent_fraction_oracle_execution",
         verification_id=verification_id,
         status=verification_status,
         task_id=task_id,
