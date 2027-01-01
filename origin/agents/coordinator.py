@@ -725,16 +725,15 @@ class AgentCoordinator:
         )
         if terminal is not None:
             return self._restore_terminal(workflow_id, plan_sha256, prior_events, terminal)
-        if self._should_stop(workflow_id, token):
-            return self._finish_cancelled(
-                workflow_id, plan_sha256, title, [], {},
-                reason=token.reason, on_event=on_event,
-            )
-
         started_record = next(
             (event for event in prior_events if event.event_type == "agent.workflow_started"),
             None,
         )
+        if started_record is None and self._should_stop(workflow_id, token):
+            return self._finish_cancelled(
+                workflow_id, plan_sha256, title, [], {},
+                reason=token.reason, on_event=on_event,
+            )
         if started_record is None:
             agent_pins: dict[str, dict[str, Any]] = {}
             for step in ordered_steps:
@@ -805,11 +804,6 @@ class AgentCoordinator:
         }
         by_id = {step["step_id"]: step for step in ordered_steps}
         for step in ordered_steps:
-            if self._should_stop(workflow_id, token):
-                return self._finish_cancelled(
-                    workflow_id, plan_sha256, title, step_results, outputs,
-                    reason=token.reason, on_event=on_event,
-                )
             step_id = step["step_id"]
             existing_step = next(
                 (event for event in prior_events
@@ -916,6 +910,26 @@ class AgentCoordinator:
                     outputs, failed, on_event=on_event, cancellation=token,
                 )
             input_sha256 = _digest(resolved_inputs)
+            if self._should_stop(workflow_id, token):
+                cancelled_step = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="cancelled",
+                    execution_id=None, task_id=None, output=None, output_sha256=None,
+                    verification_status="not_run", role=step["role"],
+                    verifies=step["verifies"], depends_on=tuple(step["depends_on"]),
+                    error=token.reason,
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_cancelled", f"step-cancelled:{step_id}",
+                    f"Подзадача {step_id} отменена до запуска.",
+                    {"workflow_id": workflow_id, **cancelled_step.to_dict()},
+                    on_event=on_event,
+                )
+                step_results.append(cancelled_step)
+                return self._finish_cancelled(
+                    workflow_id, plan_sha256, normalized["title"], step_results, outputs,
+                    reason=token.reason, on_event=on_event,
+                )
+
             if not any(
                 event.event_type == "agent.workflow_step_started"
                 and event.payload.get("step_id") == step_id
