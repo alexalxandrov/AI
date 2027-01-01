@@ -214,6 +214,76 @@ def _resolve_output_bindings(
     return result
 
 
+def _rewrite_node_references(
+    value: Any,
+    node_ids: Mapping[str, str],
+    *,
+    depth: int = 0,
+    budget: list[int] | None = None,
+) -> Any:
+    if budget is None:
+        budget = [0]
+    budget[0] += 1
+    if budget[0] > 4096 or depth > 24:
+        raise AgentExecutionError("Reasoning reference rewrite exceeds complexity limits.")
+    if isinstance(value, Mapping):
+        if set(value) == {"$ref", "path"}:
+            original = value["$ref"]
+            if not isinstance(original, str) or original not in node_ids:
+                raise AgentExecutionError(f"Reasoning reference {original!r} is not declared in this plan.")
+            return {
+                "$ref": node_ids[original],
+                "path": _plain_json(value["path"]),
+            }
+        return {
+            key: _rewrite_node_references(child, node_ids, depth=depth + 1, budget=budget)
+            for key, child in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [
+            _rewrite_node_references(child, node_ids, depth=depth + 1, budget=budget)
+            for child in value
+        ]
+    return value
+
+
+def _namespace_reasoning_request(
+    request: Mapping[str, Any],
+    output_bindings: Mapping[str, Mapping[str, Any]],
+    execution_id: str,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, str]]:
+    """Give each invocation globally unique graph node IDs without changing agent-facing names."""
+    operations = request["operations"]
+    node_ids: dict[str, str] = {}
+    for operation in operations:
+        original = operation["node_id"]
+        node_ids[original] = "agentnode_" + hashlib.sha256(
+            f"{execution_id}:{original}".encode("utf-8")
+        ).hexdigest()[:32]
+    rewritten_operations: list[dict[str, Any]] = []
+    for operation in operations:
+        rewritten = dict(operation)
+        rewritten["node_id"] = node_ids[operation["node_id"]]
+        rewritten["depends_on"] = [
+            node_ids[dependency] for dependency in operation.get("depends_on", [])
+        ]
+        rewritten["arguments"] = _rewrite_node_references(
+            operation["arguments"], node_ids,
+        )
+        rewritten_operations.append(rewritten)
+    rewritten_bindings = {
+        field: {"$ref": node_ids[binding["$ref"]], "path": list(binding["path"])}
+        for field, binding in output_bindings.items()
+    }
+    request_id = "agent-" + hashlib.sha256(execution_id.encode("utf-8")).hexdigest()[:40]
+    namespaced_request = {
+        "request_id": request_id,
+        "title": request["title"],
+        "operations": rewritten_operations,
+    }
+    return namespaced_request, rewritten_bindings, node_ids
+
+
 class AgentRuntime:
     """Execute active Agent Specs through the existing verified ReasoningEngine."""
 
@@ -283,6 +353,7 @@ class AgentRuntime:
         request_id: str,
         input_sha256: str,
         request_sha256: str,
+        node_id_map: Mapping[str, str],
         output: Mapping[str, Any] | None,
         status: AgentExecutionStatus,
         verification_status: VerificationStatus,
@@ -409,6 +480,7 @@ class AgentRuntime:
                 "spec_sha256": artifact["spec_sha256"], "task_id": task_id,
                 "request_id": request_id, "input_sha256": input_sha256,
                 "request_sha256": request_sha256,
+                "node_id_map": dict(node_id_map),
                 "status": status.value,
                 "verification_id": verification_id,
                 "verification_status": verification_status.value,
@@ -491,6 +563,9 @@ class AgentRuntime:
         execution_id = "agentexec_" + hashlib.sha256(
             (active["artifact"]["spec_sha256"] + request_sha256).encode("utf-8")
         ).hexdigest()[:32]
+        namespaced_request, namespaced_bindings, node_id_map = _namespace_reasoning_request(
+            request, bindings, execution_id,
+        )
         existing = self._existing_result(execution_id)
         if existing is not None:
             return existing
@@ -503,13 +578,13 @@ class AgentRuntime:
                 on_event(item)
 
         try:
-            execution = self.engine.execute(request, on_event=capture)
+            execution = self.engine.execute(namespaced_request, on_event=capture)
         except ReasoningError as exc:
             task_id = next((item.event.task_id for item in reversed(streamed) if item.event.task_id), None)
             return self._record_outcome(
                 execution_id=execution_id, active=active, task_id=task_id,
-                request_id=request["request_id"], input_sha256=input_sha256,
-                request_sha256=request_sha256,
+                request_id=namespaced_request["request_id"], input_sha256=input_sha256,
+                request_sha256=request_sha256, node_id_map=node_id_map,
                 output=None, status=AgentExecutionStatus.FAILED,
                 verification_status=VerificationStatus.NOT_RUN,
                 error=f"{type(exc).__name__}: {str(exc)[:1000]}",
@@ -531,7 +606,7 @@ class AgentRuntime:
             )
 
         try:
-            output = _resolve_output_bindings(bindings, execution.outputs)
+            output = _resolve_output_bindings(namespaced_bindings, execution.outputs)
             checked_output = self.factory.validate_agent_output(agent_id, output)
         except (AgentFactoryError, AgentExecutionError) as exc:
             return self._record_outcome(
