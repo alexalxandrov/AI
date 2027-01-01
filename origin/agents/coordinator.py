@@ -598,7 +598,12 @@ class AgentCoordinator:
         formula = artifact.get("formula")
         query = artifact.get("query", {})
         if not isinstance(rows, list) or not isinstance(formula, str) or not isinstance(query, Mapping):
-            raise AgentWorkflowError("Truth-table branch evidence is malformed; workflow stopped fail-closed.")
+            artifact_keys = ",".join(sorted(str(key) for key in artifact.keys())[:24])
+            raise AgentWorkflowError(
+                "Truth-table branch evidence is malformed; workflow stopped fail-closed "
+                f"(truth_table={type(rows).__name__}, formula={type(formula).__name__}, "
+                f"query={type(query).__name__}, artifact_keys={artifact_keys!r})."
+            )
         if len(rows) > 4096:
             raise AgentWorkflowError("Truth-table branch count exceeds the published hard limit.")
         hypothesis_id, root_branch_id = self._hypothesis_ids(workflow_id, step_id)
