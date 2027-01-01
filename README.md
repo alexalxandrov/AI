@@ -90,7 +90,7 @@ Example:
     python main.py agents approve-plan <proposal_id> --approved-by local_user --note "Разрешаю"
     python main.py agents execute-plan <proposal_id>
 
-A proposal can be rejected with `agents reject-plan` or cancelled before execution with `agents cancel-plan`. Running workflows require the separate STOP control. Missing agents are reported; Planner never creates or activates them automatically.
+A proposal can be rejected with `agents reject-plan` or cancelled before execution with `agents cancel-plan`. Planner v0 does not interrupt running workflows; an independent STOP mechanism is separate work. Missing agents are reported; Planner never creates or activates them automatically.
 
 See `docs/AGENT_WORKFLOW_V0.md` and `docs/AGENT_PLANNER_V0.md`.
 
