@@ -396,7 +396,10 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
             "candidate_id": candidate_id,
             "version": version,
             "spec_sha256": spec_sha256,
-            "capability_ids": sorted(capability_ids),
+            "capability_ids": sorted(
+                _identifier(item, f"agent_pins.{agent_id}.capability_id")
+                for item in capability_ids
+            ),
         }
     if normalized_pins and set(normalized_pins) != used_agent_ids:
         raise AgentWorkflowError("agent_pins must cover exactly the agents used by workflow steps.")
