@@ -31,7 +31,7 @@ class ReasoningStreamCliTests(unittest.TestCase):
             rendered = reason_output.getvalue()
             self.assertIn("[ЗАДАЧА]", rendered)
             self.assertIn("[РЕЗУЛЬТАТ]", rendered)
-            self.assertIn("механизм=math.evaluate v0.1.0", rendered)
+            self.assertIn("механизм=math.evaluate@0.1.0", rendered)
             self.assertIn("проверка=ПРОВЕРЕНО", rendered)
             self.assertIn("ГРАФ", rendered)
             match = re.search(r"Задача (task_[a-f0-9]{32}): succeeded", rendered)
