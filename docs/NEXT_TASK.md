@@ -59,3 +59,7 @@
 - Создавать PR после успешного branch CI. Не сливать собственный PR без явного указания пользователя или принятой проектной политики.
 - После существенного инкремента актуализировать PROJECT_STATE.md, WORK_LOG.md, NEXT_TASK.md; HANDOFF.md — если изменился handoff.
 - Не объявлять P0 завершённым, пока весь список acceptance criteria не реализован и не проверен зелёным CI.
+
+
+### Следующий P0 hardening increment (2027-01-01)
+Проверить durable verifier/executor history на duplicate executor completion, plan hash, verdict/status mismatch, deterministic hypothesis/branch identity и повторное использование executor agent identity. Реализация внесена в отдельную ветку; дождаться CI Python 3.11–3.14. Затем продолжить проверку verifier provenance payload, SQLite reopen/replay, cancellation/budget recovery и disagreement cases. Не закрывать P0 до подтверждения всей цепочки.

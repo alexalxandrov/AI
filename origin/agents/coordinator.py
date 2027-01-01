@@ -1110,13 +1110,26 @@ class AgentCoordinator:
             target_id: target_events[0]
             for target_id, target_events in verification_events_by_target.items()
         }
-        executor_events_by_step = {
-            event.payload.get("step_id"): event
-            for event in events
-            if event.event_type == "agent.workflow_step_completed"
-            and event.payload.get("role") == "executor"
-            and event.payload.get("requires_verification") is True
-        }
+        executor_events_by_step: dict[str, EventRecord] = {}
+        for executor_event in events:
+            executor_payload = executor_event.payload
+            if (
+                executor_event.event_type != "agent.workflow_step_completed"
+                or executor_payload.get("role") != "executor"
+                or executor_payload.get("requires_verification") is not True
+            ):
+                continue
+            executor_step_id = executor_payload.get("step_id")
+            if not isinstance(executor_step_id, str) or not executor_step_id:
+                raise AgentWorkflowError(
+                    "Completed executor history has no step identity; reconciliation stopped fail-closed."
+                )
+            if executor_step_id in executor_events_by_step:
+                raise AgentWorkflowError(
+                    f"Multiple completed executor events exist for {executor_step_id}; "
+                    "reconciliation stopped fail-closed."
+                )
+            executor_events_by_step[executor_step_id] = executor_event
         orphaned_targets = set(verification_by_target) - set(executor_events_by_step)
         if orphaned_targets:
             raise AgentWorkflowError(
@@ -1138,6 +1151,8 @@ class AgentCoordinator:
                     task_id, execution_id, output_sha256, step_id,
                 ))
                 or not re.fullmatch(r"[0-9a-f]{64}", output_sha256 or "")
+                or not isinstance(payload.get("plan_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", payload.get("plan_sha256", ""))
             ):
                 raise AgentWorkflowError(
                     "Completed executor history has malformed task/execution identity or output SHA-256; "
@@ -1157,6 +1172,8 @@ class AgentCoordinator:
                     verification.payload.get("verification_id"),
                 )
                 verifier_output_sha256 = verification.payload.get("verifier_output_sha256")
+                expected_hypothesis_id, expected_branch_id = self._hypothesis_ids(workflow_id, step_id)
+                expected_status = verdict if isinstance(verdict, str) else None
                 if (
                     verification.payload.get("workflow_id") != workflow_id
                     or verification.payload.get("plan_sha256") != payload.get("plan_sha256")
@@ -1164,9 +1181,15 @@ class AgentCoordinator:
                     or not all(isinstance(item, str) and item for item in verifier_identity_fields)
                     or not isinstance(verifier_output_sha256, str)
                     or not re.fullmatch(r"[0-9a-f]{64}", verifier_output_sha256)
+                    or verification.payload.get("verification_status") != expected_status
+                    or verification.payload.get("hypothesis_id") != expected_hypothesis_id
+                    or verification.payload.get("branch_id") != expected_branch_id
+                    or verification.payload.get("verifier_step_id") == step_id
+                    or verification.payload.get("verifier_agent_id") == payload.get("agent_id")
                 ):
                     raise AgentWorkflowError(
-                        f"Verifier event for {step_id} has mismatched workflow, plan, target execution "
+                        f"Verifier event for {step_id} has mismatched workflow, plan, target execution, "
+                        "verdict status, hypothesis/branch identity or non-independent agent identity; "
                         "or malformed verifier identity; reconciliation stopped fail-closed."
                     )
                 verdict = verification.payload.get("verdict")

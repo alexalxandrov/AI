@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from uuid import NAMESPACE_URL, uuid5
 
 from origin.agents.factory import AgentFactory, CandidateStatus
 from origin.agents.planner import AgentPlanStatus, AgentPlanner, AgentPlannerError
@@ -751,7 +752,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 {
                     "workflow_id": workflow_id, "plan_sha256": plan_sha256,
                     "step_id": "reason", "role": "executor", "requires_verification": True,
-                    "task_id": task_id, "execution_id": "execution-present",
+                    "agent_id": "math-specialist", "task_id": task_id, "execution_id": "execution-present",
                     "output_sha256": output_sha256,
                 },
                 task_id=task_id,
@@ -766,6 +767,8 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 "verifier_agent_version": "0.1.0", "verifier_execution_id": "verifier-execution",
                 "verification_id": "verification-fixture", "verdict": "passed",
                 "verification_status": "passed", "independent": True,
+                "hypothesis_id": str(uuid5(NAMESPACE_URL, f"origin:agent-coordinator:hypothesis:{workflow_id}:reason")),
+                "branch_id": str(uuid5(NAMESPACE_URL, f"origin:agent-coordinator:verification:{workflow_id}:reason")),
                 "checked_output_sha256": output_sha256,
                 "verifier_output_sha256": "c" * 64,
                 "method_id": "fixture.method", "evidence": "fixture evidence",
@@ -790,6 +793,36 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
             self.planner.coordinator._reconcile_workflow_hypotheses(
                 workflow_id, on_event=None,
             )
+
+    def test_reconciliation_rejects_verifier_status_or_branch_identity_drift(self):
+        workflow_id = "verifier-status-identity-drift"
+        self._publish_reconciliation_fixture(workflow_id)
+        event = next(
+            item for item in self.store.list_events(correlation_id=workflow_id)
+            if item.event_type == "agent.workflow_verification_completed"
+        )
+        tampered = dict(event.payload)
+        tampered["verification_status"] = "failed"
+        from dataclasses import replace
+        with self.store.transaction():
+            self.store.replace_event(replace(event, payload=tampered))
+        with self.assertRaisesRegex(AgentWorkflowError, "verdict status"):
+            self.planner.coordinator._reconcile_workflow_hypotheses(workflow_id, on_event=None)
+
+    def test_reconciliation_rejects_verifier_reusing_executor_identity(self):
+        workflow_id = "verifier-agent-identity-reuse"
+        self._publish_reconciliation_fixture(workflow_id)
+        event = next(
+            item for item in self.store.list_events(correlation_id=workflow_id)
+            if item.event_type == "agent.workflow_verification_completed"
+        )
+        tampered = dict(event.payload)
+        tampered["verifier_agent_id"] = "math-specialist"
+        from dataclasses import replace
+        with self.store.transaction():
+            self.store.replace_event(replace(event, payload=tampered))
+        with self.assertRaisesRegex(AgentWorkflowError, "non-independent agent identity"):
+            self.planner.coordinator._reconcile_workflow_hypotheses(workflow_id, on_event=None)
 
     def test_recipe_proposal_is_blocked_when_verifier_is_missing(self):
         task_type, inputs, executor_capability, verifier_capability = self.SCENARIOS[0]

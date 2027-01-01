@@ -422,3 +422,11 @@
 - Новый hardening commit ещё не создан и CI для него не запускался; не заявлять эти тесты пройденными до Actions.
 
 - Первый hardening CI #53203200189 завершился failure только в новом negative test: тест публиковал workflow event со ссылкой на несуществующий task ID, и SQLite корректно отклоняла FK. Исправлено: fixture теперь создаёт TaskEnvelope через TaskRuntime.submit_task перед публикацией события. Все четыре matrix jobs дошли до unit tests; повторный CI обязателен.
+
+
+## 2027-01-01 — P0 verifier-history identity hardening
+
+- После успешного CI #53206285978 усилена durable reconciliation: повторные completed executor events для одного step теперь отклоняются; executor plan SHA-256 обязателен и валидируется.
+- Verifier event обязан совпадать по verdict/status, deterministic hypothesis/branch IDs, workflow/plan/target execution и иметь отдельные step/agent identity относительно executor.
+- Добавлены отрицательные integration tests на status/identity drift и повторное использование executor identity.
+- CI предыдущего инкремента: #53206285978 success на Python 3.11–3.14. Новый инкремент ожидает собственного CI; не считать его проверенным до завершения.
