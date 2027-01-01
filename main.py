@@ -751,8 +751,10 @@ def main(argv: list[str] | None = None) -> int:
                         plan_path = root / plan_path
                     plan = json.loads(plan_path.read_text(encoding="utf-8"))
                     renderer = StreamRenderer()
-                    result = AgentCoordinator(root, store, factory=factory).execute(
-                        plan, on_event=renderer.render,
+                    result = _run_with_stop_signals(
+                        lambda cancellation: AgentCoordinator(root, store, factory=factory).execute(
+                            plan, on_event=renderer.render, cancellation=cancellation,
+                        )
                     )
                     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
                     return 0 if result.status is AgentWorkflowStatus.SUCCEEDED else 1
