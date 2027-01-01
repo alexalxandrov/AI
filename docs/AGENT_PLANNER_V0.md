@@ -48,9 +48,10 @@ Planner:
 
 ## Явное разрешение
 
-После проверки предложения пользователь одобряет его отдельной командой:
+После проверки предложения его можно повторно открыть по ID, затем одобрить отдельной командой:
 
 ```bash
+python main.py agents show-plan <proposal_id>
 python main.py agents approve-plan <proposal_id> --approved-by local_user --note "Разрешаю выполнить"
 ```
 
