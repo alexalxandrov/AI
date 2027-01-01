@@ -802,7 +802,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(result["test_report"], ensure_ascii=False, indent=2))
                 elif args.skills_command == "approve":
                     result = manager.approve_candidate(
-                        args.skill_id, args.approved_by, args.note, version=args.version,
+                        args.skill_id, approved_by=args.approved_by, note=args.note,
+                        version=args.version,
                     )
                     print(json.dumps(result, ensure_ascii=False, indent=2))
                 elif args.skills_command == "activate":
