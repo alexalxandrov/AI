@@ -12,6 +12,7 @@ from origin.agents.coordinator import (
 )
 from origin.agents.factory import AgentFactory, CandidateStatus
 from origin.core.storage import SQLiteStore
+from origin.tui.reasoning_stream import format_event
 
 
 def agent_spec():
@@ -128,6 +129,14 @@ class AgentCoordinatorTests(unittest.TestCase):
         event_types = [item.event.event_type for item in streamed]
         self.assertEqual(event_types[0], "agent.workflow_started")
         self.assertEqual(event_types[-1], "agent.workflow_completed")
+        rendered_workflow = format_event(streamed[0].sequence, streamed[0].event)
+        rendered_step = format_event(
+            next(item.sequence for item in streamed if item.event.event_type == "agent.workflow_step_started"),
+            next(item.event for item in streamed if item.event.event_type == "agent.workflow_step_started"),
+        )
+        self.assertIn("[СЦЕНАРИЙ]", rendered_workflow)
+        self.assertIn("[НАЗНАЧЕНИЕ]", rendered_step)
+        self.assertIn("подзадача=compute", rendered_step)
         self.assertIn("agent.workflow_step_started", event_types)
         self.assertIn("agent.execution_started", event_types)
         self.assertIn("agent.execution_completed", event_types)
