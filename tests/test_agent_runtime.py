@@ -163,10 +163,18 @@ class AgentRuntimeTests(unittest.TestCase):
 
 
     def test_runtime_journal_failure_rolls_back_and_retry_recovers_from_reasoning_task(self):
-        with patch.object(
-            self.runtime.events, "publish",
-            side_effect=OSError("agent result journal unavailable"),
-        ):
+        publish = self.runtime.events.publish
+
+        def fail_terminal_event(event):
+            if event.event_type in {
+                "agent.execution_completed",
+                "agent.execution_failed",
+                "agent.output_contract_failed",
+            }:
+                raise OSError("agent result journal unavailable")
+            return publish(event)
+
+        with patch.object(self.runtime.events, "publish", side_effect=fail_terminal_event):
             with self.assertRaisesRegex(OSError, "agent result journal unavailable"):
                 self.runtime.execute(
                     "arithmetic-helper", {"expression": "8*8"},
