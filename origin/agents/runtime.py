@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
+from threading import RLock
 from typing import Any, Callable, Mapping
 from uuid import NAMESPACE_URL, uuid5
 
@@ -234,6 +235,7 @@ class AgentRuntime:
         if self.engine.store is not store:
             raise TypeError("engine must use the same SQLiteStore.")
         self.events = DurableEventBus(store)
+        self._execution_lock = RLock()
 
     def _existing_result(self, execution_id: str) -> AgentExecutionResult | None:
         events = self.store.list_events(correlation_id=execution_id)
@@ -403,6 +405,23 @@ class AgentRuntime:
         )
 
     def execute(
+        self,
+        agent_id: str,
+        inputs: Mapping[str, Any],
+        operations: list[Mapping[str, Any]],
+        output_bindings: Mapping[str, Any],
+        *,
+        title: str | None = None,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> AgentExecutionResult:
+        """Serialize invocations through this runtime instance."""
+        with self._execution_lock:
+            return self._execute(
+                agent_id, inputs, operations, output_bindings,
+                title=title, on_event=on_event,
+            )
+
+    def _execute(
         self,
         agent_id: str,
         inputs: Mapping[str, Any],
