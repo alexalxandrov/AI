@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 import json
 import tempfile
 import unittest
@@ -415,6 +416,59 @@ class AgentFactoryTests(unittest.TestCase):
         recreated = self.factory.create_candidate(orphan_spec)
         self.assertEqual(recreated.candidate_id, candidate_id)
         self.assertEqual(recreated.status, CandidateStatus.DRAFT)
+
+
+    def test_public_agent_spec_object_cannot_bypass_spec_validation(self):
+        path = self.root / "agent-spec.json"
+        path.write_text(json.dumps(spec(), ensure_ascii=False), encoding="utf-8")
+        parsed = load_agent_spec(path)
+        invalid = replace(parsed, autonomy_level="A4")
+        with self.assertRaises(AgentFactoryError):
+            self.factory.create_candidate(invalid)
+
+    def test_rollback_is_atomic_when_a_lifecycle_event_fails(self):
+        first = self.factory.create_candidate(spec("0.1.0"))
+        second = self.factory.create_candidate(spec("0.2.0"))
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            for candidate in (first, second):
+                self.factory.validate_candidate(candidate.candidate_id)
+                self.factory.approve_candidate(
+                    candidate.candidate_id, approved_by="reviewer", note="ok",
+                )
+                self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+
+        before_pointer = self.factory.get_active_agent("arithmetic-helper")["pointer"]
+        before_events = self.store.list_events()
+        before_provenance = self.store.list_provenance(
+            subject_type="agent_candidate", subject_id=first.candidate_id,
+        ) + self.store.list_provenance(
+            subject_type="agent_candidate", subject_id=second.candidate_id,
+        )
+        original_publish = self.factory.events.publish
+        calls = {"count": 0}
+
+        def fail_third(event):
+            calls["count"] += 1
+            if calls["count"] == 3:
+                raise OSError("injected rollback journal failure")
+            return original_publish(event)
+
+        with patch.object(self.factory.events, "publish", side_effect=fail_third):
+            with self.assertRaisesRegex(OSError, "injected rollback journal failure"):
+                self.factory.rollback_agent(
+                    "arithmetic-helper", target_version="0.1.0", rolled_back_by="operator",
+                )
+
+        self.assertEqual(self.factory.get_active_agent("arithmetic-helper")["pointer"], before_pointer)
+        self.assertEqual(self.factory.get_candidate(first.candidate_id).status, CandidateStatus.ROLLED_BACK)
+        self.assertEqual(self.factory.get_candidate(second.candidate_id).status, CandidateStatus.ACTIVE)
+        self.assertEqual(self.store.list_events(), before_events)
+        after_provenance = self.store.list_provenance(
+            subject_type="agent_candidate", subject_id=first.candidate_id,
+        ) + self.store.list_provenance(
+            subject_type="agent_candidate", subject_id=second.candidate_id,
+        )
+        self.assertEqual(after_provenance, before_provenance)
 
     def test_candidate_storage_rejects_symlink_escape(self):
         outside = self.root.parent / (self.root.name + "-outside")
