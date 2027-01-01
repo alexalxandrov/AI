@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import errno
 import shutil
+from collections.abc import Mapping
 import sys
 from datetime import timezone
 from typing import Any, Iterable, TextIO
