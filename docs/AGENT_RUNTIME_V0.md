@@ -25,7 +25,7 @@ AgentRuntime(root, store).execute(
 - `$input` references в аргументах разрешаются фабрикой только из входного объекта.
 - `output_bindings` — декларативная карта выходных полей. Каждое поле должно существовать в output contract; все required-поля обязаны иметь binding.
 - Binding имеет точную форму `{"$ref":"node_id","path":["field",0]}`. Ссылка обязана указывать на узел текущего плана; path проходит только через существующие object keys/array indexes, без eval или вычисляемых выражений.
-- После подготовки запрос снова проходит `validate_request`, а исполняется только `ReasoningEngine`.
+- Перед исполнением Runtime детерминированно переименовывает node IDs с namespace, зависящим от execution ID; одновременно переназначаются `depends_on` и внутренние `$ref` references. Это предотвращает глобальные SQLite node_id collisions между разными invocation, сохраняя исходные ID для output_bindings. Таблица исходных/сохранённых node IDs включается в финальный durable event и provenance. Request ID также scoped к execution ID. После подготовки и rewrite запрос снова проходит `validate_request`, а исполняется только `ReasoningEngine`.
 
 ## Output contract
 
@@ -43,7 +43,7 @@ Reasoning Engine operation verifications и Agent output-contract verification �
 
 ## Идемпотентность и восстановление
 
-Execution ID детерминирован из active spec hash, normalized inputs/operations и output_bindings. Завершённый execution восстанавливается из event journal и не запускается повторно. Если ReasoningEngine task уже успешно завершился, но запись Agent Runtime outcome сорвалась, повторный вызов использует idempotent replay ReasoningEngine и дописывает Agent Runtime verification/provenance/event; результат отмечается duplicate.
+Execution ID детерминирован из active spec hash, normalized inputs/operations, output_bindings и invocation title. Raw input SHA-256 хранится отдельно от canonical request SHA-256. Завершённый execution восстанавливается из event journal и не запускается повторно. Если ReasoningEngine task уже успешно завершился, но запись Agent Runtime outcome сорвалась, повторный вызов использует idempotent replay ReasoningEngine и дописывает Agent Runtime verification/provenance/event; результат отмечается duplicate.
 
 Результат сохраняется одной SQLite transaction: VerificationRecord + ProvenanceRecord + EventRecord. При ошибке записи эти записи откатываются вместе. Сам reasoning task и его события имеют собственную транзакционную историю и сохраняются независимо.
 
@@ -81,5 +81,5 @@ CLI выводит реальные ReasoningEngine events, затем итог�
 - Execution ID включает active spec hash, normalized inputs, typed operations, output bindings и title.
 - Одинаковый завершённый invocation возвращает сохранённый AgentExecutionResult; новый calculation не запускается.
 - Если ReasoningEngine уже завершил детерминированную задачу, но финальная Agent Runtime транзакция не записалась, повторное обращение использует replay существующей ReasoningEngine task и завершает agent-level audit.
-- Cross-process lease/lock не реализован; v0 предполагает один writer process на проектную SQLite DB.
+- Вызовы одного AgentRuntime instance сериализуются локальной RLock; cross-process lease/lock не реализован, v0 предполагает один writer process на проектную SQLite DB.
 - Прерванная задача, оставшаяся в TaskStatus.RUNNING после аварийного завершения процесса, не возобновляется автоматически. Её durable trace остаётся доступным; runtime не выдаёт её за успех и не запускает её повторно под тем же task identity.
