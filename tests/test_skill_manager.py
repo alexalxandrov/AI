@@ -146,6 +146,13 @@ class SkillManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(SkillManagerError, "JSON-массивом"):
             parse_skill_markdown(bad_capabilities)
 
+        malformed_capability_id = skill_markdown().replace(
+            'requested_capabilities: ["math.evaluate"]',
+            'requested_capabilities: ["math evaluate"]',
+        )
+        with self.assertRaisesRegex(SkillManagerError, "Некорректный capability ID"):
+            parse_skill_markdown(malformed_capability_id)
+
     def test_parse_rejects_duplicate_headings_and_unclosed_code_fences(self):
         duplicate = skill_markdown(extra_body=("## Purpose", "Второе назначение."))
         with self.assertRaisesRegex(SkillManagerError, "Повторяется секция"):
