@@ -76,6 +76,58 @@ class ReasoningRecipeTests(unittest.TestCase):
                 self.assertEqual(normalized["task_type"], task_type)
                 self.assertTrue(normalized["requires_verification"])
 
+
+    def test_entailment_compiles_to_implication_and_keeps_counterexample_table(self):
+        compiled = compile_reasoning_recipe({
+            "task_type": "propositional_logic",
+            "title": "Проверить следование",
+            "inputs": {
+                "question": "entailment",
+                "premises": ["p", "p -> q"],
+                "conclusion": "q",
+                "variables": ["p", "q"],
+            },
+        })
+        operation = compiled["operations"][0]
+        self.assertEqual(operation["arguments"]["formula"], "((p) & (p -> q)) -> (q)")
+        self.assertIn("логического следования", compiled["title"])
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(compiled)
+        self.assertEqual(result.status, TaskStatus.SUCCEEDED)
+        artifact = result.outputs["reason"]
+        self.assertEqual(artifact["variables"], ["p", "q"])
+        self.assertTrue(all(row["value"] for row in artifact["truth_table"]))
+
+    def test_entailment_counterexample_is_present_for_invalid_consequence(self):
+        compiled = compile_reasoning_recipe({
+            "task_type": "propositional_logic",
+            "title": "Проверить неверное следование",
+            "inputs": {
+                "question": "entailment",
+                "premises": ["p"],
+                "conclusion": "q",
+                "variables": ["p", "q"],
+            },
+        })
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(compiled)
+        artifact = result.outputs["reason"]
+        counterexamples = [row for row in artifact["truth_table"] if not row["value"]]
+        self.assertEqual(len(counterexamples), 1)
+        self.assertEqual(counterexamples[0]["assignment"], {"p": True, "q": False})
+
+    def test_entailment_rejects_missing_or_inconsistent_variables(self):
+        requests = [
+            {"question": "entailment", "premises": [], "conclusion": "q"},
+            {"question": "entailment", "premises": ["p"], "conclusion": "q", "variables": ["p"]},
+        ]
+        for inputs in requests:
+            with self.subTest(inputs=inputs), self.assertRaises(ReasoningRecipeError):
+                compile_reasoning_recipe({
+                    "task_type": "propositional_logic", "title": "Проверка",
+                    "inputs": inputs,
+                })
+
     def test_recipe_compilation_is_deterministic(self):
         request = {
             "task_type": "equation",
@@ -88,7 +140,10 @@ class ReasoningRecipeTests(unittest.TestCase):
         requests = [
             {"task_type": "unknown", "title": "x", "inputs": {}},
             {"task_type": "equation", "title": "x", "inputs": {"equation": "x=1", "extra": True}},
-            {"task_type": "propositional_logic", "title": "x", "inputs": {"formula": "p", "question": "entailment"}},
+            {"task_type": "propositional_logic", "title": "x", "inputs": {"formula": "p", "question": "unknown"}},
+            {"task_type": "propositional_logic", "title": "x", "inputs": {
+                "formula": "p", "variables": ["q"],
+            }},
             {"task_type": "horn_deduction", "title": "x", "inputs": {"facts": [], "rules": [], "extra": 1}},
             {"task_type": "graph_path", "title": "x", "inputs": {
                 "graph": {"nodes": [], "edges": [], "directed": True},
