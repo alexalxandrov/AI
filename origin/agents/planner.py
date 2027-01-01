@@ -232,7 +232,11 @@ class AgentPlanner:
                 self.store.save_provenance(provenance)
             receipt = self.events.publish(event)
         if on_event is not None:
-            on_event(StreamEvent(receipt.sequence, event))
+            try:
+                on_event(StreamEvent(receipt.sequence, event))
+            except Exception:
+                # Planner events are durable; a presentation callback cannot block STOP.
+                pass
         return event
 
     def _active_candidates(
