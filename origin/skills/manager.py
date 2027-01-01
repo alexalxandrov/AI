@@ -544,8 +544,16 @@ class SkillManager:
             ):
                 raise SkillConflictError("Skill durable event/provenance identity mismatch.")
             provenance_item = provenance_by_id[event.provenance_ids[0]]
-            if provenance_item.artifact_sha256 != record["sha256"]:
-                raise SkillConflictError("Skill provenance artifact hash mismatch.")
+            expected_parent_ids = (
+                () if not ordered_provenance else (ordered_provenance[-1].provenance_id,)
+            )
+            if (
+                provenance_item.artifact_sha256 != record["sha256"]
+                or provenance_item.parent_ids != expected_parent_ids
+                or provenance_item.method != event.event_type
+                or provenance_item.method_version != SKILL_FORMAT_VERSION
+            ):
+                raise SkillConflictError("Skill provenance artifact hash/lineage mismatch.")
             ordered_provenance.append(provenance_item)
         event_transitions = [
             event.payload["transition"]
@@ -637,7 +645,12 @@ class SkillManager:
         try:
             source_ref = f"{updated['id']}@{updated['version']}"
             subject_id = _skill_subject_id(updated["id"], updated["version"])
-            previous = self.store.list_provenance(subject_type="skill", subject_id=subject_id)
+            previous_events = self.store.list_events(
+                correlation_id=_skill_correlation_id(updated["id"], updated["version"]),
+            )
+            previous_parent_ids = previous_events[-1].provenance_ids if previous_events else ()
+            if previous_events and len(previous_parent_ids) != 1:
+                raise SkillConflictError("Previous Skill lifecycle event has invalid provenance references.")
             provenance = ProvenanceRecord(
                 subject_type="skill",
                 subject_id=subject_id,
@@ -645,7 +658,7 @@ class SkillManager:
                 source=f"markdown_skill:{source_ref}",
                 method=event_type,
                 method_version=SKILL_FORMAT_VERSION,
-                parent_ids=(previous[-1].provenance_id,) if previous else (),
+                parent_ids=previous_parent_ids,
                 artifact_sha256=updated["sha256"],
                 details={
                     "from_status": transition["from"],
