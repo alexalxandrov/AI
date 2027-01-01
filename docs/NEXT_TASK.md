@@ -24,7 +24,7 @@
 
 ## Текущая задача: PR #14 — Reasoning Stream TUI v0
 
-Branch: `agent/gpt6/reasoning-stream-tui-v0`, based on current main at start of work.
+Branch: `agent/gpt6/reasoning-stream-tui-v0`, based on main merge commit `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`. Code head `50c71c33c231757afccd13541d965ada7c3a91f44aa5057bb028d94f2a27a3fb`; PR CI run `53138172723` passed on Python 3.11–3.14, 321/321 tests on Python 3.14. PR #14 is open, not merged.
 
 Purpose: provide a compact Russian view of real durable reasoning events, operation states, verification states, provenance and dependency DAG.
 
@@ -40,7 +40,7 @@ Acceptance:
 9. Non-TTY output contains no ANSI; terminal output is compact; long messages are truncated; terminal control characters are sanitized.
 10. Broken pipe disables renderer output without cancelling or corrupting reasoning execution.
 11. Tests cover durable ordering, non-TTY fallback, long messages, broken pipe, graph branches, blocked nodes and verification status.
-12. CI must pass Python 3.11–3.14, full unit suite, setup, doctor, platform detection and TUI smoke.
+12. CI passed: run 53138172723, Python 3.11–3.14, 321/321 unit tests on Python 3.14, setup, doctor, platform detection and TUI smoke in all four jobs.
 13. Update README, TUI_SPEC, PROJECT_STATE, NEXT_TASK, WORK_LOG and handoff docs with actual commit/run IDs.
 
 ## Следующая задача: PR #15 — Agent Factory v0
