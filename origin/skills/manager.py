@@ -425,6 +425,7 @@ class SkillManager:
         self._atomic_write(path, (_canonical(value) + "\n").encode("utf-8"))
 
     def _load_registry(self) -> list[dict[str, Any]]:
+        self.registry_path = self._safe_path(self.root / "skills" / "registry.json")
         if not self.registry_path.exists():
             self.registry_path.parent.mkdir(parents=True, exist_ok=True)
             self._atomic_json(self.registry_path, [])
@@ -928,6 +929,62 @@ class SkillManager:
                 candidate_path.unlink(missing_ok=True)
             raise
         return {"skill": updated, "candidate": candidate}
+
+    def _verify_proposal_artifact(self, record: Mapping[str, Any]) -> dict[str, Any]:
+        relative = record.get("proposal_path")
+        if not isinstance(relative, str) or not relative:
+            raise SkillConflictError("Skill registry does not identify an Integration Proposal artifact.")
+        path = self._safe_path(self.root / relative)
+        if not path.is_file():
+            raise SkillConflictError("Integration Proposal artifact is missing.")
+        proposal = self._read_json(path)
+        actual_sha = _sha256(_canonical(proposal).encode("utf-8"))
+        if (
+            actual_sha != record.get("proposal_sha256")
+            or proposal.get("proposal_sha256") not in {None, actual_sha}
+            or proposal.get("proposal_id") != record.get("proposal_id")
+            or proposal.get("skill_id") != record.get("id")
+            or proposal.get("version") != record.get("version")
+            or proposal.get("skill_sha256") != record.get("sha256")
+            or proposal.get("status") != "ready"
+            or proposal.get("blockers")
+        ):
+            raise SkillConflictError("Integration Proposal artifact identity or content hash mismatch.")
+        stored = record.get("proposal")
+        if not isinstance(stored, dict) or _canonical(stored) != _canonical(proposal):
+            raise SkillConflictError("Registry proposal snapshot does not match the immutable proposal file.")
+        return proposal
+
+    def _verify_candidate_artifact(self, record: Mapping[str, Any]) -> dict[str, Any]:
+        relative = record.get("candidate_path")
+        if not isinstance(relative, str) or not relative:
+            raise SkillConflictError("Skill registry does not identify a candidate artifact.")
+        path = self._safe_path(self.root / relative)
+        if not path.is_file():
+            raise SkillConflictError("Skill candidate artifact is missing.")
+        candidate = self._read_json(path)
+        stored_sha = candidate.get("candidate_sha256")
+        unhashed = {key: value for key, value in candidate.items() if key != "candidate_sha256"}
+        actual_sha = _sha256(_canonical(unhashed).encode("utf-8"))
+        expected_id = "skillcandidate_" + hashlib.sha256(
+            (record["sha256"] + record["proposal_sha256"]).encode("utf-8")
+        ).hexdigest()[:24]
+        if (
+            stored_sha != actual_sha
+            or stored_sha != record.get("candidate_sha256")
+            or candidate.get("candidate_id") != expected_id
+            or candidate.get("candidate_id") != record.get("candidate_id")
+            or candidate.get("skill_id") != record.get("id")
+            or candidate.get("version") != record.get("version")
+            or candidate.get("skill_sha256") != record.get("sha256")
+            or candidate.get("proposal_id") != record.get("proposal_id")
+            or candidate.get("proposal_sha256") != record.get("proposal_sha256")
+            or candidate.get("executable") is not False
+            or candidate.get("tests_are_executed") is not False
+            or candidate.get("artifact_type") != "declarative_skill_candidate"
+        ):
+            raise SkillConflictError("Skill candidate artifact identity or content hash mismatch.")
+        return candidate
 
     def _read_json(self, path: Path) -> dict[str, Any]:
         try:
