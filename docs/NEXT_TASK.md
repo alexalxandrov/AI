@@ -41,6 +41,10 @@ PR #17 has not yet been opened. CI pending.
 - Approval and activation require explicit actor; active source stored per ID/version and exact hash; deprecate/reject transitions durable.
 - Lifecycle transitions use SQLite EventRecord and ProvenanceRecord; registry state is compensated if event journaling fails.
 - AgentFactory reference checker now supports several Skill versions under the same ID and pins exact id+version+SHA-256.
+- Import itself writes a durable skill.imported event plus IMPORTED_KNOWLEDGE provenance transactionally with inbox bytes and registry record.
+- Deterministic bounded IDs keep provenance/correlation records valid even for max-length Skill id/version.
+- Analysis, Proposal, Candidate and static-test report hashes are cross-checked at proposal/build/test/approval/activation boundaries; registry status/transitions must match SQLite event/provenance journal.
+- CLI validate uses the strict parser and reports missing mandatory sections without executing content.
 - main.py CLI: import/list/validate/analyze/propose/build-candidate/test/approve/activate/reject/deprecate/show.
 
 ### PR #17 acceptance criteria
@@ -58,10 +62,12 @@ PR #17 has not yet been opened. CI pending.
 11. Human approval is required before activation; actor/note are recorded.
 12. Activation copies exact bytes into a versioned directory and writes an immutable active manifest.
 13. Multiple versions of one Skill ID coexist; AgentFactory resolves the exact version/hash.
-14. Lifecycle EventRecord and ProvenanceRecord are durable and linked; registry state rolls back on journal failure.
+14. Import and lifecycle EventRecord/ProvenanceRecord are durable and linked; inbox/registry/active artifacts are compensated when journal writes fail; registry state must match the SQLite journal.
 15. CLI end-to-end path works: import → analyze → propose → build-candidate → test → approve → activate.
 16. Rejection/deprecation are valid guarded transitions.
 17. CI must pass Python 3.11–3.14, complete unit suite, setup, doctor, platform detection and TUI smoke.
+18. Import/analysis/proposal/candidate/test/approval/activation must reject altered source, analysis snapshot, proposal, candidate, test report or registry lifecycle history.
+19. Same Skill ID with multiple versions must coexist; duplicate id/version import is rejected and ambiguous lookups require explicit version.
 
 ### Known boundaries to retain
 
