@@ -72,3 +72,14 @@ Skill не может:
 pending_review → parsed → integration_proposed → candidate_built → tested → approved → active.
 
 Дополнительные статусы: rejected, blocked, incompatible, deprecated. Каждый переход журналируется с причиной и субъектом, который его разрешил.
+
+
+## 8. Использование Skill в Agent Factory v0
+
+Agent Spec может ссылаться на Skill только по `id`, точной `version` и SHA-256. Во время статической проверки фабрика убеждается, что:
+- запись присутствует в `skills/registry.json`;
+- статус равен `active` (pending_review/parsed/integration_proposed не подходят);
+- версия и хэш точно совпадают с immutable Skill reference;
+- файл `stored_path` находится внутри project root, не проходит через symlink и его фактический SHA-256 совпадает.
+
+Содержимое Markdown не исполняется и не преобразуется в привилегии. Scope из Agent Spec — только декларативная метаинформация; новые capabilities требуют отдельного human approval.

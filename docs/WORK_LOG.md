@@ -161,3 +161,31 @@
 - During validation, CLI integration caught that successful event status fields were truncated in the live line; renderer prioritization and compact field notation were corrected before the green run.
 - Earlier failing runs 53137962757 and 53138059650 exposed test/formatting issues; corrected. Do not cite them as successful.
 - PR #14 remains open and unmerged; no changes have been made directly to main.
+
+
+## 2027-01-01 — Agent Factory v0 implementation (PR #15 in progress)
+
+- Confirmed latest main after PR #14: merge commit `a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323`; PR #14 matrix run `53138264567` passed Python 3.11–3.14 (321 tests on Python 3.14); main push runs `53139056959` and `53138987978` passed.
+- Created fresh branch `agent/gpt6/agent-factory-v0-main` directly from latest main; old pre-merge Agent Factory branch is not the active development base.
+- Added Agent Spec 1.0.0, immutable canonical SHA-256 candidate identity, pinned capability references with explicit scope, A0/A1 autonomy declaration, memory metadata, bounded input/output contracts, resource budgets and exact Skill refs.
+- Added static capability/Skill validation. Only active Skills with exact registry version, stored source and matching SHA-256 are accepted. Scope and memory policy remain metadata only.
+- Added candidate lifecycle, explicit approval actor/note, immutable version activation, current pointer/history, superseded version state and rollback. Added containment/symlink checks.
+- Candidate lifecycle events are durable and linked to ProvenanceRecord chains. Full candidate snapshots are carried in the event journal; SQLite journal is authoritative and workspace JSON snapshots can be recovered if absent/stale. Orphan files without a creation event are ignored.
+- Added six fixed repository-owned regression suites (exact math, equations, propositional logic, Horn deduction, graph search and reasoning integration). Candidate JSON cannot select a runner or command.
+- Added input/output contract validation, bounded `$input` field-path binding, active-agent request preparation with capability allowlist/version and operation/input budgets, and output-size/contract checks.
+- Integrated `main.py agents` CLI: create, list, show, validate, approve, activate, reject, rollback, prepare, check-output, benchmarks.
+- Added `examples/agent-spec.json`, `docs/AGENT_FACTORY_V0.md` and unit/CLI tests. Updated README, AGENTS, HANDOFF, AUTONOMY_MODEL, SKILL_LIFECYCLE, PROJECT_STATE and NEXT_TASK.
+- CI has not yet been run for this branch at this work-log point. No tests are claimed as passed yet.
+- Explicit boundary: v0 creates and validates declarative agent artifacts; it does not generate/execute candidate code, launch an agent process, grant OS/runtime permissions or create persistent agent memory. Prepared plans are executed by existing ReasoningEngine.
+
+## 2027-01-01 — Agent Factory v0: CI green
+
+- Final code HEAD: `3292112ae51c3fbae19f5ff8c5f351925534db553ae0465bab887c632a148af9`.
+- PR #15 CI run `53140669982`: success on Python 3.11, 3.12, 3.13 and 3.14.
+- Python 3.14 log confirms 344/344 tests, OK; all four jobs passed Unit tests, Bootstrap setup, Diagnostics, Runtime platform detection and TUI smoke test.
+- First PR run `53140348643` exposed a literal escaped newline in tests/test_agent_factory.py; corrected.
+- Run `53140501584` passed 342 tests. Further hardening added two tests and fixes for AgentSpec object validation bypass and atomic rollback under event-journal failure.
+- Final run covers active Skill hash/status, candidate journal recovery, scope/memory boundaries, fixed benchmark execution, input/output binding/budgets, approval/version rollback, symlink containment, CLI integration and rollback atomicity.
+- create_candidate reparses typed AgentSpec objects to prevent public dataclass construction from bypassing validation.
+- Rollback pointer, lifecycle transitions, event journal and provenance now commit in one SQLite transaction; workspace snapshots and pointer are compensated on failure.
+- PR #15 remains open, unmerged and mergeable; no direct changes were made to main.

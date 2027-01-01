@@ -1,0 +1,63 @@
+{
+  "format_version": "1.0.0",
+  "agent_id": "arithmetic-helper",
+  "name": "Ассистент точной арифметики",
+  "version": "0.1.0",
+  "description": "Демонстрационный декларативный агент на базе проверяемой точной арифметики.",
+  "purpose": "Принимать типизированное арифметическое выражение и возвращать точный рациональный результат.",
+  "autonomy_level": "A0",
+  "memory_policy": {
+    "mode": "none",
+    "max_bytes": 0,
+    "retention_seconds": 0
+  },
+  "capabilities": [
+    {
+      "capability_id": "math.evaluate",
+      "version": "0.1.0",
+      "scope": [
+        "typed_json_request",
+        "math.exact_arithmetic"
+      ]
+    }
+  ],
+  "skill_refs": [],
+  "input_contract": {
+    "type": "object",
+    "required": [
+      "expression"
+    ],
+    "properties": {
+      "expression": {
+        "type": "string",
+        "maxLength": 4096,
+        "description": "Арифметическое выражение"
+      }
+    }
+  },
+  "output_contract": {
+    "type": "object",
+    "required": [
+      "numerator",
+      "denominator",
+      "canonical"
+    ],
+    "properties": {
+      "numerator": {
+        "type": "integer"
+      },
+      "denominator": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "canonical": {
+        "type": "string"
+      }
+    }
+  },
+  "budgets": {
+    "max_operations": 1,
+    "max_input_bytes": 4096,
+    "max_output_bytes": 4096
+  }
+}

@@ -69,3 +69,16 @@ ORIGIN может готовить кандидатов модулей в отд
 ## 9. Запреты на ложное самоулучшение
 
 Рост длины вывода, числа гипотез или времени вычисления сам по себе не является улучшением. Улучшение признаётся только при положительном результате на заранее выбранном, независимом наборе задач и отсутствии неприемлемой регрессии.
+
+
+## 10. Реализуемые гарантии Agent Factory v0
+
+- Agent Spec 1.0.0 — versioned JSON record с immutable SHA-256 identity, pinned capability ID/version, scope, I/O contracts, budgets, autonomy declaration и memory policy.
+- Autonomy v0 ограничена A0/A1. Scope пока описателен и не выдаёт ОС или runtime permissions. Memory policy записывается, но store для agent memory не создаётся.
+- Candidate artifacts создаются в `agents/candidates`; active versions публикуются как immutable files в `agents/active`. Активный runtime и `main.py` фабрикой не переписываются.
+- Candidate lifecycle контролируется, имеет explicit approver и durable EventRecord + ProvenanceRecord на каждый переход.
+- Validation использует только шесть фиксированных baseline suites из репозитория; пользовательский JSON не может выбирать команду или исполняемый тест.
+- Skill refs требуют active registry status, exact version, exact SHA-256 и совпадения hash исходного файла.
+- Активный агент может подготовить typed ReasoningEngine request: input contract, capability allowlist, exact capability version, max_operations и max_input_bytes проверяются; явный `$input` позволяет ссылаться на данные входного объекта.
+- Выход может проверяться по output contract и max_output_bytes. Само исполнение остаётся у существующего ReasoningEngine; Agent Factory не исполняет код агента.
+- Activation требует human approval; новые версии immutable; rollback возвращает указатель на ранее активированный артефакт только после повторной проверки references/hash.
