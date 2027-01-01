@@ -532,7 +532,11 @@ class SkillManager:
         has_import_event = events[0].event_type == "skill.imported"
         expected_event_count = len(transitions) + (1 if has_import_event else 0)
         if len(events) != len(provenance_records) or len(events) != expected_event_count:
-            raise SkillConflictError("Skill registry, event journal and provenance chain have different history lengths.")
+            raise SkillConflictError(
+                "Skill registry, event journal and provenance chain have different history lengths "
+                f"(events={len(events)}, provenance={len(provenance_records)}, "
+                f"transitions={len(transitions)}, import_event={has_import_event})."
+            )
         provenance_by_id = {item.provenance_id: item for item in provenance_records}
         ordered_provenance: list[ProvenanceRecord] = []
         for event in events:
@@ -774,6 +778,7 @@ class SkillManager:
             "source_filename": source_path.name,
             "stored_path": str(target.relative_to(self.root)),
             "status": "pending_review",
+            "durable_import": True,
             "imported_at": now,
             "transitions": [],
         }
