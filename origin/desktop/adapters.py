@@ -443,11 +443,14 @@ class MacOSAdapter(DesktopAdapter):
     def capability_entries(self) -> tuple[CapabilityEntry, ...]:
         provider_status, provider_detail = self.provider.probe()
         capture_allowed = self.provider.screen_capture_allowed()
-        if provider_status is CapabilityStatus.AVAILABLE and capture_allowed is False:
+        if provider_status is CapabilityStatus.AVAILABLE and capture_allowed is not True:
             window_status = CapabilityStatus.DEGRADED
+            capture_note = (
+                "false" if capture_allowed is False else "unknown/unavailable"
+            )
             window_detail = (
                 provider_detail
-                + " Screen Recording preflight is false; window metadata may be incomplete."
+                + f" Screen Recording preflight is {capture_note}; window metadata may be incomplete."
             )
         else:
             window_status = provider_status
