@@ -486,6 +486,19 @@ class SQLiteStore:
         operation_id = _required_filter(operation_id, "operation_id")
         return self._get_record("operations", "operation_id", operation_id, OperationRecord)
 
+    def list_operations(self, *, task_id: str | None = None) -> tuple[OperationRecord, ...]:
+        task_id = _required_filter(task_id, "task_id")
+        sql = "SELECT record_json FROM operations"
+        parameters: tuple[object, ...] = ()
+        if task_id is not None:
+            sql += " WHERE task_id = ?"
+            parameters = (task_id,)
+        sql += " ORDER BY created_at ASC, operation_id ASC"
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(sql, parameters).fetchall()
+        return tuple(OperationRecord.from_json(row["record_json"]) for row in rows)
+
     def save_verification(self, record: VerificationRecord) -> None:
         if not isinstance(record, VerificationRecord):
             raise TypeError("save_verification() accepts VerificationRecord.")
@@ -512,6 +525,19 @@ class SQLiteStore:
     def get_verification(self, verification_id: str) -> VerificationRecord | None:
         verification_id = _required_filter(verification_id, "verification_id")
         return self._get_record("verifications", "verification_id", verification_id, VerificationRecord)
+
+    def list_verifications(self, *, task_id: str | None = None) -> tuple[VerificationRecord, ...]:
+        task_id = _required_filter(task_id, "task_id")
+        sql = "SELECT record_json FROM verifications"
+        parameters: tuple[object, ...] = ()
+        if task_id is not None:
+            sql += " WHERE task_id = ?"
+            parameters = (task_id,)
+        sql += " ORDER BY checked_at ASC, verification_id ASC"
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(sql, parameters).fetchall()
+        return tuple(VerificationRecord.from_json(row["record_json"]) for row in rows)
 
     def save_provenance(self, record: ProvenanceRecord) -> None:
         if not isinstance(record, ProvenanceRecord):
