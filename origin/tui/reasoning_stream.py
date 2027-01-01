@@ -47,6 +47,7 @@ _EVENT_LABELS = {
     "agent.workflow_verification_completed": "ПРОВЕРКА ПРОЙДЕНА",
     "agent.workflow_verification_failed": "ПРОВЕРКА НЕ ПРОЙДЕНА",
     "agent.workflow_verification_inconclusive": "ПРОВЕРКА НЕОПРЕДЕЛЁННА",
+    "agent.workflow_hypothesis_linked": "ГИПОТЕЗА ПРИВЯЗАНА",
     "agent.plan_scan_started": "ПОДБОР АГЕНТОВ",
     "agent.plan_candidate_checked": "ПРОВЕРКА КАНДИДАТА",
     "agent.plan_agent_selected": "АГЕНТ ВЫБРАН",
