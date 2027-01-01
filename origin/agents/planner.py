@@ -200,10 +200,25 @@ class AgentPlanner:
         provenance: ProvenanceRecord | None = None,
         on_event: Callable[[StreamEvent], None] | None = None,
     ) -> EventRecord:
+        event_id = _stable_id(event_type, f"{proposal_id}:{key}")
+        existing = next(
+            (
+                item for item in self.store.list_events(correlation_id=proposal_id)
+                if item.event_id == event_id
+            ),
+            None,
+        )
+        if existing is not None:
+            if (
+                existing.event_type != event_type
+                or _canonical(_thaw(existing.payload)) != _canonical(dict(payload))
+            ):
+                raise AgentPlannerError("A durable planner event conflicts with the immutable proposal replay.")
+            return existing
         event = EventRecord(
             component="agent_planner",
             event_type=event_type,
-            event_id=_stable_id(event_type, f"{proposal_id}:{key}"),
+            event_id=event_id,
             occurred_at=_now(),
             correlation_id=proposal_id,
             message=message,
