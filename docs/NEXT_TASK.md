@@ -1,52 +1,80 @@
 # Следующая задача ORIGIN
 
-## P0 — Independent STOP & Workflow Cancellation v0
+## P0 — Deterministic Reasoning Recipes & Independent Verifier Coverage v0
 
 ### Зачем
 
-Agent Planner v0 уже требует явного approval до запуска, но после перехода workflow в running его нельзя безопасно прервать через Planner. Нужен независимый STOP-механизм, который не зависит от состояния reasoning, агента, TUI renderer или LLM.
+Базовое reasoning-ядро, multi-agent coordinator, отдельный verifier gate, Agent Planner и независимый STOP уже интегрированы. Следующий шаг — превратить существующие математические и логические механизмы в полноценные typed recipes, которые Planner может предложить, Coordinator — выполнить командой специализированных агентов, а независимый verifier — проверить отдельным методом.
+
+Главный пользовательский результат: ORIGIN должен не просто выдавать ответ, а показывать на русском языке реальный поток решения — какие подзадачи созданы, какие агенты выбраны, какие ветви/гипотезы проверяются, что подтверждено, что отвергнуто и почему.
 
 ### Исходная база
 
-- Main HEAD: 39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0.
-- PR #23–#30 включены в main; PR/push/post-merge CI для PR #30 зелёные на Python 3.11–3.14.
-- Agent Planner и approval lifecycle: docs/AGENT_PLANNER_V0.md.
-- Multi-agent coordinator и verifier gate: docs/AGENT_WORKFLOW_V0.md.
+- Main HEAD: 2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6.
+- PR #23–#32 включены в main.
+- PR #32 Independent STOP: PR CI 53161362632, push CI 53161357760, post-merge CI 53161505987 — success Python 3.11–3.14.
+- Agent Planner и explicit approval: docs/AGENT_PLANNER_V0.md.
+- Multi-agent workflow и independent verifier gate: docs/AGENT_WORKFLOW_V0.md.
+- Независимый STOP: docs/INDEPENDENT_STOP_V0.md.
 - Продуктовые приоритеты: docs/PRIORITIES.md.
 
-### Требования
+### Область реализации
 
-1. Ввести независимый cancellation token / STOP state, который принадлежит host/runtime control plane, а не reasoning graph и не агенту.
-2. STOP должен быть доступен из CLI/TUI и не зависеть от успешности текущего агента, парсера, renderer или reasoning engine.
-3. AgentCoordinator проверяет STOP до начала workflow и между шагами; не запускает новые шаги после запроса остановки.
-4. AgentRuntime и capability boundary проверяют cancellation до и после каждой операции. Долгие capabilities постепенно получают cooperative cancellation API.
-5. Не пытаться насильно прерывать произвольный Python/native код, если capability не поддерживает безопасную отмену. В таком случае STOP фиксируется сразу, а workflow останавливается на ближайшей безопасной границе.
-6. Durable lifecycle: agent.workflow_stop_requested и agent.workflow_cancelled; итоговый статус не может быть succeeded, если STOP был принят до terminal commit.
-7. Сохранять уже завершённые outputs, event history и provenance; незавершённый шаг отмечать cancelled/interrupted, не выдавать частичный output за успешный.
-8. Идемпотентность STOP: повторный запрос не создаёт конфликтующих terminal events; после terminal status STOP не переписывает историю.
-9. AgentPlanner.cancel остаётся для proposed/approved до исполнения; для running workflow он должен делегировать независимому STOP control, а не пытаться менять состояние через reasoning.
-10. Русский live stream должен немедленно показывать STOP request, безопасную точку остановки и финальный статус.
-11. STOP должен работать даже при исключении/зависании обычного event callback; минимальный путь остановки не должен требовать callback.
-12. Не добавлять автоматический restart после STOP. Возобновление — отдельное явное решение пользователя.
+1. **Equations recipe**
+   - Typed input: выражение/уравнение, область допустимых значений и переменные.
+   - Использовать существующие exact/symbolic equation capabilities.
+   - Отдельный verifier проверяет подстановкой в исходное уравнение, domain restrictions и отсутствие посторонних корней.
+   - Рациональная арифметика остаётся точной; округление — только presentation layer.
+
+2. **Propositional logic recipe**
+   - Typed input: формула, набор переменных и требуемая задача (satisfiable, tautology, entailment).
+   - Executor строит доказательство/контрпример существующим логическим механизмом.
+   - Independent verifier использует отдельный алгоритм, например исчерпывающую таблицу истинности для ограниченного числа переменных или независимую проверку доказательства.
+   - При превышении лимитов задача должна завершаться bounded/inconclusive, а не зависать.
+
+3. **Horn deduction recipe**
+   - Typed input: факты, Horn rules и целевые утверждения.
+   - Executor выдаёт closure/fixpoint и proof chain.
+   - Independent verifier повторно проверяет применимость каждого правила, closure и отсутствие недопустимых выводов независимой реализацией.
+
+4. **Graph search recipe**
+   - Typed input: вершины, рёбра, веса, start/goal и ограничения.
+   - Executor возвращает путь и стоимость.
+   - Independent verifier проверяет существование каждого ребра, суммарную стоимость и оптимальность в рамках выбранного bounded алгоритма.
+
+5. **Planner и агенты**
+   - Добавить typed recipes в существующий Agent Planner; не создавать второй planner/runtime.
+   - Выбор агентов — детерминированный по capabilities, contracts и autonomy.
+   - Если подходящего агента нет, предложить создать кандидата; не создавать, не одобрять и не активировать его без отдельного явного разрешения.
+   - Plan hash продолжает фиксировать immutable agent pins. Approval обязателен до исполнения.
+
+6. **Русский поток работы**
+   - Реальные события: задача разобрана, DAG построен, агенты назначены, операция началась/завершилась, ветвь проверена, гипотеза отвергнута/подтверждена, verifier вынес verdict.
+   - Гипотезы и ветви должны быть явными typed objects с ID, условиями, статусом и provenance; не имитировать скрытый chain-of-thought.
+   - Отображать прогресс по фактическим событиям, не генерировать фиктивные проценты и завершения.
 
 ### Ограничения
 
-- Никаких готовых LLM, чужих pretrained weights, distillation, Gradient Descent или обучения на корпусах.
-- Никакого принудительного убийства произвольного кода или чужих процессов как штатного STOP.
-- Не обходить capability policy и permissions.
-- Не допускать, чтобы агент мог отменить или заблокировать внешний STOP.
-- Workflow orchestration остаётся в AgentCoordinator; второй runtime не создавать.
-- Сохранять main.py единой точкой запуска и русский TUI.
+- Никаких готовых LLM в runtime, чужих pretrained weights, distillation, imitation learning, Gradient Descent или обучения на корпусах.
+- Не создавать новый orchestration/runtime поверх AgentCoordinator.
+- Не обходить explicit approval, immutable agent pins, verifier gate или STOP.
+- Не выдавать частичный, непроверенный или inconclusive результат за подтверждённый.
+- Все search/logic recipes должны иметь bounded input sizes, шаги и время.
+- Русский — основной язык пользовательского интерфейса и TUI.
+- Computer Control остаётся P2 и не должен отодвигать reasoning и агентную архитектуру.
 
 ### Acceptance
 
-- STOP до workflow start: ни один agent step не стартует.
-- STOP во время DAG: текущая безопасная операция завершается/отменяется по контракту; следующий шаг не стартует.
-- STOP одновременно с workflow completion: ровно один согласованный terminal status, без success после принятого STOP.
-- STOP при callback exception: cancellation всё равно фиксируется.
-- Повторный STOP и replay workflow идемпотентны.
-- Planner не может обойти STOP и не выдаёт cancelled workflow как succeeded.
-- Тесты для CLI/TUI, AgentRuntime, AgentCoordinator, DurableEventBus и SQLite.
+- Planner строит typed proposal для каждого из четырёх task types.
+- До approval не выполняется ни одна agent operation.
+- После approval workflow запускается с immutable agent pins.
+- Для каждого recipe существует независимая проверка, не повторяющая слепо тот же executor path.
+- Только verifier verdict passed открывает downstream и позволяет workflow завершиться succeeded.
+- failed/inconclusive/malformed evidence блокируют дальнейшие шаги.
+- Русский live stream показывает реальные стадии, agent handoffs, результаты и verification verdicts.
+- Гипотезы/ветви имеют durable IDs, статусы и provenance.
+- STOP до запуска, между шагами и во время verifier продолжает работать.
+- Тесты покрывают exactness, domain restrictions, false positives, counterexamples, bounded limits, verifier disagreement, approval, replay, STOP и callback failures.
 - Полный CI Python 3.11–3.14, bootstrap, doctor, platform detection и TUI smoke зелёные.
 
-После STOP — расширять deterministic recipes и independent verifier coverage на equations, propositional logic, Horn deduction и graph search. Computer Control остаётся P2.
+После этой задачи — расширять собственные математические/логические механизмы и агентные специализации. Computer Control остаётся P2.
