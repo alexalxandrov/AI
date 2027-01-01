@@ -375,6 +375,27 @@ def _task_trace_text(store: SQLiteStore, task_id: str, *, details: bool = False)
     )
 
 
+def _run_with_stop_signals(action):
+    """Run an operation with Ctrl+C/SIGTERM mapped to a cooperative STOP token."""
+    cancellation = CancellationToken()
+    previous_handlers = {}
+
+    def request_stop(signum, _frame):
+        cancellation.request_stop(
+            requested_by=f"signal:{signum}",
+            reason="Пользователь запросил STOP через системный сигнал.",
+        )
+
+    for stop_signal in (signal.SIGINT, signal.SIGTERM):
+        previous_handlers[stop_signal] = signal.getsignal(stop_signal)
+        signal.signal(stop_signal, request_stop)
+    try:
+        return action(cancellation)
+    finally:
+        for stop_signal, previous_handler in previous_handlers.items():
+            signal.signal(stop_signal, previous_handler)
+
+
 def run_tui(root: Path = ROOT) -> int:
     setup(root)
     color = sys.stdout.isatty() and os.environ.get("TERM", "") != "dumb"
@@ -449,7 +470,11 @@ def run_tui(root: Path = ROOT) -> int:
                 request = json.loads(request_path.read_text(encoding="utf-8"))
                 with SQLiteStore(root / "data" / "origin.sqlite3") as store:
                     renderer = StreamRenderer()
-                    result = ReasoningEngine(store).execute(request, on_event=renderer.render)
+                    result = _run_with_stop_signals(
+                        lambda cancellation: ReasoningEngine(store).execute(
+                            request, on_event=renderer.render, cancellation=cancellation,
+                        )
+                    )
                     for graph in store.list_task_graphs(result.task_id):
                         print("\n".join(render_graph(
                             graph, store.list_operations(task_id=result.task_id),
@@ -713,25 +738,11 @@ def main(argv: list[str] | None = None) -> int:
                     return 0 if result.accepted else 1
                 elif args.agents_command == "execute-plan":
                     renderer = StreamRenderer()
-                    cancellation = CancellationToken()
-                    previous_handlers = {}
-
-                    def request_stop(signum, _frame):
-                        cancellation.request_stop(
-                            requested_by=f"signal:{signum}",
-                            reason="Пользователь запросил STOP через системный сигнал.",
-                        )
-
-                    for stop_signal in (signal.SIGINT, signal.SIGTERM):
-                        previous_handlers[stop_signal] = signal.getsignal(stop_signal)
-                        signal.signal(stop_signal, request_stop)
-                    try:
-                        result = planner.execute_approved(
+                    result = _run_with_stop_signals(
+                        lambda cancellation: planner.execute_approved(
                             args.proposal_id, on_event=renderer.render, cancellation=cancellation,
                         )
-                    finally:
-                        for stop_signal, previous_handler in previous_handlers.items():
-                            signal.signal(stop_signal, previous_handler)
+                    )
                     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
                     return 0 if result.status is AgentWorkflowStatus.SUCCEEDED else 1
                 elif args.agents_command == "coordinate":
