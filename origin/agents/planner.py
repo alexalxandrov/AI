@@ -501,6 +501,22 @@ class AgentPlanner:
             )
             return self.get_proposal(proposal_id)
 
+    def _assert_active_pins(self, plan_data: Mapping[str, Any], *, phase: str) -> None:
+        for agent_id, expected_pin in plan_data.get("agent_pins", {}).items():
+            active = self.factory.get_active_agent(agent_id)
+            if (
+                active is None
+                or active["pointer"]["candidate_id"] != expected_pin["candidate_id"]
+                or active["pointer"]["version"] != expected_pin["version"]
+                or active["artifact"]["spec_sha256"] != expected_pin["spec_sha256"]
+                or sorted(
+                    item["capability_id"] for item in active["artifact"]["spec"]["capabilities"]
+                ) != sorted(expected_pin["capability_ids"])
+            ):
+                raise AgentPlannerError(
+                    f"Active agent {agent_id!r} changed after {phase}; create a new proposal."
+                )
+
     def approve(
         self,
         proposal_id: str,
@@ -520,20 +536,7 @@ class AgentPlanner:
             plan_data = _thaw(proposal.plan)
             if _digest(plan_data) != proposal.plan_sha256:
                 raise AgentPlannerError("Proposal plan hash does not match its immutable contents.")
-            for agent_id, expected_pin in plan_data.get("agent_pins", {}).items():
-                active = self.factory.get_active_agent(agent_id)
-                if (
-                    active is None
-                    or active["pointer"]["candidate_id"] != expected_pin["candidate_id"]
-                    or active["pointer"]["version"] != expected_pin["version"]
-                    or active["artifact"]["spec_sha256"] != expected_pin["spec_sha256"]
-                    or sorted(
-                        item["capability_id"] for item in active["artifact"]["spec"]["capabilities"]
-                    ) != sorted(expected_pin["capability_ids"])
-                ):
-                    raise AgentPlannerError(
-                        f"Active agent {agent_id!r} changed after proposal; create a new proposal."
-                    )
+            self._assert_active_pins(plan_data, phase="proposal")
             provenance = ProvenanceRecord(
                 subject_type="agent_plan_approval",
                 subject_id=proposal_id,
@@ -671,6 +674,7 @@ class AgentPlanner:
             plan_data = _thaw(proposal.plan)
             if _digest(plan_data) != proposal.plan_sha256:
                 raise AgentPlannerError("Approved plan hash has changed.")
+            self._assert_active_pins(plan_data, phase="approval")
             if proposal.status in {AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED}:
                 return self.coordinator.execute(plan_data, on_event=on_event)
             existing = self.store.list_events(correlation_id=proposal_id)
