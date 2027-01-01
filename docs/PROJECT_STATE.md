@@ -61,7 +61,7 @@
 | Explicit Horn deduction v0 | Implemented; CI passed 281 tests |
 | Graph path search v0 | Implemented; CI passed 301 tests |
 | Reasoning integration v0 | Merged to main; CI passed 310 tests |
-| Reasoning Stream TUI v0 | In progress on PR #14 branch; not yet in main |
+| Reasoning Stream TUI v0 | Implemented on PR #14 branch; CI run 53138172723 passed on Python 3.11–3.14, 321/321 tests on Python 3.14; not yet merged to main |
 | Agent Factory v0 | Planned PR #15 |
 | Kali X11 / Wayland / macOS Computer Control adapters | Planned PR #17 |
 
@@ -71,7 +71,7 @@ PR #14 — Reasoning Stream TUI v0.
 Branch: `agent/gpt6/reasoning-stream-tui-v0`.
 Base at creation: main merge commit `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`.
 
-Цель: компактный русский renderer реальных durable events; live sequence/time, capability/version, input/result hashes, operation/verification status, DAG dependencies, blocked branches and opt-in provenance. Non-TTY plain text, safe truncation, terminal control sanitization and broken-pipe tolerance. No chain-of-thought simulation and no Computer Control.
+Цель реализована и проверена CI: компактный русский renderer реальных durable events; live sequence/time, capability/version, input/result hashes, operation/verification status, DAG dependencies, blocked branches and opt-in provenance. Non-TTY plain text, safe truncation, terminal control sanitization and broken-pipe tolerance. No chain-of-thought simulation and no Computer Control. PR #14 remains open and unmerged; изменения не входят в main.
 
 ## CI
 
