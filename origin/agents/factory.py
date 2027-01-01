@@ -313,14 +313,14 @@ def _parse_spec(data: Any) -> AgentSpec:
     if not _VERSION_RE.fullmatch(version):
         raise AgentFactoryError("version must use semantic version syntax.")
     autonomy_level = item["autonomy_level"]
-    if autonomy_level not in {"A0", "A1"}:
+    if not isinstance(autonomy_level, str) or autonomy_level not in {"A0", "A1"}:
         raise AgentFactoryError("Agent Factory v0 supports only autonomy levels A0 and A1.")
     memory_policy = _object(
         item["memory_policy"], "memory_policy",
         {"mode", "max_bytes", "retention_seconds"},
         {"mode", "max_bytes", "retention_seconds"},
     )
-    if memory_policy["mode"] not in {"none", "task_scoped", "ephemeral"}:
+    if not isinstance(memory_policy["mode"], str) or memory_policy["mode"] not in {"none", "task_scoped", "ephemeral"}:
         raise AgentFactoryError("memory_policy.mode must be none, task_scoped or ephemeral.")
     checked_memory: dict[str, Any] = {"mode": memory_policy["mode"]}
     for key, minimum, maximum in (
@@ -559,6 +559,17 @@ class AgentFactory:
         return self._safe_path(self.candidates_dir / candidate_id / "candidate.json")
 
     def _emit(self, candidate: AgentCandidate, event_type: str, message: str, **payload: Any) -> int:
+        previous = self.store.list_provenance(
+            subject_type="agent_candidate", subject_id=candidate.candidate_id,
+        )
+        provenance = ProvenanceRecord(
+            subject_type="agent_candidate", subject_id=candidate.candidate_id,
+            origin_type=ProvenanceType.DERIVED_VALUE, source="AgentFactory lifecycle",
+            method=event_type, method_version=AGENT_SPEC_FORMAT_VERSION,
+            parent_ids=(previous[-1].provenance_id,) if previous else (),
+            artifact_sha256=candidate.spec.spec_sha256,
+            details={"status": candidate.status.value, **payload},
+        )
         event = EventRecord(
             component="agent_factory", event_type=event_type,
             occurred_at=datetime.now(timezone.utc), correlation_id=candidate.candidate_id,
@@ -568,8 +579,12 @@ class AgentFactory:
                 "version": candidate.spec.version, "status": candidate.status.value,
                 "spec_sha256": candidate.spec.spec_sha256, **payload,
             },
+            provenance_ids=(provenance.provenance_id,),
         )
-        return self.events.publish(event).sequence
+        with self.store.transaction():
+            self.store.save_provenance(provenance)
+            receipt = self.events.publish(event)
+        return receipt.sequence
 
     def _save(self, candidate: AgentCandidate) -> None:
         self._atomic_json(self._candidate_path(candidate.candidate_id), candidate.to_dict())
@@ -654,13 +669,61 @@ class AgentFactory:
                     f"Capability {reference.capability_id} version {reference.version} is unavailable; "
                     f"runtime provides {capability.version}."
                 )
+        registry_path = self._safe_path(self.root / "skills" / "registry.json")
         if spec.skill_refs:
-            registry_path = self._safe_path(self.root / "skills" / "registry.json")
-            records = self._read_json(registry_path) if registry_path.exists() else None
-            if records is None:
-                raise AgentFactoryError("Skill references require an existing active skill registry.")
-            raise AgentFactoryError("Skill registry must be a JSON array.")
-        checks.append({"check": "skill_references", "count": len(spec.skill_refs), "passed": True})
+            if not registry_path.exists():
+                raise AgentFactoryError("Skill references require an existing skill registry.")
+            try:
+                raw_registry = _loads_strict(registry_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                raise AgentFactoryError(f"Cannot read skill registry: {exc}") from exc
+            if not isinstance(raw_registry, list):
+                raise AgentFactoryError("Skill registry must be a JSON array.")
+        else:
+            raw_registry = []
+        skill_by_id = {
+            item.get("id"): item for item in raw_registry
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+        for reference in spec.skill_refs:
+            skill = skill_by_id.get(reference.skill_id)
+            if skill is None:
+                raise AgentFactoryError(f"Skill {reference.skill_id!r} is not registered.")
+            if skill.get("status") != "active":
+                raise AgentFactoryError(
+                    f"Skill {reference.skill_id!r} is {skill.get('status', 'unknown')}; only active skills can be referenced."
+                )
+            if skill.get("version") != reference.version or skill.get("sha256") != reference.sha256:
+                raise AgentFactoryError(f"Skill {reference.skill_id!r} version/hash does not match the registry.")
+            stored_path = skill.get("stored_path")
+            if not isinstance(stored_path, str) or not stored_path:
+                raise AgentFactoryError(f"Skill {reference.skill_id!r} has no stored source path.")
+            source_path = self._safe_path(self.root / stored_path)
+            try:
+                source_bytes = source_path.read_bytes()
+            except OSError as exc:
+                raise AgentFactoryError(f"Cannot read skill {reference.skill_id!r} source: {exc}") from exc
+            if hashlib.sha256(source_bytes).hexdigest() != reference.sha256:
+                raise AgentFactoryError(f"Skill {reference.skill_id!r} source hash mismatch.")
+            checks.append({
+                "check": "skill_reference", "id": reference.skill_id,
+                "version": reference.version, "sha256": reference.sha256, "passed": True,
+            })
+        if not spec.skill_refs:
+            checks.append({"check": "skill_references", "count": 0, "passed": True})
+        checks.append({
+            "check": "declarative_permissions",
+            "autonomy_level": spec.autonomy_level,
+            "granted": False,
+            "scope_entries": sum(len(item.scope) for item in spec.capabilities),
+            "note": "Declared scope is descriptive only; Agent Factory v0 does not grant runtime permissions.",
+        })
+        checks.append({
+            "check": "memory_policy",
+            "mode": spec.memory_policy["mode"],
+            "implemented": False,
+            "note": "Memory policy is recorded for review; Agent Factory v0 does not create agent memory stores.",
+        })
         return checks
 
     def validate_candidate(self, candidate_id: str, *, actor: str = "system") -> AgentCandidate:
