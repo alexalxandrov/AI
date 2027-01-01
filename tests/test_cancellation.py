@@ -104,8 +104,8 @@ class ReasoningCancellationTests(unittest.TestCase):
 
             def request_stop_after_first(item):
                 if (
-                    item.event.event_type == "reasoning.operation_completed"
-                    and item.event.payload.get("node_id") == "first"
+                    item.event.payload.get("node_id") == "first"
+                    and item.event.payload.get("operation_status") == "succeeded"
                 ):
                     token.request_stop(requested_by="test", reason="Остановить после первого шага.")
 
