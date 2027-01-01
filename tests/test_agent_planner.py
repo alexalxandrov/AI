@@ -197,15 +197,25 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertEqual(self.planner.get_proposal(proposal.proposal_id).request_sha256, proposal.request_sha256)
 
     def test_blocked_proposal_does_not_create_or_activate_missing_verifier(self):
-        self.factory.rollback_agent("math-verifier", target_version="0.1.0", rolled_back_by="test")
-        before = {item.candidate_id for item in self.factory.list_candidates()}
-        proposal = self.planner.propose(self.request(request_id="missing-verifier-001"))
-        after = {item.candidate_id for item in self.factory.list_candidates()}
+        isolated_root = self.root / "without-verifier"
+        isolated_factory = AgentFactory(isolated_root, self.store)
+        candidate = isolated_factory.create_candidate(executor_spec())
+        with patch("origin.agents.factory.run_regression_suite", return_value=regression_success()):
+            tested = isolated_factory.validate_candidate(candidate.candidate_id)
+        self.assertEqual(tested.status, CandidateStatus.TESTED)
+        isolated_factory.approve_candidate(
+            candidate.candidate_id, approved_by="reviewer", note="Test only.",
+        )
+        isolated_factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+        isolated_planner = AgentPlanner(isolated_root, self.store, factory=isolated_factory)
+        before = {item.candidate_id for item in isolated_factory.list_candidates()}
+        proposal = isolated_planner.propose(self.request(request_id="missing-verifier-001"))
+        after = {item.candidate_id for item in isolated_factory.list_candidates()}
         self.assertEqual(proposal.status, AgentPlanStatus.BLOCKED)
         self.assertIn("independent_verifier_pair", proposal.missing_capabilities)
         self.assertEqual(before, after)
         with self.assertRaises(AgentPlannerError):
-            self.planner.approve(proposal.proposal_id, approved_by="local_user")
+            isolated_planner.approve(proposal.proposal_id, approved_by="local_user")
 
     def test_rejected_plan_cannot_be_approved_or_executed(self):
         proposal = self.planner.propose(self.request())
