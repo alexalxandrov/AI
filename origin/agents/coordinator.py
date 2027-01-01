@@ -1273,6 +1273,11 @@ class AgentCoordinator:
             )
             if terminal is not None:
                 return self._restore_terminal(workflow_id, plan_sha256, prior, terminal)
+            if not self.stop_controller.is_stop_requested(workflow_id):
+                self.stop_controller.request_stop(
+                    workflow_id, requested_by="agent_runtime",
+                    reason=reason or "AgentRuntime reported cancellation.",
+                )
             stop_request = self.stop_controller.get_stop_request(workflow_id)
             terminal_event = self._publish(
                 workflow_id, "agent.workflow_cancelled", "cancelled",
