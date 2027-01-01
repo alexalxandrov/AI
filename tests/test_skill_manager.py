@@ -418,6 +418,79 @@ class SkillManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(SkillManagerError, "за пределы project root"):
             self.manager.analyze_skill("math-helper")
 
+
+    def test_manager_import_records_durable_event_and_import_provenance(self):
+        source = self.root / "new-skill.md"
+        content = skill_markdown(skill_id="imported-skill")
+        source.write_text(content, encoding="utf-8")
+        result = self.manager.import_skill(source, actor="importer")
+        self.assertEqual(result["status"], "pending_review")
+        self.assertEqual(result["id"], "imported-skill")
+        self.assertGreater(result["last_event_sequence"], 0)
+        imported_path = self.root / result["stored_path"]
+        self.assertEqual(imported_path.read_text(encoding="utf-8"), content)
+
+        events = self.store.list_events(
+            correlation_id="skill_imported-skill_1.0.0",
+        )
+        provenance = self.store.list_provenance(
+            subject_type="skill", subject_id="imported-skill@1.0.0",
+        )
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].event_type, "skill.imported")
+        self.assertTrue(events[0].payload["untrusted_content"])
+        self.assertFalse(events[0].payload["executed_content"])
+        self.assertEqual(len(provenance), 1)
+        self.assertEqual(provenance[0].origin_type.value, "imported_knowledge")
+        self.assertEqual(provenance[0].artifact_sha256, result["sha256"])
+
+    def test_manager_import_rejects_duplicate_version_but_allows_new_version(self):
+        first = self.root / "v1.md"
+        second = self.root / "v2.md"
+        first.write_text(skill_markdown(skill_id="versioned-skill", version="1.0.0"), encoding="utf-8")
+        second.write_text(skill_markdown(skill_id="versioned-skill", version="2.0.0"), encoding="utf-8")
+        one = self.manager.import_skill(first)
+        two = self.manager.import_skill(second)
+        self.assertEqual((one["id"], one["version"]), ("versioned-skill", "1.0.0"))
+        self.assertEqual((two["id"], two["version"]), ("versioned-skill", "2.0.0"))
+        with self.assertRaisesRegex(SkillConflictError, "уже импортирован"):
+            self.manager.import_skill(second)
+        records = [item for item in self.manager.list_skills() if item["id"] == "versioned-skill"]
+        self.assertEqual([item["version"] for item in records], ["1.0.0", "2.0.0"])
+
+    def test_manager_import_journal_failure_rolls_back_registry_and_inbox_file(self):
+        source = self.root / "rollback-import.md"
+        source.write_text(skill_markdown(skill_id="rollback-import"), encoding="utf-8")
+        registry_path = self.root / "skills" / "registry.json"
+        old_registry = registry_path.read_bytes()
+        with patch.object(self.manager.events, "publish", side_effect=OSError("import journal failed")):
+            with self.assertRaisesRegex(OSError, "import journal failed"):
+                self.manager.import_skill(source)
+        self.assertEqual(registry_path.read_bytes(), old_registry)
+        self.assertFalse(any((self.root / "skills" / "inbox").glob("rollback-import-*.md")))
+        self.assertEqual(self.store.list_events(
+            correlation_id="skill_rollback-import_1.0.0",
+        ), ())
+        self.assertEqual(self.store.list_provenance(
+            subject_type="skill", subject_id="rollback-import@1.0.0",
+        ), ())
+
+    def test_candidate_and_proposal_files_are_rechecked_before_activation(self):
+        self.run_to_candidate()
+        self.manager.test_candidate("math-helper")
+        self.manager.approve_candidate("math-helper", approved_by="reviewer", note="ok")
+        candidate_path = self.root / self.manager.show_skill("math-helper")["candidate_path"]
+        candidate_path.write_text(candidate_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+        with self.assertRaisesRegex(SkillConflictError, "candidate artifact identity"):
+            self.manager.activate_skill("math-helper", activated_by="operator")
+
+    def test_proposal_file_is_rechecked_before_candidate_creation(self):
+        self.run_to_proposal()
+        proposal_path = self.root / self.manager.show_skill("math-helper")["proposal_path"]
+        proposal_path.write_text(proposal_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+        with self.assertRaisesRegex(SkillConflictError, "Proposal artifact identity"):
+            self.manager.build_candidate("math-helper")
+
     def test_duplicate_json_keys_in_registry_are_rejected(self):
         (self.root / "skills" / "registry.json").write_text(
             '[{"id":"math-helper","id":"other","version":"1.0.0","sha256":"' + self.imported["sha256"]
