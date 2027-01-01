@@ -726,13 +726,14 @@ class AgentCoordinator:
             )
             if existing_step is not None:
                 restored = self._step_result(existing_step)
-                verification_event = verification_events.get(step_id)
-                if verification_event is not None:
-                    restored = replace(
-                        restored,
-                        verification_status=verification_event.payload.get("verdict"),
-                        verification_independent=True,
-                    )
+                if step["role"] == "executor":
+                    verification_event = verification_events.get(step_id)
+                    if verification_event is not None:
+                        restored = replace(
+                            restored,
+                            verification_status=verification_event.payload.get("verdict"),
+                            verification_independent=True,
+                        )
                 step_results.append(restored)
                 if restored.output is not None:
                     outputs[step_id] = dict(restored.output)
@@ -746,6 +747,17 @@ class AgentCoordinator:
                     "task_id": existing_step.payload.get("task_id"),
                     "capability_ids": existing_step.payload.get("capability_ids", ()),
                 }
+                if step["role"] == "verifier":
+                    verification_event = verification_events.get(step["verifies"])
+                    if verification_event is not None:
+                        for index, target_result in enumerate(step_results):
+                            if target_result.step_id == step["verifies"]:
+                                step_results[index] = replace(
+                                    target_result,
+                                    verification_status=verification_event.payload.get("verdict"),
+                                    verification_independent=True,
+                                )
+                                break
                 continue
 
             prior_failure = next(
