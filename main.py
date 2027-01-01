@@ -24,6 +24,7 @@ from origin.agents.factory import (
 )
 from origin.agents.runtime import AgentExecutionStatus, AgentRuntime
 from origin.skills.manager import SkillManager, parse_skill_markdown as parse_skill_document, REQUIRED_SKILL_SECTIONS
+from origin.desktop import create_desktop_adapter, DesktopObservationError
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
@@ -522,6 +523,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("setup", help="подготовить локальные каталоги и конфигурацию")
     sub.add_parser("doctor", help="проверить окружение и состояние модулей")
     sub.add_parser("platform", help="показать обнаруженную ОС, дистрибутив и графическую сессию")
+    desktop = sub.add_parser("desktop", help="read-only desktop capability report and observation")
+    desktop_sub = desktop.add_subparsers(dest="desktop_command", required=True)
+    desktop_sub.add_parser("capabilities", help="показать реальные desktop capabilities и permission status")
+    desktop_sub.add_parser("observe", help="получить read-only snapshot окон текущей сессии")
     sub.add_parser("run", help="запустить TUI")
     reason = sub.add_parser("reason", help="исполнить типизированный план рассуждения из JSON")
     reason.add_argument("request", type=Path, help="путь к request.json")
@@ -617,6 +622,25 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
     if args.command is None or args.command == "run":
         return run_tui(root)
+    if args.command == "desktop":
+        try:
+            adapter = create_desktop_adapter()
+            if args.desktop_command == "capabilities":
+                report = adapter.capability_report()
+                print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+                return 0
+            if args.desktop_command == "observe":
+                snapshot = adapter.observe_desktop()
+                print(json.dumps(snapshot.to_dict(), ensure_ascii=False, indent=2))
+                return 0
+            print("Неизвестная desktop-команда.", file=sys.stderr)
+            return 2
+        except DesktopObservationError as exc:
+            print(f"Desktop observation unavailable: {exc}", file=sys.stderr)
+            return 2
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"Desktop adapter error: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
     if args.command == "platform":
         info = detect_host_environment()
         print(format_host_environment(info))
