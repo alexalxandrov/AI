@@ -1,6 +1,6 @@
 # Graph Path Search v0
 
-Status: implemented in PR #12; CI validation pending.
+Status: implemented in PR #12; push run 53118460200 and PR run 53118461742 passed on Python 3.11–3.14 (301 tests).
 
 ## Contract
 
