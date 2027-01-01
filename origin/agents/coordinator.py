@@ -550,17 +550,23 @@ class AgentCoordinator:
                 task_id, branch_id, "running",
                 reason="Независимый verifier назначен координатором.",
             )
-        self._publish(
-            workflow_id, "agent.workflow_hypothesis_linked", f"hypothesis-linked:{step_id}",
-            f"Для шага {step_id} создана проверяемая гипотеза и ветвь независимой проверки.",
-            {
-                "workflow_id": workflow_id, "step_id": step_id, "task_id": task_id,
-                "execution_id": execution_id, "output_sha256": output_sha256,
-                "hypothesis_id": hypothesis_id, "branch_id": branch_id,
-                "status": hypothesis.status,
-            },
-            task_id=task_id, on_event=on_event,
+        link_event_exists = any(
+            event.event_type == "agent.workflow_hypothesis_linked"
+            and event.payload.get("step_id") == step_id
+            for event in self.store.list_events(correlation_id=workflow_id)
         )
+        if not link_event_exists:
+            self._publish(
+                workflow_id, "agent.workflow_hypothesis_linked", f"hypothesis-linked:{step_id}",
+                f"Для шага {step_id} создана проверяемая гипотеза и ветвь независимой проверки.",
+                {
+                    "workflow_id": workflow_id, "step_id": step_id, "task_id": task_id,
+                    "execution_id": execution_id, "output_sha256": output_sha256,
+                    "hypothesis_id": hypothesis_id, "branch_id": branch_id,
+                    "status": hypothesis.status,
+                },
+                task_id=task_id, on_event=on_event,
+            )
         return hypothesis_id, branch_id
 
     def _finalize_verification_hypothesis(
