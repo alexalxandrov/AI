@@ -215,7 +215,7 @@ class DurableEventBusTests(unittest.TestCase):
         self.store.close()
         self.store = SQLiteStore(self.path)
         self.assertEqual(self.store.schema_version, SCHEMA_VERSION)
-        self.assertEqual(self.store.migrate(), 2)
+        self.assertEqual(self.store.migrate(), SCHEMA_VERSION)
         with self.store._lock:
             rows = self.store._connection.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' "
