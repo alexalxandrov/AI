@@ -41,7 +41,7 @@ Planner:
 3. Проверяет их input/output contracts через AgentFactory.
 4. По умолчанию ищет отдельного verifier с capability `math.verify_rational`, отличной agent identity/version/candidate и непересекающимся capability set.
 5. Детерминированно выбирает совместимую пару: сначала минимальный autonomy level, затем agent ID и candidate ID.
-6. Строит workflow и фиксирует версии, candidate IDs, spec SHA-256, capability IDs и rationale.
+6. Строит workflow и фиксирует в самом plan поле `agent_pins`: candidate ID, version, spec SHA-256 и capability IDs для каждого используемого агента.
 7. Публикует `agent.plan_proposed`; ничего не исполняет.
 
 Если нужного агента нет, публикуется `agent.plan_blocked` с отсутствующими capabilities и причинами отказа кандидатов. Никакой новый кандидат автоматически не создаётся.
@@ -74,7 +74,7 @@ python main.py agents cancel-plan <proposal_id> --cancelled-by local_user --reas
 python main.py agents execute-plan <proposal_id>
 ```
 
-Исполнение сверяет plan SHA-256 с хэшем в approval event. Если содержимое плана изменено, approval отсутствует или относится к другому hash, запуск блокируется.
+Исполнение сверяет plan SHA-256 с хэшем в approval event. Сам plan hash включает `agent_pins`. И при approval, и непосредственно перед запуском проверяются active pointers, candidate IDs, versions, spec hashes и capability sets. Если содержимое плана изменено, агент обновился после предложения/approval, approval отсутствует или относится к другому hash, запуск блокируется; требуется новое предложение и новое разрешение.
 
 ## Состояния и события
 
