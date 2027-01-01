@@ -22,7 +22,7 @@ from .factory import AgentFactory, AgentFactoryError, CandidateStatus
 from .recipes import ReasoningRecipeError, compile_reasoning_recipe
 
 
-AGENT_PLANNER_VERSION = "0.2.0"
+AGENT_PLANNER_VERSION = "0.3.0"
 MAX_PLAN_REQUEST_BYTES = 16_384
 MAX_ACTIVE_CANDIDATES = 64
 _AUTONOMY_ORDER = {"A0": 0, "A1": 1, "A2": 2, "A3": 3}
@@ -361,66 +361,159 @@ class AgentPlanner:
             "title": request["title"],
             "inputs": dict(request["inputs"]),
         })
-        operation = dict(compiled["operations"][0])
-        capability_id = operation["capability"]
-        sample_output = {"result": {}}
-        candidates, rejections = self._active_candidates(
-            capability_id,
-            proposal_id=proposal_id,
-            request_sha256=request_sha256,
-            step_id="reason",
-            sample_inputs=request["inputs"],
-            operations=[operation],
-            sample_output=sample_output,
+        executor_operation = dict(compiled["operations"][0])
+        executor_capability = executor_operation["capability"]
+        verifier_capability = {
+            "equation": "math.verify_equation",
+            "propositional_logic": "logic.verify_propositional",
+            "horn_deduction": "logic.verify_horn",
+            "graph_path": "graph.verify_shortest_path",
+        }[request["task_type"]]
+        verifier_input_keys = {
+            "equation": ("equation",),
+            "propositional_logic": ("formula",),
+            "horn_deduction": ("facts", "rules"),
+            "graph_path": ("graph", "source", "target"),
+        }[request["task_type"]]
+        typed_inputs = {key: request["inputs"][key] for key in verifier_input_keys}
+        executor_sample_output = {"result": {}}
+        executors, executor_rejections = self._active_candidates(
+            executor_capability,
+            proposal_id=proposal_id, request_sha256=request_sha256,
+            step_id="reason", sample_inputs=typed_inputs,
+            operations=[executor_operation], sample_output=executor_sample_output,
             on_event=on_event,
         )
-        if not candidates:
-            return None, None, [], [capability_id], rejections, (
-                f"Нет активного агента с capability {capability_id} и совместимыми contracts. "
-                "Рекомендация: подготовить candidate с этой capability, прогнать фиксированный regression suite, "
-                "получить отдельное approval и только затем активировать."
-            )
-
-        candidate, active, capability_ids = candidates[0]
-        rationale = (
-            f"Выбран минимальный autonomy level среди совместимых активных агентов для {capability_id}. "
-            "Capability выполняет собственный независимый audited solver path; при расхождении аудит "
-            "завершает операцию ошибкой, поэтому неподтверждённый результат не передаётся как успешный."
-        )
-        selection = {
-            "step_id": "reason",
-            "agent_id": candidate.spec.agent_id,
-            "candidate_id": candidate.candidate_id,
-            "version": candidate.spec.version,
-            "spec_sha256": candidate.spec.spec_sha256,
-            "capability_ids": sorted(capability_ids),
-            "autonomy_level": candidate.spec.autonomy_level,
-            "rationale": rationale,
+        verifier_sample_inputs = {
+            **typed_inputs,
+            "claimed_output": {"result": {}},
+            "output_sha256": "0" * 64,
         }
+        verifier_arguments = {
+            key: {"$input": key} for key in verifier_input_keys
+        }
+        verifier_arguments.update({
+            "claimed_output": {"$input": "claimed_output"},
+            "output_sha256": {"$input": "output_sha256"},
+        })
+        verifier_operation = {
+            "node_id": "verify",
+            "capability": verifier_capability,
+            "arguments": verifier_arguments,
+        }
+        verifier_sample_output = {
+            "verdict": "passed",
+            "checked_output_sha256": "0" * 64,
+            "evidence": "independent sample verification",
+            "method_id": "independent_recipe_oracle.v1",
+        }
+        verifiers, verifier_rejections = self._active_candidates(
+            verifier_capability,
+            proposal_id=proposal_id, request_sha256=request_sha256,
+            step_id="verify", sample_inputs=verifier_sample_inputs,
+            operations=[verifier_operation], sample_output=verifier_sample_output,
+            on_event=on_event,
+        )
+        rejections = [*executor_rejections, *verifier_rejections]
+        if not executors or not verifiers:
+            missing = []
+            if not executors:
+                missing.append(executor_capability)
+            if not verifiers:
+                missing.append(verifier_capability)
+            return None, None, [], missing, rejections, (
+                "Не найдена полная пара активных исполнителя и независимого verifier. "
+                f"Требуются capabilities {executor_capability} и {verifier_capability}. "
+                "Подготовить, проверить, отдельно одобрить и активировать недостающего кандидата."
+            )
+        pair = next((
+            (executor, verifier)
+            for executor in executors
+            for verifier in verifiers
+            if executor[0].spec.agent_id != verifier[0].spec.agent_id
+            and executor[0].candidate_id != verifier[0].candidate_id
+            and executor[0].spec.spec_sha256 != verifier[0].spec.spec_sha256
+            and executor[2].isdisjoint(verifier[2])
+        ), None)
+        if pair is None:
+            return None, None, [], ["independent_verifier_pair"], rejections, (
+                "Независимый verifier должен иметь отдельные agent identity, immutable candidate/spec "
+                "и непересекающийся capability set. Ни одна активная пара не удовлетворяет этим условиям."
+            )
+        (executor, _executor_active, executor_capabilities), (
+            verifier, _verifier_active, verifier_capabilities
+        ) = pair
+        rationale = (
+            f"Для {executor_capability} выбрана минимальная совместимая autonomy-пара: "
+            f"{executor.spec.agent_id} → {verifier.spec.agent_id}. "
+            "Verifier повторно вычисляет результат независимым oracle и сверяет точный output SHA-256."
+        )
+        selections = []
+        for step_id, candidate, capabilities, role in (
+            ("reason", executor, executor_capabilities, "executor"),
+            ("verify", verifier, verifier_capabilities, "verifier"),
+        ):
+            selections.append({
+                "step_id": step_id, "role": role,
+                "agent_id": candidate.spec.agent_id,
+                "candidate_id": candidate.candidate_id,
+                "version": candidate.spec.version,
+                "spec_sha256": candidate.spec.spec_sha256,
+                "capability_ids": sorted(capabilities),
+                "autonomy_level": candidate.spec.autonomy_level,
+                "rationale": rationale,
+            })
         workflow_id = "workflow_" + proposal_id.removeprefix("proposal_")
         plan = {
             "workflow_id": workflow_id,
             "title": request["title"],
-            "steps": [{
-                "step_id": "reason",
-                "agent_id": candidate.spec.agent_id,
-                "requires_verification": False,
-                "inputs": dict(request["inputs"]),
-                "operations": [operation],
-                "output_bindings": {
-                    "result": {"$ref": "reason", "path": []},
+            "steps": [
+                {
+                    "step_id": "reason",
+                    "agent_id": executor.spec.agent_id,
+                    "role": "executor",
+                    "requires_verification": True,
+                    "inputs": dict(typed_inputs),
+                    "operations": [executor_operation],
+                    "output_bindings": {"result": {"$ref": "reason", "path": []}},
                 },
-            }],
+                {
+                    "step_id": "verify",
+                    "agent_id": verifier.spec.agent_id,
+                    "role": "verifier",
+                    "verifies": "reason",
+                    "depends_on": ["reason"],
+                    "requires_verification": False,
+                    "inputs": {
+                        **typed_inputs,
+                        "claimed_output": {"$workflow_ref": "reason", "path": []},
+                        "output_sha256": {"$workflow_ref": "reason", "path": ["$meta", "output_sha256"]},
+                    },
+                    "operations": [verifier_operation],
+                    "output_bindings": {
+                        "verdict": {"$ref": "verify", "path": ["verdict"]},
+                        "checked_output_sha256": {"$ref": "verify", "path": ["checked_output_sha256"]},
+                        "evidence": {"$ref": "verify", "path": ["evidence"]},
+                        "method_id": {"$ref": "verify", "path": ["method_id"]},
+                    },
+                },
+            ],
             "agent_pins": {
-                candidate.spec.agent_id: {
-                    "candidate_id": candidate.candidate_id,
-                    "version": candidate.spec.version,
-                    "spec_sha256": candidate.spec.spec_sha256,
-                    "capability_ids": sorted(capability_ids),
+                executor.spec.agent_id: {
+                    "candidate_id": executor.candidate_id,
+                    "version": executor.spec.version,
+                    "spec_sha256": executor.spec.spec_sha256,
+                    "capability_ids": sorted(executor_capabilities),
+                },
+                verifier.spec.agent_id: {
+                    "candidate_id": verifier.candidate_id,
+                    "version": verifier.spec.version,
+                    "spec_sha256": verifier.spec.spec_sha256,
+                    "capability_ids": sorted(verifier_capabilities),
                 },
             },
         }
-        return plan, _digest(plan), [selection], [], rejections, rationale
+        return plan, _digest(plan), selections, [], rejections, rationale
 
     def _build_proposal(
         self, request: Mapping[str, Any], proposal_id: str, request_sha256: str,

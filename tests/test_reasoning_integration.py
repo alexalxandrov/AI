@@ -1,18 +1,22 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import unittest
 
 from origin.core import CapabilityRegistry, ReasoningEngine, ReasoningExecutionError, ReasoningRequestError, SQLiteStore, TaskStatus
 
 
 class CapabilityRegistryTests(unittest.TestCase):
-    def test_registry_is_closed_and_lists_six_capabilities(self):
+    def test_registry_is_closed_and_lists_ten_capabilities(self):
         registry = CapabilityRegistry()
-        self.assertEqual(len(registry.list()), 6)
+        self.assertEqual(len(registry.list()), 10)
         self.assertEqual(
             [item.capability_id for item in registry.list()],
-            ["graph.shortest_path", "logic.horn_deduction", "logic.propositional",
-             "math.evaluate", "math.solve_equation", "math.verify_rational"],
+            ["graph.shortest_path", "graph.verify_shortest_path",
+             "logic.horn_deduction", "logic.propositional", "logic.verify_horn",
+             "logic.verify_propositional", "math.evaluate", "math.solve_equation",
+             "math.verify_equation", "math.verify_rational"],
         )
 
     def test_unknown_capability_is_rejected_before_task_creation(self):
@@ -200,6 +204,34 @@ class ReasoningExecutionTests(unittest.TestCase):
         with SQLiteStore(":memory:") as store:
             with self.assertRaises(ReasoningRequestError):
                 ReasoningEngine(store).execute(request)
+
+
+class IndependentRecipeVerifierTests(unittest.TestCase):
+    def test_verifier_returns_failed_verdict_for_a_hash_consistent_wrong_artifact(self):
+        claimed = {"result": {"status": "forged", "value": "999"}}
+        digest = hashlib.sha256(json.dumps(
+            claimed, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        request = {
+            "title": "Негативная проверка verifier",
+            "operations": [{
+                "node_id": "verify",
+                "capability": "math.verify_equation",
+                "arguments": {
+                    "equation": "2*x+3=7",
+                    "claimed_output": claimed,
+                    "output_sha256": digest,
+                },
+            }],
+        }
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(request)
+            self.assertEqual(result.status, TaskStatus.SUCCEEDED)
+            self.assertEqual(result.outputs["verify"]["verdict"], "failed")
+            self.assertEqual(result.outputs["verify"]["checked_output_sha256"], digest)
+            self.assertTrue(result.verifications[0].independent)
+            self.assertEqual(result.verifications[0].status.value, "passed")
+
 
 
 if __name__ == "__main__":

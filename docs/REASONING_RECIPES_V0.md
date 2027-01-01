@@ -2,37 +2,38 @@
 
 ## Назначение
 
-origin.agents.compile_reasoning_recipe converts an explicit typed request into the existing ReasoningEngine declarative request format. The compiler does not execute work, select agents, activate candidates, or grant approval.
+`origin.agents.compile_reasoning_recipe` converts an explicit typed request into the existing `ReasoningEngine` declarative request format. The compiler does not execute work, select agents, activate candidates, or grant approval.
 
-The same four typed recipes are accepted by AgentPlanner.propose. Planner compiles the request, selects a compatible active agent for the exact capability, pins its immutable candidate/version/spec hash, and creates a durable proposal. Execution still requires the normal explicit approval flow.
+`AgentPlanner.propose` accepts the same four task types and constructs a two-agent workflow: executor → independent verifier. Proposal execution remains behind the established explicit approval gate.
 
 ## Supported typed task families
 
-| task_type | Required inputs | Existing capability |
-|---|---|---|
-| equation | equation string | math.solve_equation |
-| propositional_logic | formula, optional question (satisfiable or tautology) | logic.propositional |
-| horn_deduction | typed facts and rules arrays | logic.horn_deduction |
-| graph_path | typed graph, source, target | graph.shortest_path |
+| task_type | Required inputs | Executor capability | Independent verifier |
+|---|---|---|---|
+| `equation` | `equation` string | `math.solve_equation` | `math.verify_equation` |
+| `propositional_logic` | `formula`, optional `question` | `logic.propositional` | `logic.verify_propositional` |
+| `horn_deduction` | typed `facts` and `rules` arrays | `logic.horn_deduction` | `logic.verify_horn` |
+| `graph_path` | typed `graph`, `source`, `target` | `graph.shortest_path` | `graph.verify_shortest_path` |
 
-The compiled DAG contains one deterministic reasoning operation. The existing capability implementation invokes an independent audited solver path:
-- equation: exact linear-form reduction and Fraction substitution/classification oracle;
+The executor produces a typed result artifact. The verifier receives the original inputs, the complete artifact and its output SHA-256. It independently recomputes the answer and returns `verdict`, `checked_output_sha256`, `evidence`, and `method_id`. Coordinator checks the checked hash against the exact executor output, records an independent VerificationRecord, and fails the workflow unless the verdict is `passed`.
+
+Independent methods:
+- equation: exact Fraction linear-form reduction and substitution oracle;
 - propositional logic: separate recursive Boolean semantics and exhaustive truth-table oracle;
-- Horn deduction: independent rule matcher, derivation-chain checks and fixed-point closure check;
+- Horn deduction: independent rule matcher, derivation-chain checks and fixed-point closure;
 - graph path: edge certificate checks and independent bounded Bellman-Ford-style relaxation.
 
-The audit is part of the capability execution path: a disagreement raises an execution error and does not return a successful operation result. Planner recipes cannot set requires_verification=false.
+## Identity and approval invariants
 
-## Planner integration status and boundary
+Executor and verifier must have different agent IDs, candidate IDs, spec hashes and disjoint capability sets. Both immutable candidates are pinned into the plan hash. The verifier step depends on the executor and receives the artifact and its output hash via explicit workflow references.
 
-Planner now accepts all four typed task types, compiles each recipe and routes it to an active agent declaring the corresponding capability. Candidate selection remains deterministic and checks contracts before proposal creation. The plan hash includes the immutable agent pins. No work is executed before explicit approval.
-
-For these four recipes, this increment uses the independent audit already embedded in each reasoning capability. It does **not yet** add four separate verifier-agent steps to the Coordinator DAG. The legacy math.evaluate flow continues to use its separate math.verify_rational agent and Coordinator verifier gate. The separate verifier-agent handoffs for equation, propositional logic, Horn deduction and graph search remain outstanding.
+Planner never creates, approves or activates agents. Missing verifier candidates or a non-independent pair block proposal creation. Recipe verification cannot be disabled. No operation runs until the user explicitly approves the immutable proposal; version drift or changed hashes block execution.
 
 ## Deliberate v0 boundaries
 
 - Propositional entailment and caller-supplied variable lists are not supported; only satisfiability and tautology classification are accepted.
-- Equation domain restrictions are not accepted. The current linear-equation capability has no domain-restriction contract, so Planner does not claim that restrictions were checked.
-- Horn goals are not separately represented in the input contract yet; the capability computes the bounded closure and returns its derivation chain.
-- The recipe compiler never starts execution. Callers must use the established Planner/Coordinator/STOP/approval flow.
-- Search, logic and deduction remain bounded by their existing capability validators and resource limits. The compiler additionally caps the serialized recipe at 16 KiB, graph size at 4096 nodes / 16384 edges, Horn input at 4096 facts / 256 rules, and source strings according to underlying capability contracts.
+- Equation domain restrictions are not accepted.
+- Horn goals are not separately represented; the capability computes bounded closure and returns its derivation chain.
+- The compiler never starts execution. Callers use Planner/Coordinator/STOP/approval flow.
+- Computer Control, shell and external side effects are outside recipes.
+- JSON contract `additionalProperties: true` is opt-in and remains subject to bounded JSON/byte validation.

@@ -354,5 +354,165 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertEqual(before, after)
 
 
+def recipe_agent_spec(agent_id, capability_id, task_type, *, verifier=False):
+    task_fields = {
+        "equation": {"equation": {"type": "string", "maxLength": 2048}},
+        "propositional_logic": {"formula": {"type": "string", "maxLength": 2048}},
+        "horn_deduction": {
+            "facts": {"type": "array", "maxItems": 4096, "items": {"type": "object", "additionalProperties": True}},
+            "rules": {"type": "array", "maxItems": 256, "items": {"type": "object", "additionalProperties": True}},
+        },
+        "graph_path": {
+            "graph": {"type": "object", "additionalProperties": True},
+            "source": {"type": "string", "maxLength": 128},
+            "target": {"type": "string", "maxLength": 128},
+        },
+    }[task_type]
+    input_properties = dict(task_fields)
+    required = list(task_fields)
+    output_properties = {
+        "result": {"type": "object", "additionalProperties": True},
+    }
+    output_required = ["result"]
+    if verifier:
+        input_properties.update({
+            "claimed_output": {"type": "object", "additionalProperties": True},
+            "output_sha256": {"type": "string", "maxLength": 64},
+        })
+        required.extend(["claimed_output", "output_sha256"])
+        output_properties = {
+            "verdict": {"type": "string", "enum": ["passed", "failed", "inconclusive"]},
+            "checked_output_sha256": {"type": "string", "maxLength": 64},
+            "evidence": {"type": "string", "maxLength": 4096},
+            "method_id": {"type": "string", "maxLength": 128},
+        }
+        output_required = list(output_properties)
+    return {
+        "format_version": "1.0.0",
+        "agent_id": agent_id,
+        "name": "Независимый verifier" if verifier else "Исполнитель reasoning",
+        "version": "0.1.0",
+        "description": "Typed reasoning workflow agent.",
+        "purpose": "Выполнять строго ограниченную reasoning capability.",
+        "autonomy_level": "A0",
+        "memory_policy": {"mode": "none", "max_bytes": 0, "retention_seconds": 0},
+        "capabilities": [{
+            "capability_id": capability_id, "version": "0.1.0",
+            "scope": ["typed_json_request"],
+        }],
+        "skill_refs": [],
+        "input_contract": {
+            "type": "object", "required": required, "properties": input_properties,
+        },
+        "output_contract": {
+            "type": "object", "required": output_required, "properties": output_properties,
+        },
+        "budgets": {
+            "max_operations": 2, "max_input_bytes": 65536, "max_output_bytes": 65536,
+        },
+    }
+
+
+class AgentPlannerRecipeVerifierTests(unittest.TestCase):
+    SCENARIOS = [
+        ("equation", {"equation": "2*x+3=7"}, "math.solve_equation", "math.verify_equation"),
+        ("propositional_logic", {"formula": "(p&q)->p"}, "logic.propositional", "logic.verify_propositional"),
+        ("horn_deduction", {
+            "facts": [{"predicate": "parent", "arguments": ["ann", "bob"]}],
+            "rules": [{
+                "rule_id": "r1",
+                "premises": [{"predicate": "parent", "arguments": ["?x", "?y"]}],
+                "conclusion": {"predicate": "known_parent", "arguments": ["?x", "?y"]},
+            }],
+        }, "logic.horn_deduction", "logic.verify_horn"),
+        ("graph_path", {
+            "graph": {
+                "nodes": ["a", "b", "c"],
+                "edges": [
+                    {"edge_id": "ab", "source": "a", "target": "b"},
+                    {"edge_id": "bc", "source": "b", "target": "c"},
+                ],
+                "directed": True,
+            },
+            "source": "a", "target": "c",
+        }, "graph.shortest_path", "graph.verify_shortest_path"),
+    ]
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.store = SQLiteStore(":memory:")
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+
+    def tearDown(self):
+        self.store.close()
+        self.temp.cleanup()
+
+    def activate(self, spec):
+        candidate = self.factory.create_candidate(spec)
+        with patch("origin.agents.factory.run_regression_suite", return_value=regression_success()):
+            tested = self.factory.validate_candidate(candidate.candidate_id)
+        self.assertEqual(tested.status, CandidateStatus.TESTED)
+        self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="Test candidate.")
+        self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+
+    def test_all_four_recipe_workflows_use_distinct_verifier_agents(self):
+        for task_type, inputs, executor_capability, verifier_capability in self.SCENARIOS:
+            with self.subTest(task_type=task_type):
+                self.activate(recipe_agent_spec(
+                    f"{task_type}-executor", executor_capability, task_type,
+                ))
+                self.activate(recipe_agent_spec(
+                    f"{task_type}-verifier", verifier_capability, task_type, verifier=True,
+                ))
+                proposal = self.planner.propose({
+                    "request_id": f"recipe-{task_type}-001",
+                    "task_type": task_type,
+                    "title": f"Проверка {task_type}",
+                    "inputs": inputs,
+                })
+                self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+                self.assertEqual([step["role"] for step in proposal.plan["steps"]], ["executor", "verifier"])
+                self.assertTrue(proposal.plan["steps"][0]["requires_verification"])
+                self.assertEqual(proposal.plan["steps"][1]["verifies"], "reason")
+                self.assertEqual(len(proposal.plan["agent_pins"]), 2)
+                self.assertEqual(
+                    {item["agent_id"] for item in proposal.selections},
+                    {f"{task_type}-executor", f"{task_type}-verifier"},
+                )
+                self.assertFalse(any(
+                    event.event_type == "agent.workflow_started"
+                    for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
+                ))
+                self.planner.approve(proposal.proposal_id, approved_by="local_user", note="Разрешаю тест.")
+                result = self.planner.execute_approved(proposal.proposal_id)
+                self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+                executor_result = next(step for step in result.steps if step.step_id == "reason")
+                verifier_result = next(step for step in result.steps if step.step_id == "verify")
+                self.assertTrue(executor_result.verification_independent)
+                self.assertEqual(executor_result.verification_status, "passed")
+                self.assertEqual(verifier_result.role, "verifier")
+                self.assertEqual(verifier_result.status, "succeeded")
+                self.assertTrue(any(
+                    event.event_type == "agent.workflow_verification_completed"
+                    for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
+                ))
+
+    def test_recipe_proposal_is_blocked_when_verifier_is_missing(self):
+        task_type, inputs, executor_capability, verifier_capability = self.SCENARIOS[0]
+        self.activate(recipe_agent_spec("equation-only-executor", executor_capability, task_type))
+        proposal = self.planner.propose({
+            "request_id": "recipe-no-verifier-001",
+            "task_type": task_type,
+            "title": "Уравнение без verifier",
+            "inputs": inputs,
+        })
+        self.assertEqual(proposal.status, AgentPlanStatus.BLOCKED)
+        self.assertIn(verifier_capability, proposal.missing_capabilities)
+        self.assertIsNone(proposal.plan)
+
+
+
 if __name__ == "__main__":
     unittest.main()

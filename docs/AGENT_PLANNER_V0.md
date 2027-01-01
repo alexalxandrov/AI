@@ -4,17 +4,24 @@
 
 Planner принимает типизированный запрос, выбирает только активные неизменяемые agent candidates, проверяет capabilities и contracts, строит bounded workflow и создаёт durable proposal. Исполнение невозможно до явного approval, привязанного к точному plan SHA-256.
 
-Поддерживаются legacy math.evaluate и четыре typed reasoning recipes:
-- equation → math.solve_equation
-- propositional_logic → logic.propositional
-- horn_deduction → logic.horn_deduction
-- graph_path → graph.shortest_path
+Поддерживаются legacy `math.evaluate` и четыре typed reasoning recipes:
+- `equation` → `math.solve_equation` + `math.verify_equation`
+- `propositional_logic` → `logic.propositional` + `logic.verify_propositional`
+- `horn_deduction` → `logic.horn_deduction` + `logic.verify_horn`
+- `graph_path` → `graph.shortest_path` + `graph.verify_shortest_path`
 
-Для четырёх recipes используются audited capability paths: каждая capability выполняет solver и независимый oracle до возврата успешного результата. Расхождение oracle приводит к ошибке операции; Coordinator не получает успешный handoff.
+Для каждой recipe Planner обязан найти две отдельные активные identity: executor и verifier. У них должны различаться agent ID, immutable candidate ID, spec SHA-256 и capability sets (sets must be disjoint). Если пары нет, предложение блокируется. Никакие агенты автоматически не создаются, не одобряются и не активируются.
 
-**Важная граница текущего этапа:** эти четыре recipe пока используют независимую проверку внутри capability, а не отдельного verifier-agent step в workflow. Только legacy math.evaluate использует отдельную пару executor + math.verify_rational через Coordinator verifier gate. Отдельные verifier capabilities и agent handoffs для остальных четырёх доменов остаются следующим этапом.
+## Независимая проверка
 
-Свободное разложение произвольного natural-language запроса не имитируется. Planner не использует LLM и не создаёт/одобряет/активирует агентов автоматически.
+Executor передаёт полный результат как artifact. Verifier получает исходные typed inputs, artifact и SHA-256, повторно вычисляет результат с независимым oracle и сверяет точное содержимое. Coordinator дополнительно проверяет, что verifier подтвердил SHA-256 именно output executor, фиксирует VerificationRecord с `independent=true` и блокирует workflow при verdict `failed` или `inconclusive`.
+
+- Equation: Fraction linear-form reduction and substitution oracle.
+- Propositional logic: separate recursive Boolean semantics and exhaustive truth-table oracle.
+- Horn deduction: independent matcher, derivation-chain and fixed-point closure verification.
+- Graph path: edge certificate checks and independent bounded Bellman-Ford-style relaxation.
+
+Verifier capabilities создают собственные durable operation, verification, provenance и event records. Они не принимают решение об approval и не могут продолжить workflow при несовпадении artifact hash.
 
 ## Подготовка агентов
 
@@ -27,9 +34,7 @@ python main.py agents approve <candidate_id> --approved-by local_user --note "П
 python main.py agents activate <candidate_id> --activated-by local_user
 ```
 
-Активация — отдельное явное действие. Planner рассматривает только ACTIVE кандидатов, у которых active pointer совпадает с immutable candidate и spec hash.
-
-Для recipe-агента capability и input contract должны соответствовать домену, а output contract — объекту с полем result (object). Sample output проверяется до включения кандидата в proposal.
+Для recipe executor требуется capability `math.solve_equation`, `logic.propositional`, `logic.horn_deduction` или `graph.shortest_path`. Для verifier — соответствующая `*.verify_*` capability. Input/output contracts должны покрывать declared typed inputs, claimed artifact и output verdict. Открытые JSON-объекты в контрактах разрешаются только через явное `additionalProperties: true`; runtime сохраняет общие byte/complexity limits.
 
 ## Создание предложения
 
@@ -47,18 +52,17 @@ python main.py agents activate <candidate_id> --activated-by local_user
 Planner:
 1. Валидирует typed input через recipe compiler.
 2. Компилирует recipe в существующую декларативную reasoning operation.
-3. Ищет активного агента с точной capability и совместимыми input/output contracts.
-4. Детерминированно выбирает минимальный autonomy level, затем agent ID и candidate ID.
-5. Фиксирует candidate ID, version, spec SHA-256 и полный capability set в agent_pins.
-6. Публикует agent.plan_proposed; ничего не исполняет.
+3. Ищет совместимого активного executor и независимого verifier.
+4. Проверяет input/output contracts обоих кандидатов.
+5. Проверяет различие identity/candidate/spec и непересечение capabilities.
+6. Детерминированно выбирает пару с минимальным autonomy level, затем agent ID и candidate ID.
+7. Фиксирует обе immutable identity в `agent_pins`.
+8. Строит DAG: executor → verifier; verifier зависит от executor и получает его artifact и output SHA-256.
+9. Публикует `agent.plan_proposed`; ничего не исполняет.
 
-Если совместимого агента нет, публикуется agent.plan_blocked с отсутствующей capability и рекомендацией подготовить candidate. Никакой новый кандидат автоматически не создаётся.
-
-Для recipe типов независимая проверка обязательна: requires_verification: false отклоняется. В текущем этапе она выполняется audited capability path. Для legacy math.evaluate Planner по умолчанию ищет отдельного verifier с math.verify_rational, отличной agent identity/version/candidate и непересекающимся capability set.
+Если executor/verifier отсутствует или пара не независима, публикуется `agent.plan_blocked` с недостающей capability/причиной и рекомендацией подготовить candidate. Независимую проверку отключить нельзя.
 
 ## Явное разрешение
-
-После проверки предложения его можно повторно открыть по ID, затем одобрить отдельной командой:
 
 ```bash
 python main.py agents show-plan <proposal_id>
@@ -73,23 +77,23 @@ python main.py agents reject-plan <proposal_id> --rejected-by local_user --reaso
 python main.py agents cancel-plan <proposal_id> --cancelled-by local_user --reason "Отложить"
 ```
 
-Поле --approved-by фиксируется как audit actor label; само по себе оно не является аутентификацией ОС. Исполнение сверяет plan SHA-256 с хэшем в approval event. Сам plan hash включает agent_pins. И при approval, и непосредственно перед запуском проверяются active pointers, candidate IDs, versions, spec hashes и capability sets. Если содержимое плана изменено, агент обновился после предложения/approval, approval отсутствует или относится к другому hash, запуск блокируется.
+Поле `--approved-by` фиксируется как audit actor label; само по себе оно не является аутентификацией ОС. Исполнение сверяет plan SHA-256 с хэшем в approval event. Plan hash включает оба immutable agent pins. И при approval, и непосредственно перед запуском проверяются active pointers, candidate IDs, versions, spec hashes и capability sets. Если содержимое плана изменено, агент обновился после proposal/approval, approval отсутствует или относится к другому hash, запуск блокируется.
 
 ## Состояния и события
 
-proposed → approved → running → completed|failed|cancelled
+`proposed → approved → running → completed|failed|cancelled`
 
-Все переходы durable и привязаны к proposal_id; proposal и approval имеют provenance. Повтор одинакового запроса, approval и terminal execution идемпотентен.
+Основные события: `agent.plan_scan_started`, `agent.plan_candidate_checked`, `agent.plan_agent_selected`, `agent.plan_dag_built`, `agent.plan_proposed`, `agent.plan_blocked`, `agent.plan_approved`, `agent.plan_rejected`, `agent.plan_cancelled`, `agent.plan_execution_started`, `agent.plan_completed`, `agent.plan_failed`, `agent.workflow_verification_completed`, `agent.workflow_verification_failed`, `agent.workflow_verification_inconclusive`.
 
-Основные события: agent.plan_scan_started, agent.plan_candidate_checked, agent.plan_agent_selected, agent.plan_dag_built, agent.plan_proposed, agent.plan_blocked, agent.plan_approved, agent.plan_rejected, agent.plan_cancelled, agent.plan_execution_started, agent.plan_stop_requested, agent.plan_execution_cancelled, agent.plan_completed, agent.plan_failed.
+Все переходы durable и привязаны к `proposal_id`; proposal и approval имеют provenance. Повтор одинакового запроса, approval и terminal execution идемпотентен.
 
 ## Границы безопасности
 
 - Planner не исполняет произвольный код из task request.
 - Все recipe inputs ограничены compiler и capability validators.
-- Независимая проверка для recipes не отключается.
+- Независимая проверка обязательна и не может быть отключена.
 - Нельзя автоматически повышать autonomy level или активировать кандидатов.
-- Низкоуровневая команда agents coordinate workflow.json остаётся прямым явным запуском предоставленного пользователем workflow; для proposal lifecycle используй plan → approve-plan → execute-plan.
+- Для proposal lifecycle используй `plan → approve-plan → execute-plan`.
 - Computer Control, shell и внешние side effects не входят в recipe.
-- Running workflow отменяется только через независимый StopController.
-- Русский live stream отображает реальные события подбора, approval и выполнения; скрытый chain-of-thought не подменяется фиктивными рассуждениями.
+- Running workflow отменяется через независимый StopController.
+- Русский live stream отображает реальные события подбора, approval, выполнения и проверки; скрытый chain-of-thought не подменяется фиктивными рассуждениями.
