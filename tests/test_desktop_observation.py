@@ -276,7 +276,7 @@ class MacOSAdapterTests(unittest.TestCase):
         provider = FakeMacProvider(accessibility=False, screen_capture=False)
         adapter = MacOSAdapter(self.env, provider=provider)
         report = adapter.capability_report()
-        self.assertEqual(report.get("desktop.window_list").status, CapabilityStatus.AVAILABLE)
+        self.assertEqual(report.get("desktop.window_list").status, CapabilityStatus.DEGRADED)
         self.assertEqual(report.get("desktop.accessibility_tree").status, CapabilityStatus.PERMISSION_REQUIRED)
         self.assertEqual(report.get("desktop.screen_capture").status, CapabilityStatus.PERMISSION_REQUIRED)
         self.assertEqual(provider.permission_checks, 2)
@@ -289,6 +289,16 @@ class MacOSAdapterTests(unittest.TestCase):
         self.assertEqual(snapshot.platform_id, DesktopPlatform.MACOS)
         self.assertEqual(snapshot.windows[0].window_id, "cg:42")
         self.assertEqual(provider.list_calls, 1)
+
+
+    def test_macos_window_metadata_is_degraded_if_screen_recording_preflight_is_false(self):
+        provider = FakeMacProvider(accessibility=True, screen_capture=False)
+        adapter = MacOSAdapter(self.env, provider=provider)
+        capability = adapter.capability_report().get("desktop.window_list")
+        self.assertEqual(capability.status, CapabilityStatus.DEGRADED)
+        self.assertIn("may be incomplete", capability.explanation)
+        snapshot = adapter.observe_desktop()
+        self.assertEqual(snapshot.windows[0].window_id, "cg:42")
 
     def test_macos_permission_grants_do_not_claim_unimplemented_capture_or_ax_tree(self):
         provider = FakeMacProvider(accessibility=True, screen_capture=True)
@@ -313,6 +323,16 @@ class DesktopModelTests(unittest.TestCase):
             WindowBounds(float("nan"), 0, 100, 100)
         with self.assertRaisesRegex(ValueError, "scale_factor"):
             WindowBounds(0, 0, 100, 100, scale_factor=0)
+
+    def test_snapshot_active_window_must_reference_an_observed_window(self):
+        with self.assertRaisesRegex(ValueError, "active_window_id"):
+            DesktopSnapshot(
+                platform_id=DesktopPlatform.LINUX_X11,
+                session_id="session-test",
+                observed_at=datetime.now(timezone.utc),
+                windows=(window(),),
+                active_window_id="x11:missing",
+            )
 
     def test_all_action_capabilities_are_disabled_by_policy(self):
         report = X11Adapter(self.setUp_env(), provider=FakeX11Provider()).capability_report()
