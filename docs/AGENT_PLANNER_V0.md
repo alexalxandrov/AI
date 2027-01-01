@@ -66,7 +66,7 @@ python main.py agents reject-plan <proposal_id> --rejected-by local_user --reaso
 python main.py agents cancel-plan <proposal_id> --cancelled-by local_user --reason "Отложить"
 ```
 
-Уже запущенный workflow нельзя отменить через Planner v0; для него требуется отдельный независимый STOP control.
+Уже запущенный workflow нельзя отменить через Planner v0. Независимый STOP для прерывания работающего workflow остаётся отдельной задачей; Planner v0 не заявляет такую возможность.
 
 Запустить можно только одобренное предложение:
 
@@ -74,7 +74,7 @@ python main.py agents cancel-plan <proposal_id> --cancelled-by local_user --reas
 python main.py agents execute-plan <proposal_id>
 ```
 
-Исполнение сверяет plan SHA-256 с хэшем в approval event. Сам plan hash включает `agent_pins`. И при approval, и непосредственно перед запуском проверяются active pointers, candidate IDs, versions, spec hashes и capability sets. Если содержимое плана изменено, агент обновился после предложения/approval, approval отсутствует или относится к другому hash, запуск блокируется; требуется новое предложение и новое разрешение.
+Поле `--approved-by` фиксируется как audit actor label; само по себе оно не является аутентификацией ОС. Исполнение сверяет plan SHA-256 с хэшем в approval event. Сам plan hash включает `agent_pins`. И при approval, и непосредственно перед запуском проверяются active pointers, candidate IDs, versions, spec hashes и capability sets. Если содержимое плана изменено, агент обновился после предложения/approval, approval отсутствует или относится к другому hash, запуск блокируется; требуется новое предложение и новое разрешение.
 
 ## Состояния и события
 
