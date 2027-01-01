@@ -774,8 +774,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "skills":
         try:
             if args.skills_command == "import":
-                record = import_skill(args.path, root)
-                print(f"Импортирован: {record['id']} ({record['status']}); SHA-256: {record['sha256']}")
+                setup(root)
+                with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                    record = SkillManager(root, store).import_skill(args.path)
+                print(f"Импортирован: {record['id']} v{record['version']} ({record['status']}); SHA-256: {record['sha256']}")
                 print("Скилл зарегистрирован как ожидающий проверки. Его инструкции и код не исполнялись.")
                 return 0
             if args.skills_command == "validate":
