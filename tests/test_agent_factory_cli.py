@@ -28,7 +28,8 @@ def cli_spec():
         "skill_refs": [],
         "input_contract": {"type": "object", "required": ["expression"],
                             "properties": {"expression": {"type": "string"}}},
-        "output_contract": {"type": "object", "required": ["numerator", "denominator", "canonical"],\n                             "properties": {"numerator": {"type": "integer"}, "denominator": {"type": "integer"}, "canonical": {"type": "string"}}},
+        "output_contract": {"type": "object", "required": ["numerator", "denominator", "canonical"],
+                             "properties": {"numerator": {"type": "integer"}, "denominator": {"type": "integer"}, "canonical": {"type": "string"}}},
         "budgets": {"max_operations": 1, "max_input_bytes": 4096, "max_output_bytes": 4096},
     }
 
