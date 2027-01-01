@@ -229,3 +229,16 @@
 - Added `docs/SAFE_SKILL_INTEGRATION_V0.md`, parser/lifecycle/CLI tests and updated README, AGENTS, HANDOFF, PROJECT_STATE, NEXT_TASK, DECISIONS and SKILL_LIFECYCLE.
 - CI has not yet been run for PR #17 at this log point. Do not claim the new Skill pipeline or tests passed until the matrix run completes.
 - Limits: policy scan is lexical, not a general semantic classifier; links are not fetched; Skill content is not auto-fed to Agent Runtime; no executable code is generated; one writer process per project DB is assumed.
+
+
+## 2027-01-01 — Safe Skill integration hardening before PR #17 CI
+
+- Repaired `activate_skill` to return its updated lifecycle record and added compensating rollback for source/manifest writes when durable activation journaling fails.
+- Skill import now uses `SkillManager.import_skill` from the root CLI. It writes the inbox file, registry record, SQLite `skill.imported` EventRecord and `IMPORTED_KNOWLEDGE` ProvenanceRecord transactionally; failures restore the old registry and remove a newly created inbox file.
+- Added bounded deterministic correlation and provenance subject identifiers, including tests with max-length valid Skill IDs and versions.
+- Registry selections and listing validate status/transition consistency against append-only SQLite events and provenance history. Legacy records without the new journal are tolerated only in untouched `pending_review`.
+- Added SHA-256 binding for the analysis snapshot; proposals pin that analysis hash; candidate artifacts pin source, analysis and proposal hashes. Proposal and candidate files plus registry snapshots are revalidated at candidate build/test, approval and activation.
+- Static test reports are checked against the exact immutable candidate/source before approval and activation. Existing active manifests are validated for candidate identity, executable=false and exact stored path.
+- Markdown fence closing marker must match opening character and be at least as long. Policy scan includes explicit Russian-language indicators and capability identifiers are syntax/length checked.
+- Added tests for import event/provenance, import transaction rollback, multiple versions, hash/tamper at analysis/proposal/candidate/report gates, durable status tampering, Russian policy indicators, max-length IDs and mismatched fence markers.
+- CI is still pending; no pass is claimed until PR #17 matrix and smoke checks complete.
