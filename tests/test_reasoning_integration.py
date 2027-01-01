@@ -135,7 +135,10 @@ class ReasoningExecutionTests(unittest.TestCase):
             self.assertEqual(verified["checked_output_sha256"], "a" * 64)
             self.assertEqual(verified["expected_numerator"], 20)
             self.assertEqual(verified["expected_denominator"], 1)
-            verification = next(item for item in result.verifications if item.verifier == "stdlib_fraction_oracle")
+            verification = next(
+                item for item in result.verifications
+                if item.subject_type == "math_rational_claim"
+            )
             self.assertEqual(verification.status.value, "passed")
             self.assertTrue(verification.independent)
             self.assertIn("method=stdlib_fraction_oracle.v1", verification.evidence[-1])
