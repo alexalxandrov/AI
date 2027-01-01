@@ -236,7 +236,7 @@ class X11Adapter(DesktopAdapter):
     def list_windows(self) -> tuple[WindowRef, ...]:
         report = self.capability_report()
         capability = report.get("desktop.window_list")
-        if capability is None or capability.status is not CapabilityStatus.AVAILABLE:
+        if capability is None or capability.status not in {CapabilityStatus.AVAILABLE, CapabilityStatus.DEGRADED}:
             raise CapabilityUnavailableError(
                 f"X11 window list is {capability.status.value if capability else 'unsupported'}."
             )
@@ -442,10 +442,16 @@ class MacOSAdapter(DesktopAdapter):
 
     def capability_entries(self) -> tuple[CapabilityEntry, ...]:
         provider_status, provider_detail = self.provider.probe()
-        if provider_status is CapabilityStatus.AVAILABLE:
-            window_status = CapabilityStatus.AVAILABLE
+        capture_allowed = self.provider.screen_capture_allowed()
+        if provider_status is CapabilityStatus.AVAILABLE and capture_allowed is False:
+            window_status = CapabilityStatus.DEGRADED
+            window_detail = (
+                provider_detail
+                + " Screen Recording preflight is false; window metadata may be incomplete."
+            )
         else:
             window_status = provider_status
+            window_detail = provider_detail
         ax_trusted = self.provider.accessibility_trusted()
         if ax_trusted is False:
             ax_status = CapabilityStatus.PERMISSION_REQUIRED
@@ -456,7 +462,6 @@ class MacOSAdapter(DesktopAdapter):
         else:
             ax_status = CapabilityStatus.TEMPORARILY_UNAVAILABLE
             ax_detail = "Accessibility permission state could not be queried without a native provider."
-        capture_allowed = self.provider.screen_capture_allowed()
         if capture_allowed is False:
             capture_status = CapabilityStatus.PERMISSION_REQUIRED
             capture_detail = "Screen Recording permission is required; no TCC prompt was requested."
@@ -468,7 +473,7 @@ class MacOSAdapter(DesktopAdapter):
             capture_detail = "Screen Recording permission state could not be queried."
         return (
             CapabilityEntry(
-                "desktop.window_list", window_status, provider_detail,
+                "desktop.window_list", window_status, window_detail,
                 evidence=("Quartz CGWindowListCopyWindowInfo",),
                 permission="Screen Recording may affect visibility of other apps",
             ),
