@@ -816,7 +816,8 @@ class AgentPlanner:
                 if execution_cancelled:
                     return self.coordinator.execute(plan_data, on_event=on_event)
                 raise AgentPlannerError("A proposal cancelled before execution cannot be executed.")
-            self._assert_active_pins(plan_data, phase="approval")
+            if not self.stop_controller.is_stop_requested(plan_data["workflow_id"]):
+                self._assert_active_pins(plan_data, phase="approval")
             existing = self.store.list_events(correlation_id=proposal_id)
             if not any(event.event_type == "agent.plan_execution_started" for event in existing):
                 self._publish(
