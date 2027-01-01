@@ -501,11 +501,6 @@ class AgentPlanner:
         proposal_id = "proposal_" + hashlib.sha256(request_key.encode("utf-8")).hexdigest()[:24]
         with self._lock:
             existing_events = self.store.list_events(correlation_id=proposal_id)
-            if existing_events:
-                existing = self._proposal_from_events(proposal_id, existing_events, duplicate=True)
-                if existing.request_sha256 != request_sha256:
-                    raise AgentPlannerError("request_id is already bound to different immutable task content.")
-                return existing
             existing_terminal = any(
                 event.event_type in {"agent.plan_proposed", "agent.plan_blocked"}
                 for event in existing_events
