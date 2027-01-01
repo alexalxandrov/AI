@@ -23,12 +23,12 @@ def regression_success():
     }
 
 
-def executor_spec(agent_id="math-specialist"):
+def executor_spec(agent_id="math-specialist", version="0.1.0"):
     return {
         "format_version": "1.0.0",
         "agent_id": agent_id,
         "name": "Точный вычислитель",
-        "version": "0.1.0",
+        "version": version,
         "description": "Вычисляет точные рациональные выражения.",
         "purpose": "Выполнять точную арифметику.",
         "autonomy_level": "A0",
@@ -187,6 +187,35 @@ class AgentPlannerTests(unittest.TestCase):
         events = self.store.list_events(correlation_id=proposal.proposal_id)
         self.assertTrue(any(event.event_type == "agent.plan_approved" for event in events))
         self.assertTrue(any(event.event_type == "agent.plan_completed" for event in events))
+
+    def test_active_agent_version_drift_after_approval_blocks_execution(self):
+        proposal = self.planner.propose(self.request(request_id="version-drift-001"))
+        self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        upgraded = self.factory.create_candidate(executor_spec(version="0.2.0"))
+        with patch("origin.agents.factory.run_regression_suite", return_value=regression_success()):
+            tested = self.factory.validate_candidate(upgraded.candidate_id)
+        self.assertEqual(tested.status, CandidateStatus.TESTED)
+        self.factory.approve_candidate(
+            upgraded.candidate_id, approved_by="reviewer", note="Version 0.2.0 reviewed.",
+        )
+        self.factory.activate_candidate(upgraded.candidate_id, activated_by="operator")
+        with self.assertRaisesRegex(RuntimeError, "approved plan pin"):
+            self.planner.execute_approved(proposal.proposal_id)
+        workflow_events = self.store.list_events(correlation_id=proposal.plan["workflow_id"])
+        self.assertFalse(any(event.event_type == "agent.workflow_started" for event in workflow_events))
+
+    def test_stale_active_version_cannot_be_approved(self):
+        proposal = self.planner.propose(self.request(request_id="stale-approval-001"))
+        upgraded = self.factory.create_candidate(executor_spec(version="0.2.0"))
+        with patch("origin.agents.factory.run_regression_suite", return_value=regression_success()):
+            tested = self.factory.validate_candidate(upgraded.candidate_id)
+        self.assertEqual(tested.status, CandidateStatus.TESTED)
+        self.factory.approve_candidate(
+            upgraded.candidate_id, approved_by="reviewer", note="Version 0.2.0 reviewed.",
+        )
+        self.factory.activate_candidate(upgraded.candidate_id, activated_by="operator")
+        with self.assertRaisesRegex(AgentPlannerError, "changed after proposal"):
+            self.planner.approve(proposal.proposal_id, approved_by="local_user")
 
     def test_approval_and_execution_replay_are_idempotent(self):
         proposal = self.planner.propose(self.request())
