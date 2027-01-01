@@ -110,9 +110,12 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     proposal_id = payload.get("proposal_id")
     if proposal_id:
         parts.append(f"proposal={_clean(proposal_id)}")
-    approved_by = payload.get("approved_by")
+    approved_by = payload.get("approved_by") or payload.get("rejected_by") or payload.get("cancelled_by")
     if approved_by:
-        parts.append(f"одобрил={_clean(approved_by)}")
+        parts.append(f"актор={_clean(approved_by)}")
+    reason = payload.get("reason") or payload.get("error")
+    if reason:
+        parts.append(f"причина={_truncate(_clean(reason), 48)}")
     missing = payload.get("missing_capabilities")
     if missing:
         parts.append(f"нет_capabilities={_truncate(','.join(_clean(item) for item in missing), 48)}")
