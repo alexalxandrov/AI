@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -530,6 +531,10 @@ def build_parser() -> argparse.ArgumentParser:
     agents_cancel_plan.add_argument("proposal_id")
     agents_cancel_plan.add_argument("--cancelled-by", required=True)
     agents_cancel_plan.add_argument("--reason", required=True)
+    agents_stop = agents_sub.add_parser("stop", help="независимо запросить STOP для running workflow")
+    agents_stop.add_argument("workflow_id")
+    agents_stop.add_argument("--requested-by", required=True)
+    agents_stop.add_argument("--reason", required=True)
     agents_execute_plan = agents_sub.add_parser("execute-plan", help="исполнить только ранее одобренный workflow")
     agents_execute_plan.add_argument("proposal_id")
     agents_coordinate = agents_sub.add_parser("coordinate", help="низкоуровневый запуск явно предоставленного workflow JSON")
@@ -684,9 +689,33 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
                     return 0
+                elif args.agents_command == "stop":
+                    result = planner.stop_controller.request_stop(
+                        args.workflow_id, requested_by=args.requested_by, reason=args.reason,
+                    )
+                    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+                    return 0 if result.accepted else 1
                 elif args.agents_command == "execute-plan":
                     renderer = StreamRenderer()
-                    result = planner.execute_approved(args.proposal_id, on_event=renderer.render)
+                    cancellation = CancellationToken()
+                    previous_handlers = {}
+
+                    def request_stop(signum, _frame):
+                        cancellation.request_stop(
+                            requested_by=f"signal:{signum}",
+                            reason="Пользователь запросил STOP через системный сигнал.",
+                        )
+
+                    for stop_signal in (signal.SIGINT, signal.SIGTERM):
+                        previous_handlers[stop_signal] = signal.getsignal(stop_signal)
+                        signal.signal(stop_signal, request_stop)
+                    try:
+                        result = planner.execute_approved(
+                            args.proposal_id, on_event=renderer.render, cancellation=cancellation,
+                        )
+                    finally:
+                        for stop_signal, previous_handler in previous_handlers.items():
+                            signal.signal(stop_signal, previous_handler)
                     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
                     return 0 if result.status is AgentWorkflowStatus.SUCCEEDED else 1
                 elif args.agents_command == "coordinate":
