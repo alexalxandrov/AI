@@ -227,9 +227,9 @@ class AgentCoordinatorTests(unittest.TestCase):
             self.coordinator.execute(altered)
         self.assertEqual(first.status, AgentWorkflowStatus.SUCCEEDED)
 
-    def _activate_verifier_agent(self):
+    def _activate_verifier_agent(self, agent_id="independent-verifier"):
         spec = deepcopy(agent_spec())
-        spec["agent_id"] = "independent-verifier"
+        spec["agent_id"] = agent_id
         spec["name"] = "Независимый проверяющий"
         spec["capabilities"] = [{
             "capability_id": "logic.propositional", "version": "0.1.0",
@@ -254,7 +254,7 @@ class AgentCoordinatorTests(unittest.TestCase):
             candidate.candidate_id, approved_by="reviewer", note="Independent verifier test.",
         )
         self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
-        return self.factory.get_active_agent("independent-verifier")
+        return self.factory.get_active_agent(agent_id)
 
     @staticmethod
     def _fake_execution(active, output, suffix):
@@ -273,7 +273,7 @@ class AgentCoordinatorTests(unittest.TestCase):
             event_sequence=None,
         )
 
-    def _verified_plan(self, verdict="passed"):
+    def _verified_plan(self, verdict="passed", verifier_agent_id="independent-verifier"):
         target_output = {"numerator": 4, "denominator": 1}
         target_hash = hashlib.sha256(
             json.dumps(target_output, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -298,7 +298,7 @@ class AgentCoordinatorTests(unittest.TestCase):
                 },
                 {
                     "step_id": "verify",
-                    "agent_id": "independent-verifier",
+                    "agent_id": verifier_agent_id,
                     "role": "verifier",
                     "verifies": "compute",
                     "depends_on": ["compute"],
@@ -353,8 +353,9 @@ class AgentCoordinatorTests(unittest.TestCase):
     def test_failed_or_inconclusive_verification_blocks_downstream_and_hides_target_output(self):
         for verdict in ("failed", "inconclusive"):
             with self.subTest(verdict=verdict):
-                verifier = self._activate_verifier_agent()
-                plan, target_output, verifier_output = self._verified_plan(verdict)
+                verifier_id = f"independent-verifier-{verdict}"
+                verifier = self._activate_verifier_agent(verifier_id)
+                plan, target_output, verifier_output = self._verified_plan(verdict, verifier_id)
                 plan["workflow_id"] += "-case"
                 executor = self.factory.get_active_agent("arithmetic-helper")
                 calls = [
