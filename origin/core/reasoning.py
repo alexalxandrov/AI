@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 from uuid import NAMESPACE_URL, uuid5
 
-from .cancellation import CancellationRequested, CancellationToken
+from .cancellation import CancellationToken
 from .events import DurableEventBus
 from .models import (
     EventRecord, OperationRecord, OperationStatus, ProvenanceRecord, ProvenanceType,
