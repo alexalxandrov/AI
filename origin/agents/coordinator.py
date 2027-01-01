@@ -1110,6 +1110,19 @@ class AgentCoordinator:
             target_id: target_events[0]
             for target_id, target_events in verification_events_by_target.items()
         }
+        executor_events_by_step = {
+            event.payload.get("step_id"): event
+            for event in events
+            if event.event_type == "agent.workflow_step_completed"
+            and event.payload.get("role") == "executor"
+            and event.payload.get("requires_verification") is True
+        }
+        orphaned_targets = set(verification_by_target) - set(executor_events_by_step)
+        if orphaned_targets:
+            raise AgentWorkflowError(
+                "Durable verifier event has no matching completed executor target; "
+                "reconciliation stopped fail-closed."
+            )
         for event in events:
             if event.event_type != "agent.workflow_step_completed":
                 continue
@@ -1136,6 +1149,26 @@ class AgentCoordinator:
                 reason = "Workflow завершился до получения независимого verdict; результат не подтверждён."
                 parents: tuple[str, ...] = ()
             else:
+                verifier_identity_fields = (
+                    verification.payload.get("verifier_step_id"),
+                    verification.payload.get("verifier_agent_id"),
+                    verification.payload.get("verifier_agent_version"),
+                    verification.payload.get("verifier_execution_id"),
+                    verification.payload.get("verification_id"),
+                )
+                verifier_output_sha256 = verification.payload.get("verifier_output_sha256")
+                if (
+                    verification.payload.get("workflow_id") != workflow_id
+                    or verification.payload.get("plan_sha256") != payload.get("plan_sha256")
+                    or verification.payload.get("target_execution_id") != execution_id
+                    or not all(isinstance(item, str) and item for item in verifier_identity_fields)
+                    or not isinstance(verifier_output_sha256, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", verifier_output_sha256)
+                ):
+                    raise AgentWorkflowError(
+                        f"Verifier event for {step_id} has mismatched workflow, plan, target execution "
+                        "or malformed verifier identity; reconciliation stopped fail-closed."
+                    )
                 verdict = verification.payload.get("verdict")
                 expected_event_type = ({
                     "passed": "agent.workflow_verification_completed",

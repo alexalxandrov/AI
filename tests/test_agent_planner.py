@@ -732,6 +732,65 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 workflow_id, on_event=None,
             )
 
+    def _publish_reconciliation_fixture(self, workflow_id, *, include_executor=True,
+                                         target_execution_id="execution-present"):
+        task_id = f"task-{workflow_id}"
+        TaskRuntime(self.store).submit_task(TaskEnvelope(
+            source_text="reconciliation identity fixture",
+            task_id=task_id,
+            correlation_id=f"corr-{workflow_id}",
+            task_type="unit",
+            goal="Exercise durable verifier identity checks.",
+        ))
+        plan_sha256 = "a" * 64
+        output_sha256 = "b" * 64
+        if include_executor:
+            self.planner.coordinator._publish(
+                workflow_id, "agent.workflow_step_completed", "reason",
+                "executor completion fixture",
+                {
+                    "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                    "step_id": "reason", "role": "executor", "requires_verification": True,
+                    "task_id": task_id, "execution_id": "execution-present",
+                    "output_sha256": output_sha256,
+                },
+                task_id=task_id,
+            )
+        self.planner.coordinator._publish(
+            workflow_id, "agent.workflow_verification_completed", "reason",
+            "verifier completion fixture",
+            {
+                "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                "target_step_id": "reason", "target_execution_id": target_execution_id,
+                "verifier_step_id": "verify", "verifier_agent_id": "math-verifier",
+                "verifier_agent_version": "0.1.0", "verifier_execution_id": "verifier-execution",
+                "verification_id": "verification-fixture", "verdict": "passed",
+                "verification_status": "passed", "independent": True,
+                "checked_output_sha256": output_sha256,
+                "verifier_output_sha256": "c" * 64,
+                "method_id": "fixture.method", "evidence": "fixture evidence",
+            },
+            task_id=task_id,
+        )
+
+    def test_reconciliation_rejects_verifier_event_without_executor_target(self):
+        workflow_id = "orphan-verifier-history"
+        self._publish_reconciliation_fixture(workflow_id, include_executor=False)
+        with self.assertRaisesRegex(AgentWorkflowError, "no matching completed executor target"):
+            self.planner.coordinator._reconcile_workflow_hypotheses(
+                workflow_id, on_event=None,
+            )
+
+    def test_reconciliation_rejects_verifier_for_different_executor_execution(self):
+        workflow_id = "mismatched-verifier-execution"
+        self._publish_reconciliation_fixture(
+            workflow_id, target_execution_id="different-execution",
+        )
+        with self.assertRaisesRegex(AgentWorkflowError, "mismatched workflow, plan, target execution"):
+            self.planner.coordinator._reconcile_workflow_hypotheses(
+                workflow_id, on_event=None,
+            )
+
     def test_recipe_proposal_is_blocked_when_verifier_is_missing(self):
         task_type, inputs, executor_capability, verifier_capability = self.SCENARIOS[0]
         self.activate(recipe_agent_spec("equation-only-executor", executor_capability, task_type))
