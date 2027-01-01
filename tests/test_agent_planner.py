@@ -379,7 +379,12 @@ def recipe_agent_spec(agent_id, capability_id, task_type, *, verifier=False):
         },
     }[task_type]
     input_properties = dict(task_fields)
-    required = list(task_fields)
+    required = {
+        "equation": ["equation"],
+        "propositional_logic": ["formula"],
+        "horn_deduction": ["facts", "rules"],
+        "graph_path": ["graph", "source", "target"],
+    }[task_type]
     output_properties = {
         "result": {"type": "object", "additionalProperties": True},
     }
