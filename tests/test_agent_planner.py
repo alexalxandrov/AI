@@ -317,7 +317,7 @@ class AgentPlannerTests(unittest.TestCase):
             "test running state",
             {"proposal_id": running.proposal_id, "plan_sha256": running.plan_sha256, "status": "running"},
         )
-        with self.assertRaisesRegex(AgentPlannerError, "independent STOP control"):
+        with self.assertRaisesRegex(AgentPlannerError, "independent STOP integration"):
             self.planner.cancel(
                 running.proposal_id, cancelled_by="local_user", reason="Остановить.",
             )
