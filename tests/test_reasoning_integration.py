@@ -137,7 +137,7 @@ class ReasoningExecutionTests(unittest.TestCase):
             self.assertEqual(verified["expected_denominator"], 1)
             verification = next(
                 item for item in result.verifications
-                if item.subject_type == "math_rational_claim"
+                if item.subject_type == "math_verifier_execution"
             )
             self.assertEqual(verification.status.value, "passed")
             self.assertTrue(verification.independent)
