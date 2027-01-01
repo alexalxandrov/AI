@@ -359,7 +359,8 @@ class AgentFactoryTests(unittest.TestCase):
             self.factory.prepare_execution_request(
                 "arithmetic-helper", {"expression": "2+2"}, [operation, operation],
             )
-\n    def test_event_failure_rolls_back_candidate_file_and_provenance(self):
+
+    def test_event_failure_rolls_back_candidate_file_and_provenance(self):
         with patch.object(self.factory.events, "publish", side_effect=OSError("journal unavailable")):
             with self.assertRaisesRegex(OSError, "journal unavailable"):
                 self.factory.create_candidate(spec())
