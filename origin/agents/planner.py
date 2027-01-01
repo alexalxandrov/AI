@@ -347,7 +347,8 @@ class AgentPlanner:
         rejections = list(executor_rejections)
         if not executors:
             return None, None, [], ["math.evaluate"], rejections, (
-                "Нет активного агента с capability math.evaluate и совместимыми input/output contracts."
+                "Нет активного агента с capability math.evaluate и совместимыми input/output contracts. "
+                "Рекомендация: подготовить отдельного math.evaluate candidate, проверить его и запросить approval до activation."
             )
 
         selected: list[tuple[str, Any, dict[str, Any], set[str], str]] = []
@@ -390,7 +391,8 @@ class AgentPlanner:
             if pair is None:
                 missing.append("independent_verifier_pair")
                 return None, None, [], missing, rejections, (
-                    "Не найден отдельный активный verifier с непересекающейся capability."
+                    "Не найден отдельный активный verifier с непересекающейся capability. "
+                    "Рекомендация: подготовить отдельного math.verify_rational candidate и запросить approval до activation."
                 )
             selected.append(("compute", *pair[0], "Исполнитель: активный агент объявляет math.evaluate; контракты прошли preflight."))
             selected.append(("verify", *pair[1], "Верификатор: отдельный агент с capability math.verify_rational и независимым методом."))
