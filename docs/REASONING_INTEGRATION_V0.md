@@ -1,6 +1,6 @@
 # Reasoning Integration v0
 
-Status: implemented in PR #13; CI validation pending.
+Status: implemented in PR #13; PR CI run 53119464541 passed on Python 3.11–3.14 (310 tests).
 
 ## Purpose
 
