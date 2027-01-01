@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
+from threading import RLock
 from typing import Any, Callable
 from uuid import NAMESPACE_URL, uuid5
 
@@ -234,6 +235,7 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
         dependencies = step.get("depends_on", [])
         if not isinstance(dependencies, list) or any(not isinstance(item, str) for item in dependencies):
             raise AgentWorkflowError(f"Step {step_id!r} depends_on must be a list of step IDs.")
+        dependencies = [_identifier(item, f"steps.{step_id}.depends_on") for item in dependencies]
         if len(set(dependencies)) != len(dependencies) or step_id in dependencies:
             raise AgentWorkflowError(f"Step {step_id!r} has duplicate or self dependencies.")
         step["step_id"] = step_id
@@ -290,6 +292,7 @@ class AgentCoordinator:
         if self.runtime.store is not store:
             raise TypeError("runtime must use the same SQLiteStore.")
         self.events = DurableEventBus(store)
+        self._lock = RLock()
 
     def _publish(
         self,
@@ -366,6 +369,15 @@ class AgentCoordinator:
         *,
         on_event: Callable[[StreamEvent], None] | None = None,
     ) -> AgentWorkflowResult:
+        with self._lock:
+            return self._execute(plan, on_event=on_event)
+
+    def _execute(
+        self,
+        plan: Mapping[str, Any],
+        *,
+        on_event: Callable[[StreamEvent], None] | None = None,
+    ) -> AgentWorkflowResult:
         normalized, ordered_steps, plan_sha256 = _normalise_plan(plan)
         workflow_id = normalized["workflow_id"]
         prior_events = self.store.list_events(correlation_id=workflow_id)
@@ -426,7 +438,26 @@ class AgentCoordinator:
                     outputs, failed, on_event=on_event,
                 )
 
-            resolved_inputs = _resolve_references(step["inputs"], outputs)
+            try:
+                resolved_inputs = _resolve_references(step["inputs"], outputs)
+            except AgentWorkflowError as exc:
+                failed = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="failed",
+                    execution_id=None, task_id=None, output=None, output_sha256=None,
+                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    error=f"{type(exc).__name__}: {str(exc)[:1000]}",
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_failed", step_id,
+                    f"Подзадача {step_id}: не удалось передать результат зависимости.",
+                    {"workflow_id": workflow_id, "plan_sha256": plan_sha256, **failed.to_dict()},
+                    on_event=on_event,
+                )
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
             input_sha256 = _digest(resolved_inputs)
             if not any(
                 event.event_type == "agent.workflow_step_started"
