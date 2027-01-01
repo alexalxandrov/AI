@@ -10,9 +10,11 @@
 
 ### Исходная база
 
-- Main HEAD: 2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6.
-- PR #23–#32 включены в main.
-- PR #32 Independent STOP: PR CI 53161362632, push CI 53161357760, post-merge CI 53161505987 — success Python 3.11–3.14.
+- Main HEAD на 2027-01-01: `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
+- PR #23–#32, #35 и #36 включены в main.
+- PR #35 добавил deterministic typed reasoning recipe compiler и executor/verifier DAG; merge commit `7f679c3a73f1246dfd91dbf5d393b728dcb22e4db026986aa1437c083a912e04`.
+- PR #36 добавил durable hypotheses/branches и русский renderer; merge commit `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
+- PR #36 push CI #53171299724: success Python 3.11–3.14, 465 unit tests per interpreter, setup/doctor/platform/TUI smoke success.
 - Agent Planner и explicit approval: docs/AGENT_PLANNER_V0.md.
 - Multi-agent workflow и independent verifier gate: docs/AGENT_WORKFLOW_V0.md.
 - Независимый STOP: docs/INDEPENDENT_STOP_V0.md.
@@ -102,22 +104,34 @@
 Не объявлять P0 закрытым, пока эти acceptance criteria не реализованы и не подтверждены зелёным CI.
 
 
-### P0 progress — durable hypotheses and branches (PR #36)
+### P0 progress — durable hypotheses and branches (PR #36, merged)
 
-Implemented on branch `agent/gpt6/durable-hypothesis-branch-stream-v1`; PR #36 is open and is not part of main yet.
+PR #36 is part of main at `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
 
-- Added `HypothesisManager` and typed `HypothesisRecord` / `BranchRecord` read models.
-- Creation and lifecycle transitions are append-only events in the existing SQLite-backed DurableEventBus.
-- Each event has provenance; transitions link to prior provenance.
-- State is reconstructed from durable event history; same-task hypothesis/branch references and legal transitions are checked.
+- `HypothesisManager` and typed `HypothesisRecord` / `BranchRecord` read models use the existing SQLite-backed DurableEventBus.
+- Creation and lifecycle transitions are append-only events with provenance; state is reconstructed from durable history.
+- Same-task references and legal lifecycle transitions are checked.
 - Russian TUI renders hypothesis and branch creation/status events.
-- `TaskRuntime.get_trace` now resolves provenance referenced by task events.
-- Push workflow #53171299724 passed on Python 3.11–3.14: 465 unit tests per interpreter, bootstrap setup, doctor, platform detection and TUI smoke.
+- `TaskRuntime.get_trace` resolves provenance referenced by task events.
+- PR #36 push CI #53171299724 passed Python 3.11–3.14 with 465 unit tests per interpreter plus setup/doctor/platform/TUI smoke.
 
-**Not yet complete:** recipe compiler, AgentPlanner and AgentCoordinator do not automatically create/update hypotheses or branches. This must be added only at real algorithmic decision points, with evidence and operation provenance. Do not synthesize hypotheses or branches.
+### Current P0 implementation — coordinator/verifier integration
 
-Next P0 work:
-1. Connect typed hypothesis/branch lifecycle to actual recipe execution and agent handoffs without adding a second runtime.
-2. Add real branch points to bounded algorithms where alternatives are actually enumerated; record pruning reasons and counterexamples.
-3. Add branch-level verifier outcomes and ensure only independently verified branches can support a final hypothesis.
-4. Continue remaining equation domain, Horn goal, graph bound/inconclusive and STOP-boundary coverage.
+Branch: `agent/gpt6/p0-hypothesis-workflow-integration-v1`, created directly from main HEAD `e70056e`.
+
+Implemented in the current branch; CI has not yet run:
+- `HypothesisManager.propose`, `transition_hypothesis` and `transition_branch` accept validated parent provenance IDs, so hypothesis creation can point to the actual agent execution and operation records, and final transitions can point to verifier provenance.
+- For an executor step with `requires_verification=true`, Coordinator creates a deterministic hypothesis and verification branch only after a real successful execution result exists.
+- The hypothesis moves to `testing`; the branch moves to `running`. They become `supported`, `rejected` or `inconclusive` only from the independent verifier verdict.
+- If the workflow fails or STOP/cancellation occurs before a verifier verdict, reconciliation records `inconclusive`; it does not leave a branch falsely marked as running.
+- Workflow-to-hypothesis linkage is a durable coordinator event and is rendered in the Russian stream.
+- Replay/recovery reconciles the durable workflow and hypothesis histories without creating a second runtime or database.
+
+**Still open after this integration:**
+1. Add explicit branch points only where bounded algorithms actually enumerate alternatives; preserve rejected alternatives, pruning reasons and counterexamples.
+2. Add branch-level evidence for executor alternatives and ensure only independently verified branches support a final hypothesis.
+3. Complete equation domain restrictions/declared variables/extraneous-root checks; propositional counterexample artifacts; Horn goal/proof-chain output; graph bounds and inconclusive semantics.
+4. Expand STOP-at-each-handoff, verifier disagreement, malformed evidence, bounded/time-budget and replay tests.
+5. Run full CI on Python 3.11–3.14, setup, doctor, platform detection and TUI smoke before considering this branch tested.
+
+Do not declare P0 complete until the remaining acceptance criteria above are implemented and verified.
