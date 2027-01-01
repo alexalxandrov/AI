@@ -121,6 +121,7 @@ def _validate_text(value: Any, field: str, maximum: int) -> str:
     if (
         not isinstance(value, str) or not value.strip()
         or value != value.strip() or len(value) > maximum
+        or any(ord(character) < 32 or ord(character) == 127 for character in value)
     ):
         raise ValueError(f"{field} must be a non-empty trimmed string (max {maximum}).")
     return value
