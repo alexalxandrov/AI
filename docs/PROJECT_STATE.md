@@ -33,7 +33,7 @@
 - origin/math/deduction.py: bounded forward-chaining engine для typed positive Horn facts/rules; round-based, deterministic, range-restricted, set semantics; PR #11, CI passed 281/281.
 - origin/math/deduction_audit.py: независимая проверка derivation steps, premise provenance и fixed-point closure; in-memory audit bundle.
 - Audit paths создают связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord в памяти; SQLite/DurableEventBus интеграция ещё не подключена.
-- origin/math/graph.py: typed immutable Graph/Edge, BFS для unweighted, Dijkstra для non-negative weighted, deterministic lexical tie-breaking; PR #12, CI pending.
+- origin/math/graph.py: typed immutable Graph/Edge, BFS для unweighted, Dijkstra для non-negative weighted, deterministic lexical tie-breaking; PR #12, CI passed 301/301.
 - origin/math/graph_audit.py: edge certificate, exact cost and independent Bellman-Ford-style optimality verification; in-memory audit bundle.
 - Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core; математические API экспортируются через origin.math.
 - Core использует только стандартную библиотеку Python; сторонних зависимостей не добавлено.
@@ -55,12 +55,13 @@
 | Simple Equations v0 | Implemented in PR #9; 202/202 tests passed in CI on Python 3.11–3.14 |
 | Propositional Logic v0 | Implemented in PR #10; 240/240 tests passed in CI on Python 3.11–3.14 |
 | Explicit Rule Deduction v0 | Implemented in PR #11; 281/281 tests passed in CI on Python 3.11–3.14 |
-| Graph Path Search v0 | Implemented in PR #12; CI pending |
+| Graph Path Search v0 | Implemented in PR #12; 301/301 tests passed in CI on Python 3.11–3.14 |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
 
 ## CI
+- Graph Path Search PR #12: push run 53118460200 and PR run 53118461742 — success on Python 3.11, 3.12, 3.13 and 3.14; 301/301 tests on Python 3.14 log; all four jobs passed setup, doctor, platform detection and TUI smoke test.
 - Explicit Rule Deduction PR #11: push run 53051445689 and PR runs 53051450896 / 53051452027 — success on Python 3.11, 3.12, 3.13 and 3.14; 281/281 tests on the Python 3.14 log; every job passed setup, doctor, platform detection and TUI smoke test.
 - Propositional Logic PR #10: push run 53050169289 and PR run 53050187258 — success on Python 3.11, 3.12, 3.13 and 3.14; 240/240 tests on the Python 3.14 log; all four jobs passed Unit tests, setup, doctor, platform detection and TUI smoke test.
 - Simple Equations PR #9: run 53048705246 for final code commit a079a8f8c244e78ae26b82a06849e4667fa5d5d301c73afdf9bd74e9f9e53b16 — success on Python 3.11, 3.12, 3.13 and 3.14; 202/202 tests on Python 3.14 log, all setup/doctor/platform/TUI smoke steps passed.
