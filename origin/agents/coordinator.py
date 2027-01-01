@@ -684,7 +684,7 @@ class AgentCoordinator:
         return AgentWorkflowResult(
             workflow_id=workflow_id, plan_sha256=plan_sha256, status=status,
             steps=steps, outputs=outputs, event_id=terminal.event_id,
-            duplicate=True, error=terminal.payload.get("error"),
+            duplicate=True, error=terminal.payload.get("error") or terminal.payload.get("reason"),
         )
 
     def execute(
