@@ -568,7 +568,17 @@ class ReasoningEngine:
                 sequence = _publish(self.runtime, started, on_event)
                 bundle = _run_capability(capability.capability_id, arguments, task_id, correlation_id)
                 output, operation, verification, provenance, event = _bundle_records(bundle)
-                if verification.status is not VerificationStatus.PASSED:
+                if capability.capability_id == "math.verify_rational":
+                    verdict_status = {
+                        "passed": VerificationStatus.PASSED,
+                        "failed": VerificationStatus.FAILED,
+                        "inconclusive": VerificationStatus.INCONCLUSIVE,
+                    }.get(output.get("verdict") if isinstance(output, Mapping) else None)
+                    if verdict_status is None or verification.status is not verdict_status:
+                        raise ReasoningExecutionError(
+                            "Результат math.verify_rational не согласован с записью верификации."
+                        )
+                elif verification.status is not VerificationStatus.PASSED:
                     raise ReasoningExecutionError("Независимая проверка не прошла.")
                 parent_ids = tuple(provenance_by_node[dep] for dep in item["depends_on"] if dep in provenance_by_node)
                 provenance = replace(
@@ -584,7 +594,12 @@ class ReasoningEngine:
                 )
                 event = replace(
                     event, task_id=task_id, correlation_id=correlation_id,
-                    message=f"Операция {node_id} выполнена; независимая проверка пройдена.",
+                    message=(
+                        f"Операция {node_id}: сформирован вердикт независимой проверки "
+                        f"({output.get('verdict')})."
+                        if capability.capability_id == "math.verify_rational"
+                        else f"Операция {node_id} выполнена; независимая проверка пройдена."
+                    ),
                     payload={**dict(event.payload), "node_id": node_id,
                              "capability_id": capability.capability_id, "capability_version": capability.version,
                              "operation_status": operation.status.value,
@@ -636,7 +651,3 @@ class ReasoningEngine:
 
 
 __all__ = [
-    "Capability", "CapabilityRegistry", "MAX_NODES", "MAX_REQUEST_BYTES",
-    "REASONING_VERSION", "ReasoningEngine", "ReasoningError", "ReasoningExecution",
-    "ReasoningExecutionError", "ReasoningRequestError", "StreamEvent", "validate_request",
-]

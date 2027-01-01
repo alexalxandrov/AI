@@ -739,11 +739,27 @@ class AgentCoordinator:
                 if step["role"] == "executor":
                     verification_event = verification_events.get(step_id)
                     if verification_event is not None:
-                        restored = replace(
-                            restored,
-                            verification_status=verification_event.payload.get("verdict"),
-                            verification_independent=True,
-                        )
+                        verdict = verification_event.payload.get("verdict")
+                        if verdict == "passed":
+                            restored = replace(
+                                restored,
+                                verification_status=verdict,
+                                verification_independent=True,
+                            )
+                        else:
+                            failed_target = replace(
+                                restored,
+                                status="failed",
+                                output=None,
+                                verification_status=verdict,
+                                verification_independent=True,
+                                error=f"Independent verification {verdict}.",
+                            )
+                            step_results.append(failed_target)
+                            return self._finish_failed(
+                                workflow_id, plan_sha256, normalized["title"],
+                                step_results, outputs, failed_target, on_event=on_event,
+                            )
                 step_results.append(restored)
                 if restored.output is not None:
                     outputs[step_id] = dict(restored.output)
@@ -991,10 +1007,32 @@ class AgentCoordinator:
                     raise AgentWorkflowError(
                         f"Verifier {step_id!r} has no completed target artifact to verify."
                     )
-                target_verdict, _ = self._persist_verification(
-                    workflow_id, plan_sha256, step, target_step,
-                    pin, target_metadata, result, output, on_event=on_event,
-                )
+                try:
+                    target_verdict, _ = self._persist_verification(
+                        workflow_id, plan_sha256, step, target_step,
+                        pin, target_metadata, result, output, on_event=on_event,
+                    )
+                except AgentWorkflowError as exc:
+                    failed = AgentWorkflowStepResult(
+                        step_id=step_id, agent_id=step["agent_id"], status="failed",
+                        execution_id=result.execution_id, task_id=result.task_id,
+                        output=None, output_sha256=output_sha256,
+                        verification_status=None, verification_independent=False,
+                        role=step["role"], verifies=step["verifies"],
+                        depends_on=tuple(step["depends_on"]),
+                        error=f"Independent verification rejected: {str(exc)[:1000]}",
+                    )
+                    self._publish(
+                        workflow_id, "agent.workflow_step_failed", step_id,
+                        f"Подзадача {step_id}: результат верификатора не прошёл проверку.",
+                        {"workflow_id": workflow_id, "plan_sha256": plan_sha256, **failed.to_dict()},
+                        task_id=result.task_id, on_event=on_event,
+                    )
+                    step_results.append(failed)
+                    return self._finish_failed(
+                        workflow_id, plan_sha256, normalized["title"], step_results,
+                        outputs, failed, on_event=on_event,
+                    )
 
             self._publish(
                 workflow_id, "agent.workflow_step_completed", step_id,
@@ -1101,9 +1139,3 @@ class AgentCoordinator:
             outputs=dict(outputs), event_id=terminal_event.event_id,
             error=failed.error,
         )
-
-
-__all__ = [
-    "AGENT_COORDINATOR_VERSION", "AgentCoordinator", "AgentWorkflowError",
-    "AgentWorkflowResult", "AgentWorkflowStatus", "AgentWorkflowStepResult",
-]
