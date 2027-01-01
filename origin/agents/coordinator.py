@@ -557,7 +557,7 @@ class AgentCoordinator:
                 "workflow_id": workflow_id, "step_id": step_id, "task_id": task_id,
                 "execution_id": execution_id, "output_sha256": output_sha256,
                 "hypothesis_id": hypothesis_id, "branch_id": branch_id,
-                "status": "testing",
+                "status": hypothesis.status,
             },
             task_id=task_id, on_event=on_event,
         )
