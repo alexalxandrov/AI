@@ -166,6 +166,7 @@ class AgentWorkflowStopTests(unittest.TestCase):
             self.assertTrue(accepted.accepted)
             result = planner.execute_approved(proposal.proposal_id)
             self.assertEqual(result.status, AgentWorkflowStatus.CANCELLED)
+            self.assertEqual([item.status for item in result.steps], ["cancelled", "cancelled"])
             events = store.list_events(correlation_id=workflow_id)
             self.assertFalse(any(item.event_type == "agent.workflow_started" for item in events))
             self.assertTrue(any(item.event_type == "agent.workflow_cancelled" for item in events))
