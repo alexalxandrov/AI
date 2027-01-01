@@ -61,3 +61,10 @@
 Status: accepted (2027-01-01).
 
 The first desktop integration stage exposes typed environment/capability reports and metadata-only observation. It does not execute pointer/keyboard input, window mutation, pixel capture, shell commands or privileged helpers. Wayland portal sessions are not opened automatically; macOS TCC checks are non-prompting. Any capability without an implemented and permission-valid backend stays unsupported, permission_required or disabled_by_policy. Action execution is a separate future interface requiring explicit policy approval, postcondition verification, provenance and an independent STOP.
+
+
+## DEC-018 — Главный продуктовый приоритет ORIGIN
+Статус: утверждено пользователем 2027-01-01. P0 — потоковое мышление/рабочий поток на русском языке и кооперация специализированных агентов. P1 — фабрика агентов и собственное проверяемое reasoning-ядро. P2 — Computer Control как вспомогательное направление, которое не должно вытеснять P0/P1. Подробная иерархия и критерии: `docs/PRIORITIES.md`.
+
+## DEC-019 — Agent Workflow v0 is sequential and version-pinned
+Статус: implementation decision in PR #25, aligned with DEC-013. AgentCoordinator принимает bounded declarative DAG до 16 шагов, сортирует зависимости детерминированно и исполняет последовательно. Перед началом фиксирует активные версии, candidate IDs и spec hashes. Межагентные handoffs используют явные references только от declared dependencies. Все события и provenance сохраняются через существующий SQLite/DurableEventBus. Output contract validation не считается independent verification; отдельный verifier gate требуется до признания результата независимо подтверждённым.
