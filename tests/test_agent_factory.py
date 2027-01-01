@@ -151,7 +151,7 @@ class AgentFactoryTests(unittest.TestCase):
         self.factory = AgentFactory(self.root, self.store)
         restored = self.factory.get_candidate(candidate.candidate_id)
         self.assertEqual(restored.status, CandidateStatus.APPROVED)
-        self.assertEqual(len(restored.transitions), 3)
+        self.assertEqual(len(restored.transitions), 4)
 
     def test_skill_reference_requires_active_exact_hash_and_existing_bytes(self):
         skill_bytes = b"# trusted active skill\n"
@@ -250,7 +250,28 @@ class AgentFactoryTests(unittest.TestCase):
         self.assertEqual(self.factory.get_candidate(first.candidate_id).status, CandidateStatus.ACTIVE)
         self.assertEqual(self.factory.get_candidate(second.candidate_id).status, CandidateStatus.ROLLED_BACK)
 
-    def test_event_failure_rolls_back_candidate_file_and_provenance(self):
+
+    def test_declared_scope_does_not_grant_runtime_permission_and_memory_is_metadata_only(self):
+        candidate = self.factory.create_candidate(spec(
+            autonomy_level="A1",
+            memory_policy={"mode": "ephemeral", "max_bytes": 1024, "retention_seconds": 60},
+        ))
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            tested = self.factory.validate_candidate(candidate.candidate_id)
+        checks = tested.validation_report["static_checks"]
+        permission = next(item for item in checks if item["check"] == "declarative_permissions")
+        memory = next(item for item in checks if item["check"] == "memory_policy")
+        self.assertFalse(permission["granted"])
+        self.assertFalse(memory["implemented"])
+        self.assertEqual(permission["autonomy_level"], "A1")
+
+    def test_trusted_repository_baseline_suites_really_execute_and_pass(self):
+        report = run_regression_suite()
+        self.assertEqual(report["suite_count"], 6)
+        self.assertEqual(report["passed_suites"], 6)
+        self.assertTrue(report["success"])
+        self.assertTrue(all(item["total"] > 0 for item in report["suites"]))
+\n    def test_event_failure_rolls_back_candidate_file_and_provenance(self):
         with patch.object(self.factory.events, "publish", side_effect=OSError("journal unavailable")):
             with self.assertRaisesRegex(OSError, "journal unavailable"):
                 self.factory.create_candidate(spec())
