@@ -73,3 +73,17 @@ PR #16 Agent Runtime v0 включён в main: merge commit ce42b69b2ea591b9462
 PR #19 is merged in main at `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`. Current work is branch `agent/gpt6/computer-observation-v0` (planned PR #20). The package `origin/desktop` provides typed capability reports, session detection and read-only observers for Kali X11, Kali Wayland and macOS. Root CLI commands are `python main.py desktop status` and `python main.py desktop observe`.
 
 Do not add actions in this PR. X11 only reads bounded visible top-level window metadata with optional python-xlib; Wayland does not initiate D-Bus portals or consent prompts; macOS calls non-prompting Accessibility/Screen Recording checks and reads CoreGraphics window metadata only after Screen Recording preflight passes. Pixel capture and pointer/keyboard/window mutation remain disabled by policy. Full CI is pending.
+
+## Уточнение приоритетов — 2027-01-01
+
+Пользователь явно закрепил следующий порядок приоритетов:
+1. потоковое мышление на русском языке;
+2. специализированные агенты и их оркестрация;
+3. Agent Factory — создание, тестирование, оценка, улучшение и безопасная активация агентов;
+4. независимое ядро рассуждений;
+5. Computer Control — вспомогательная способность, не центральная цель.
+
+Под «потоком мышления» понимать наблюдаемый журнал реального выполнения: декомпозицию, статусы, гипотезы как явные рабочие артефакты, вычисления, обращения к инструментам, результаты, проверки, ошибки и исправления. Не имитировать скрытый chain-of-thought. Поток должен быть русскоязычным и опираться на реальные события TaskRuntime/SQLite/DurableEventBus.
+
+Ближайшая задача — аудит существующих Reasoning Stream, Agent Factory и Agent Runtime, затем сквозной вертикальный срез с несколькими специализированными агентами и независимой проверкой. X11 Observer исправить позже, если не появится блокирующая зависимость.
+
