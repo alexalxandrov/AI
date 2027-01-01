@@ -272,7 +272,7 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
         if len(set(dependencies)) != len(dependencies) or step_id in dependencies:
             raise AgentWorkflowError(f"Step {step_id!r} has duplicate or self dependencies.")
         role = step.get("role", "executor")
-        if role not in {"executor", "verifier"}:
+        if not isinstance(role, str) or role not in {"executor", "verifier"}:
             raise AgentWorkflowError(f"Step {step_id!r} role must be executor or verifier.")
         requires_verification = step.get("requires_verification", False)
         if not isinstance(requires_verification, bool):
