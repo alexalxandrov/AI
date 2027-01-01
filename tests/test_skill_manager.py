@@ -338,6 +338,16 @@ class SkillManagerTests(unittest.TestCase):
             self.manager.analyze_skill("math-helper")
 
 
+
+    def test_registry_status_tampering_is_detected_against_durable_event_journal(self):
+        self.manager.analyze_skill("math-helper")
+        registry_path = self.root / "skills" / "registry.json"
+        records = json.loads(registry_path.read_text(encoding="utf-8"))
+        records[0]["status"] = "active"
+        registry_path.write_text(json.dumps(records), encoding="utf-8")
+        with self.assertRaisesRegex(SkillConflictError, "latest durable event"):
+            self.manager.show_skill("math-helper")
+
     def test_tampered_analysis_snapshot_cannot_produce_an_integration_proposal(self):
         self.manager.analyze_skill("math-helper")
         registry_path = self.root / "skills" / "registry.json"
