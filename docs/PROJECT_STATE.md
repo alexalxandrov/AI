@@ -80,12 +80,13 @@ PR #17 has not yet been opened; CI has not yet been run for this branch.
 
 Implemented so far:
 - New origin.skills package with a bounded front-matter and heading parser.
+- Skill import is transactional across inbox bytes, registry, SQLite EventRecord and IMPORTED_KNOWLEDGE ProvenanceRecord; bounded deterministic identifiers support maximum-length valid id/version pairs.
 - Optional language/compatibility and JSON requested_capabilities metadata; multiple versions of the same ID coexist, duplicate id/version pair rejected.
 - Required section analysis, capability ID/version mapping and policy-conflict detector.
 - Reports unsupported capability requests, missing required sections, external links and active HTML includes without fetching or executing them.
 - Declarative Integration Proposal with ready/incompatible/blocked outcomes.
 - Immutable declarative candidate JSON; no Python or other executable candidate is created.
-- Static candidate tests verify source/proposal/candidate hashes, project-root containment, non-executable markers and current capability versions; Skill-authored Examples/Tests are not run.
+- Static candidate tests verify analysis/proposal/source/candidate hashes, project-root containment, non-executable markers and current capability versions; proposal/candidate/report snapshots are revalidated at approval/activation; Skill-authored Examples/Tests are not run.
 - Explicit approve/activate/deprecate/reject lifecycle with version-specific active copies and SQLite EventRecord/ProvenanceRecord.
 - AgentFactory updated to resolve Skill refs by exact ID+version+SHA-256 when several versions are registered.
 - main.py CLI: skills import/list/validate/analyze/propose/build-candidate/test/approve/activate/reject/deprecate/show.
