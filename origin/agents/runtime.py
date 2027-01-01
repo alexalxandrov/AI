@@ -12,6 +12,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
+from pathlib import Path
 from typing import Any, Callable, Mapping
 from uuid import NAMESPACE_URL, uuid5
 
@@ -105,7 +106,7 @@ def _plain_json(value: Any, *, depth: int = 0, budget: list[int] | None = None) 
 def _canonical_json(value: Any) -> str:
     try:
         return _canonical(_plain_json(value))
-    except AgentFactoryError as exc:
+    except (AgentFactoryError, TypeError, ValueError) as exc:
         raise AgentExecutionError(str(exc)) from exc
 
 
@@ -217,7 +218,7 @@ class AgentRuntime:
 
     def __init__(
         self,
-        root: str,
+        root: str | Path,
         store: SQLiteStore,
         *,
         factory: AgentFactory | None = None,
@@ -479,7 +480,7 @@ class AgentRuntime:
         try:
             output = _resolve_output_bindings(bindings, execution.outputs)
             checked_output = self.factory.validate_agent_output(agent_id, output)
-        except AgentFactoryError as exc:
+        except (AgentFactoryError, AgentExecutionError) as exc:
             return self._record_outcome(
                 execution_id=execution_id, active=active, task_id=execution.task_id,
                 request_id=request["request_id"], input_sha256=input_sha256,
