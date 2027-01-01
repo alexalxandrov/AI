@@ -1282,6 +1282,7 @@ class AgentCoordinator:
         *,
         reason: str,
         on_event: Callable[[StreamEvent], None] | None,
+        remaining_steps: Sequence[Mapping[str, Any]] = (),
     ) -> AgentWorkflowResult:
         with self.store.transaction():
             prior = self.store.list_events(correlation_id=workflow_id)
@@ -1298,6 +1299,26 @@ class AgentCoordinator:
                     workflow_id, requested_by="agent_runtime",
                     reason=reason or "AgentRuntime reported cancellation.",
                 )
+            known_step_ids = {item.step_id for item in step_results}
+            for step in remaining_steps:
+                step_id = str(step["step_id"])
+                if step_id in known_step_ids:
+                    continue
+                cancelled_step = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=str(step["agent_id"]), status="cancelled",
+                    execution_id=None, task_id=None, output=None, output_sha256=None,
+                    verification_status="not_run", role=str(step.get("role", "executor")),
+                    verifies=step.get("verifies"),
+                    depends_on=tuple(step.get("depends_on", ())), error=reason,
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_cancelled", f"step-cancelled:{step_id}",
+                    f"Подзадача {step_id} не запускалась из-за STOP.",
+                    {"workflow_id": workflow_id, **cancelled_step.to_dict()},
+                    on_event=on_event,
+                )
+                step_results.append(cancelled_step)
+                known_step_ids.add(step_id)
             stop_request = self.stop_controller.get_stop_request(workflow_id)
             effective_reason = (
                 str(stop_request.payload.get("reason"))
