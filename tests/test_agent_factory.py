@@ -1,0 +1,280 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from origin.agents.factory import (
+    AgentFactory,
+    AgentFactoryError,
+    CandidateStatus,
+    CandidateTransitionError,
+    load_agent_spec,
+    run_regression_suite,
+)
+from origin.core.storage import SQLiteStore
+
+
+def spec(version="0.1.0", **overrides):
+    value = {
+        "format_version": "1.0.0",
+        "agent_id": "arithmetic-helper",
+        "name": "Агент точной арифметики",
+        "version": version,
+        "description": "Декларативный тестовый агент.",
+        "purpose": "Вычислять точные арифметические выражения.",
+        "autonomy_level": "A0",
+        "memory_policy": {"mode": "none", "max_bytes": 0, "retention_seconds": 0},
+        "capabilities": [{
+            "capability_id": "math.evaluate",
+            "version": "0.1.0",
+            "scope": ["typed_json_request", "math.exact_arithmetic"],
+        }],
+        "skill_refs": [],
+        "input_contract": {
+            "type": "object",
+            "required": ["expression"],
+            "properties": {"expression": {"type": "string", "maxLength": 4096}},
+        },
+        "output_contract": {
+            "type": "object",
+            "required": ["numerator", "denominator"],
+            "properties": {
+                "numerator": {"type": "integer"},
+                "denominator": {"type": "integer", "minimum": 1},
+            },
+        },
+        "budgets": {"max_operations": 1, "max_input_bytes": 4096, "max_output_bytes": 4096},
+    }
+    value.update(overrides)
+    return value
+
+
+def passed_regression():
+    suites = [
+        {"suite_id": name, "passed": 1, "total": 1, "deterministic": 1, "success": True}
+        for name in (
+            "exact_math", "linear_equations", "propositional_logic",
+            "horn_deduction", "graph_path", "reasoning_integration",
+        )
+    ]
+    return {"suite_count": 6, "passed_suites": 6, "success": True, "suites": suites}
+
+
+class AgentFactoryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.store = SQLiteStore(self.root / "origin.sqlite3")
+        self.factory = AgentFactory(self.root, self.store)
+
+    def tearDown(self):
+        self.store.close()
+        self.temp.cleanup()
+
+    def test_spec_hash_is_canonical_and_nested_contracts_are_immutable(self):
+        original = spec()
+        reordered = dict(reversed(list(original.items())))
+        first = self.factory.create_candidate(original)
+        second = self.factory.create_candidate(reordered)
+        self.assertEqual(first.candidate_id, second.candidate_id)
+        self.assertEqual(first.spec.spec_sha256, second.spec.spec_sha256)
+        self.assertEqual(first.spec.capabilities[0].scope, (
+            "typed_json_request", "math.exact_arithmetic",
+        ))
+        with self.assertRaises(TypeError):
+            first.spec.input_contract["type"] = "string"
+
+    def test_spec_rejects_unknown_fields_invalid_scope_and_privileged_autonomy(self):
+        unknown = spec()
+        unknown["shell"] = True
+        with self.assertRaises(AgentFactoryError):
+            self.factory.create_candidate(unknown)
+
+        invalid_scope = spec()
+        invalid_scope["capabilities"][0]["scope"] = []
+        with self.assertRaises(AgentFactoryError):
+            self.factory.create_candidate(invalid_scope)
+
+        privileged = spec(autonomy_level="A4")
+        with self.assertRaises(AgentFactoryError):
+            self.factory.create_candidate(privileged)
+
+    def test_duplicate_json_keys_are_rejected(self):
+        path = self.root / "duplicate.json"
+        path.write_text('{"format_version":"1.0.0","format_version":"1.0.0"}', encoding="utf-8")
+        with self.assertRaises(AgentFactoryError):
+            load_agent_spec(path)
+
+    def test_candidate_must_pass_validation_and_explicit_approval_before_activation(self):
+        candidate = self.factory.create_candidate(spec())
+        with self.assertRaises(CandidateTransitionError):
+            self.factory.activate_candidate(candidate.candidate_id, activated_by="user")
+
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            tested = self.factory.validate_candidate(candidate.candidate_id, actor="validator")
+        self.assertEqual(tested.status, CandidateStatus.TESTED)
+        self.assertTrue(tested.validation_report["success"])
+        self.assertEqual(tested.validation_report["regression"]["passed_suites"], 6)
+
+        with self.assertRaises(CandidateTransitionError):
+            self.factory.activate_candidate(candidate.candidate_id, activated_by="user")
+
+        approved = self.factory.approve_candidate(
+            candidate.candidate_id, approved_by="user", note="Одобрено после проверки.",
+        )
+        self.assertEqual(approved.status, CandidateStatus.APPROVED)
+        active = self.factory.activate_candidate(candidate.candidate_id, activated_by="user")
+        self.assertEqual(active.status, CandidateStatus.ACTIVE)
+        record = self.factory.get_active_agent("arithmetic-helper")
+        self.assertEqual(record["pointer"]["version"], "0.1.0")
+        self.assertEqual(record["artifact"]["spec_sha256"], candidate.spec.spec_sha256)
+
+    def test_candidate_state_event_and_provenance_survive_database_reopen(self):
+        candidate = self.factory.create_candidate(spec())
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            self.factory.validate_candidate(candidate.candidate_id)
+        self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="ok")
+
+        provenance = self.store.list_provenance(
+            subject_type="agent_candidate", subject_id=candidate.candidate_id,
+        )
+        events = self.store.list_events(correlation_id=candidate.candidate_id)
+        self.assertGreaterEqual(len(provenance), 4)
+        self.assertEqual(len(events), len(provenance))
+        self.assertTrue(all(event.provenance_ids for event in events))
+        self.store.close()
+        self.store = SQLiteStore(self.root / "origin.sqlite3")
+        self.factory = AgentFactory(self.root, self.store)
+        restored = self.factory.get_candidate(candidate.candidate_id)
+        self.assertEqual(restored.status, CandidateStatus.APPROVED)
+        self.assertEqual(len(restored.transitions), 3)
+
+    def test_skill_reference_requires_active_exact_hash_and_existing_bytes(self):
+        skill_bytes = b"# trusted active skill\n"
+        digest = hashlib.sha256(skill_bytes).hexdigest()
+        skill_path = self.root / "skills" / "active" / "calculator.md"
+        skill_path.parent.mkdir(parents=True)
+        skill_path.write_bytes(skill_bytes)
+        registry_path = self.root / "skills" / "registry.json"
+        registry_path.write_text(json.dumps([{
+            "id": "calculator", "version": "1.0.0", "sha256": digest,
+            "stored_path": "skills/active/calculator.md", "status": "active",
+        }]), encoding="utf-8")
+        candidate_spec = spec(skill_refs=[{
+            "skill_id": "calculator", "version": "1.0.0", "sha256": digest,
+        }])
+        candidate = self.factory.create_candidate(candidate_spec)
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            tested = self.factory.validate_candidate(candidate.candidate_id)
+        self.assertEqual(tested.status, CandidateStatus.TESTED)
+        self.assertTrue(any(
+            item["check"] == "skill_reference" and item["passed"]
+            for item in tested.validation_report["static_checks"]
+        ))
+
+    def test_pending_skill_is_blocked_and_never_activated(self):
+        skill_path = self.root / "skills" / "inbox" / "pending.md"
+        skill_path.parent.mkdir(parents=True)
+        content = b"# pending\n"
+        skill_path.write_bytes(content)
+        digest = hashlib.sha256(content).hexdigest()
+        (self.root / "skills" / "registry.json").write_text(json.dumps([{
+            "id": "pending-skill", "version": "1.0.0", "sha256": digest,
+            "stored_path": "skills/inbox/pending.md", "status": "pending_review",
+        }]), encoding="utf-8")
+        candidate = self.factory.create_candidate(spec(skill_refs=[{
+            "skill_id": "pending-skill", "version": "1.0.0", "sha256": digest,
+        }]))
+        blocked = self.factory.validate_candidate(candidate.candidate_id)
+        self.assertEqual(blocked.status, CandidateStatus.BLOCKED)
+        with self.assertRaises(CandidateTransitionError):
+            self.factory.approve_candidate(candidate.candidate_id, approved_by="user", note="No")
+
+    def test_skill_source_hash_mismatch_blocks_candidate(self):
+        original = b"# skill\n"
+        path = self.root / "skills" / "active" / "skill.md"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(original)
+        digest = hashlib.sha256(original).hexdigest()
+        (self.root / "skills" / "registry.json").write_text(json.dumps([{
+            "id": "skill", "version": "1.0.0", "sha256": digest,
+            "stored_path": "skills/active/skill.md", "status": "active",
+        }]), encoding="utf-8")
+        path.write_bytes(b"# changed\n")
+        candidate = self.factory.create_candidate(spec(skill_refs=[{
+            "skill_id": "skill", "version": "1.0.0", "sha256": digest,
+        }]))
+        blocked = self.factory.validate_candidate(candidate.candidate_id)
+        self.assertEqual(blocked.status, CandidateStatus.BLOCKED)
+        self.assertIn("hash mismatch", blocked.validation_report["error"])
+
+    def test_regression_failure_blocks_candidate_and_preserves_report(self):
+        candidate = self.factory.create_candidate(spec())
+        failure = passed_regression()
+        failure["success"] = False
+        failure["passed_suites"] = 5
+        with patch("origin.agents.factory.run_regression_suite", return_value=failure):
+            blocked = self.factory.validate_candidate(candidate.candidate_id)
+        self.assertEqual(blocked.status, CandidateStatus.BLOCKED)
+        self.assertFalse(blocked.validation_report["success"])
+
+    def test_activation_revalidates_capability_version(self):
+        candidate = self.factory.create_candidate(spec())
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            self.factory.validate_candidate(candidate.candidate_id)
+        self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="ok")
+        changed_registry = type("ChangedRegistry", (), {
+            "get": lambda self, key: type("Capability", (), {"version": "9.9.9"})(),
+        })()
+        self.factory.registry = changed_registry
+        with self.assertRaises(AgentFactoryError):
+            self.factory.activate_candidate(candidate.candidate_id, activated_by="user")
+
+    def test_version_activation_and_rollback_restore_immutable_artifact(self):
+        first = self.factory.create_candidate(spec("0.1.0"))
+        second = self.factory.create_candidate(spec("0.2.0"))
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            for candidate in (first, second):
+                self.factory.validate_candidate(candidate.candidate_id)
+                self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="ok")
+                self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+        self.assertEqual(self.factory.get_active_agent("arithmetic-helper")["pointer"]["version"], "0.2.0")
+        pointer = self.factory.rollback_agent(
+            "arithmetic-helper", target_version="0.1.0", rolled_back_by="operator",
+        )
+        self.assertEqual(pointer["version"], "0.1.0")
+        self.assertEqual(self.factory.get_candidate(first.candidate_id).status, CandidateStatus.ACTIVE)
+        self.assertEqual(self.factory.get_candidate(second.candidate_id).status, CandidateStatus.ROLLED_BACK)
+
+    def test_event_failure_rolls_back_candidate_file_and_provenance(self):
+        with patch.object(self.factory.events, "publish", side_effect=OSError("journal unavailable")):
+            with self.assertRaisesRegex(OSError, "journal unavailable"):
+                self.factory.create_candidate(spec())
+        self.assertEqual(self.factory.list_candidates(), ())
+        self.assertEqual(self.store.list_provenance(
+            subject_type="agent_candidate",
+            subject_id="candidate_" + hashlib.sha256(
+                json.dumps(spec(), ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+            ).hexdigest()[:24],
+        ), ())
+
+    def test_candidate_storage_rejects_symlink_escape(self):
+        outside = self.root.parent / (self.root.name + "-outside")
+        outside.mkdir()
+        try:
+            link = self.root / "agents" / "candidates" / "escape"
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(AgentFactoryError):
+                self.factory._safe_path(link / "file.json")
+        finally:
+            import shutil
+            shutil.rmtree(outside, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
