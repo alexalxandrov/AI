@@ -111,3 +111,16 @@ CLI flow:
     python main.py skills activate my-skill --version 1.0.0 --activated-by "<operator>"
 
 Detailed schema, policy rules, report shape and limitations: `docs/SAFE_SKILL_INTEGRATION_V0.md`.
+
+
+## 10. Strict CLI validation
+
+`REQUIRED_SKILL_SECTIONS` is exported by `origin.skills` as the canonical section tuple. The root CLI command:
+
+    python main.py skills validate ./my_skill.md
+
+uses the same bounded `parse_skill_markdown` implementation as SkillManager analysis. It emits a JSON report with skill ID/version, source byte size, present/missing required sections, code-fence count, external links, active HTML indication and explicit `untrusted_content=true` / `executed_content=false`.
+
+The command returns exit status 1 when any required section is missing, and 0 only when all required sections are present and non-empty. It does not import, activate, fetch links or execute Markdown examples/tests.
+
+Metadata, identifiers and lifecycle actors reject ASCII control characters including DEL. The package export and parser behavior are covered by unit tests.
