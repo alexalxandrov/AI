@@ -736,7 +736,7 @@ class AgentCoordinator:
             )
         if started_record is None:
             agent_pins: dict[str, dict[str, Any]] = {}
-            for step in ordered_steps:
+            for position, step in enumerate(ordered_steps):
                 agent_id = step["agent_id"]
                 if agent_id in agent_pins:
                     continue
@@ -865,6 +865,7 @@ class AgentCoordinator:
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
                     outputs, failed, on_event=on_event, cancellation=token,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
 
             pin = agent_pins.get(step["agent_id"])
@@ -892,6 +893,7 @@ class AgentCoordinator:
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
                     outputs, failed, on_event=on_event, cancellation=token,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
 
             try:
@@ -914,6 +916,7 @@ class AgentCoordinator:
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
                     outputs, failed, on_event=on_event, cancellation=token,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
             input_sha256 = _digest(resolved_inputs)
             if self._should_stop(workflow_id, token):
@@ -1004,6 +1007,7 @@ class AgentCoordinator:
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
                     outputs, failed, on_event=on_event, cancellation=token,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
 
             if result.status is AgentExecutionStatus.CANCELLED:
@@ -1051,6 +1055,7 @@ class AgentCoordinator:
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
                     outputs, failed, on_event=on_event, cancellation=token,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
 
             if result.agent_version != pin["version"] or result.candidate_id != pin["candidate_id"]:
@@ -1073,6 +1078,7 @@ class AgentCoordinator:
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
                     outputs, failed, on_event=on_event, cancellation=token,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
 
             output = dict(result.output)
@@ -1097,6 +1103,7 @@ class AgentCoordinator:
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
                     outputs, failed, on_event=on_event, cancellation=token,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
 
             if step["role"] == "verifier":
@@ -1157,6 +1164,7 @@ class AgentCoordinator:
                     return self._finish_failed(
                         workflow_id, plan_sha256, normalized["title"], step_results,
                         outputs, failed, on_event=on_event, cancellation=token,
+                    remaining_steps=ordered_steps[position + 1:],
                     )
 
             execution_provenance = self.store.list_provenance(
@@ -1236,6 +1244,7 @@ class AgentCoordinator:
             return self._finish_failed(
                 workflow_id, plan_sha256, normalized["title"], step_results,
                 outputs, failed, on_event=on_event, cancellation=token,
+                    remaining_steps=ordered_steps[position + 1:],
             )
 
         with self.store.transaction():
@@ -1365,12 +1374,14 @@ class AgentCoordinator:
         *,
         on_event: Callable[[StreamEvent], None] | None,
         cancellation: CancellationToken,
+        remaining_steps: Sequence[Mapping[str, Any]] = (),
     ) -> AgentWorkflowResult:
         with self.store.transaction():
             if self._should_stop(workflow_id, cancellation):
                 return self._finish_cancelled(
                     workflow_id, plan_sha256, title, step_results, outputs,
                     reason=cancellation.reason, on_event=on_event,
+                    remaining_steps=remaining_steps,
                 )
             terminal_event = self._publish(
                 workflow_id, "agent.workflow_failed", "failed",
