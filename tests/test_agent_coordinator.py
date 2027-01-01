@@ -255,6 +255,15 @@ class AgentCoordinatorTests(unittest.TestCase):
         )
         self.assertTrue(verification_event.payload["independent"])
         self.assertEqual(verification_event.payload["checked_output_sha256"], compute.output_sha256)
+        rendered_verification = format_event(
+            next(item.sequence for item in streamed
+                 if item.event.event_type == "agent.workflow_verification_completed"),
+            next(item.event for item in streamed
+                 if item.event.event_type == "agent.workflow_verification_completed"),
+        )
+        self.assertIn("[ПРОВЕРКА ПРОЙДЕНА]", rendered_verification)
+        self.assertIn("верификатор=math-verifier", rendered_verification)
+        self.assertIn("вердикт=ПРОВЕРЕНО", rendered_verification)
         record = self.store.get_verification(verification_event.payload["verification_id"])
         self.assertTrue(record.independent)
         self.assertEqual(record.status.value, "passed")
@@ -274,6 +283,20 @@ class AgentCoordinatorTests(unittest.TestCase):
             "SELECT COUNT(*) FROM provenance WHERE subject_type = 'agent_workflow_verification'"
         ).fetchone()[0]
         self.assertEqual(provenance_count, 1)
+
+    def test_independently_verified_workflow_is_idempotent_and_restores_verdict(self):
+        plan = self.verified_plan(workflow_id="verified-idempotent")
+        first = self.coordinator.execute(plan)
+        before = self.store.list_events(correlation_id="verified-idempotent")
+        second = self.coordinator.execute(plan)
+        after = self.store.list_events(correlation_id="verified-idempotent")
+        self.assertFalse(first.duplicate)
+        self.assertTrue(second.duplicate)
+        self.assertEqual(second.status, AgentWorkflowStatus.SUCCEEDED)
+        restored_compute = next(item for item in second.steps if item.step_id == "compute")
+        self.assertTrue(restored_compute.verification_independent)
+        self.assertEqual(restored_compute.verification_status, "passed")
+        self.assertEqual(after, before)
 
     def test_failed_independent_verification_blocks_downstream_and_success(self):
         result = self.coordinator.execute(
