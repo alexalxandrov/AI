@@ -113,7 +113,7 @@ _POLICY_PATTERNS: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
 )
 _STATUS_TRANSITIONS = {
     "pending_review": {"parsed", "blocked", "incompatible", "rejected"},
-    "parsed": {"integration_proposed", "blocked", "incompatible", "rejected"},
+    "parsed": {"parsed", "integration_proposed", "blocked", "incompatible", "rejected"},
     "integration_proposed": {"candidate_built", "blocked", "incompatible", "rejected"},
     "candidate_built": {"tested", "blocked", "rejected"},
     "tested": {"approved", "blocked", "rejected"},
@@ -551,12 +551,8 @@ class SkillManager:
         except Exception:
             self._atomic_write(self.registry_path, old_bytes)
             raise
+        # The SQLite event journal is authoritative for event sequence numbers.
         updated["last_event_sequence"] = receipt.sequence
-        # Sequence is duplicated in the registry for a convenient CLI read; the
-        # authoritative event/provenance records remain in SQLite.
-        latest_records = self._load_registry()
-        latest_records[matches[0]] = updated
-        self._atomic_json(self.registry_path, latest_records)
         return updated
 
     def _transition(
@@ -762,7 +758,7 @@ class SkillManager:
             "artifact_type": "declarative_skill_candidate",
             "executable": False,
             "tests_are_executed": False,
-            "created_at": _now(),
+            "created_at": record["proposal"].get("created_at", record.get("updated_at")),
         }
         candidate_sha = _sha256(_canonical(candidate).encode("utf-8"))
         candidate["candidate_sha256"] = candidate_sha
@@ -862,11 +858,13 @@ class SkillManager:
         record = self._select(skill_id, version)
         if not isinstance(record.get("test_report"), dict) or not record["test_report"].get("all_passed"):
             raise SkillConflictError("Нет успешного static test report.")
+        approved_by = _safe_text(approved_by, "approved_by", 128)
+        note = _safe_text(note, "approval note", 500)
         return self._transition(
             record, "approved",
             event_type="skill.candidate_approved",
-            message=_safe_text(note, "approval note", 500),
-            actor=_safe_text(approved_by, "approved_by", 128),
+            message=note,
+            actor=approved_by,
             changes={"approved_by": approved_by, "approval_note": note, "approved_at": _now()},
         )
 
