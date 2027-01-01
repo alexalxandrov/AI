@@ -118,3 +118,19 @@
 - Добавлены tests/test_graph_path.py, exports через origin.math и docs/GRAPH_PATH_SEARCH_V0.md.
 - Обновлены README, PROJECT_STATE и NEXT_TASK. Следующая задача — PR #13 Reasoning Integration v0; полный контракт и критерии приёмки записаны в NEXT_TASK.md.
 - Push CI run 53118460200 и PR CI run 53118461742 завершились success на Python 3.11–3.14; 301/301 тестов подтверждены по Python 3.14 log, все четыре jobs прошли setup, doctor, platform detection и TUI smoke test.
+
+
+## 2027-01-01 — Reasoning Integration v0 (PR #13, CI pending)
+- Создана stacked branch agent/gpt6/reasoning-integration-v0 от финального проверенного HEAD PR #12: e401d451e6d73ee3f0c469ba3e3f3eb64b101ba3197726ffc451b1d8d2f696af. PR #12 остаётся открытым и незлитым.
+- Добавлен закрытый CapabilityRegistry с пятью стабильными механизмами: math.evaluate, math.solve_equation, logic.propositional, logic.horn_deduction, graph.shortest_path.
+- Добавлена строгая валидация typed JSON request: лимит 1 MiB / 64 узла, unknown fields/capabilities, duplicate IDs, missing dependencies и cycles; статическая проверка аргументов выполняется до durable task intake, если аргументы не содержат refs.
+- Добавлен детерминированный TaskEnvelope / TaskGraph identity из canonical request hash.
+- Реализован последовательный topological executor с явными $ref + depends_on и запретом выдавать output зависимому узлу до независимого PASSED verification.
+- При ошибке downstream операции блокируются; сохраняются FAILED/BLOCKED OperationRecord и NOT_RUN VerificationRecord. Повтор не перезаписывает failed task; применяется child-task policy TaskRuntime.
+- Использованы существующие TaskRuntime, TaskGraph, schema v2, SQLiteStore и DurableEventBus. Добавлены task-scoped list_operations/list_verifications; новая таблица/миграция не добавлялась.
+- Для каждой операции сохраняются input/result hashes, capability/version, algorithm, output, verifier, provenance lineage и durable event sequence.
+- Добавлен русский CLI: capabilities, reason request.json, trace task_id. TUI получил команды «возможности» и «выполнить request.json» с потоковой печатью реальных persisted events. Естественный язык не имитируется и не объявляется распознанным.
+- Добавлены versioned end-to-end benchmark format 1.0.0 / suite 0.1.0 с all-five-capabilities и dependency-reference cases, каждый выполняется дважды.
+- Добавлены docs/REASONING_INTEGRATION_V0.md, examples/reasoning-request.json, tests/test_reasoning_integration.py и tests/test_reasoning_benchmark.py.
+- Обновлены README, AGENTS, HANDOFF, PROJECT_STATE и NEXT_TASK. Следующий этап после CI — PR #14 Reasoning Stream TUI v0, затем PR #15 Agent Factory v0.
+- CI для PR #13 ещё не запущен/не завершён; тесты не объявляются пройденными.
