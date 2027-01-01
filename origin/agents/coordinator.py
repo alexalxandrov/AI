@@ -805,6 +805,11 @@ class AgentCoordinator:
         }
         by_id = {step["step_id"]: step for step in ordered_steps}
         for step in ordered_steps:
+            if self._should_stop(workflow_id, token):
+                return self._finish_cancelled(
+                    workflow_id, plan_sha256, title, step_results, outputs,
+                    reason=token.reason, on_event=on_event,
+                )
             step_id = step["step_id"]
             existing_step = next(
                 (event for event in prior_events
