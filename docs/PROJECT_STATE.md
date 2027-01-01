@@ -3,7 +3,7 @@
 Дата актуализации: 2027-01-01  
 Репозиторий: https://github.com/alexalxandrov/AI  
 Каноническая ветка: `main`  
-Проверенный HEAD: `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`
+Проверенный HEAD: `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`
 
 ## Последние интеграции
 
@@ -17,7 +17,8 @@
 - PR #30 — Agent Planner & Explicit Approval Gate v0. Squash merge `39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0`; PR CI `53158005715`, push CI `53158003555`, post-merge main CI `53158080740`: success Python 3.11–3.14.
 - PR #32 — Independent STOP & Workflow Cancellation v0. Squash merge `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`; PR CI `53161362632`, push CI `53161357760`, post-merge main CI `53161505987`: success Python 3.11–3.14.
 - PR #35 — Deterministic Reasoning Recipes & Independent Verifier Coverage v0. Merge commit `7f679c3a73f1246dfd91dbf5d393b728dcb22e4db026986aa1437c083a912e04`; added typed recipe compiler and executor/verifier workflow support.
-- PR #36 — Durable hypotheses and Russian reasoning branches. Merge commit / current main HEAD `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`; CI #53171299724 passed Python 3.11–3.14 with 465 tests per interpreter and bootstrap/doctor/platform/TUI smoke.
+- PR #36 — Durable hypotheses and Russian reasoning branches. Merge commit `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`; CI #53171299724 passed Python 3.11–3.14 with 465 tests per interpreter and bootstrap/doctor/platform/TUI smoke.
+- PR #37 — Durable hypotheses ↔ AgentCoordinator / independent verifier integration. Merge commit and current verified main HEAD `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`; post-merge main CI #53189129843 completed successfully.
 
 ## Продуктовые приоритеты
 
@@ -50,7 +51,7 @@
 - Capability `math.verify_rational` использует отдельный `fractions.Fraction` oracle для точной проверки рационального результата.
 - Agent Planner v0: typed recipe math.evaluate, deterministic candidate selection by capability/contracts/autonomy, Russian live candidate-check stream, durable proposal/approval/rejection/cancellation lifecycle.
 - Deterministic reasoning recipe compiler supports equation, propositional logic, Horn deduction and graph path typed inputs; Planner builds an executor → independent verifier DAG and blocks proposals without a compatible pair.
-- Durable hypothesis/branch base: `origin.core.hypotheses.HypothesisManager`, immutable read models, legal lifecycle transitions, append-only SQLite events and provenance; Russian stream renders real hypothesis/branch events. In main this manager is available but not yet automatically connected to Coordinator.
+- Durable hypothesis/branch base: `origin.core.hypotheses.HypothesisManager`, immutable read models, legal lifecycle transitions, append-only SQLite events and provenance; Russian stream renders real hypothesis/branch events. PR #37 connects Coordinator to create a hypothesis/verification branch only after a successful executor result requiring independent verification; verifier verdict drives supported/rejected/inconclusive lifecycle transitions with provenance.
 - Proposal plan hash включает immutable agent_pins: candidate ID, version, spec SHA-256 и capability IDs. Pins проверяются при approval и перед запуском; AgentCoordinator повторно сверяет их до workflow_started.
 - Исполнение proposal возможно только после explicit approval, связанного с тем же plan hash. Missing agents дают recommendation, но автоматически не создаются и не активируются.
 - CLI: agents plan, show-plan, approve-plan, reject-plan, cancel-plan, execute-plan, stop; прямой agents coordinate остаётся низкоуровневым явным запуском.
@@ -61,14 +62,14 @@
 ### Skills
 - Markdown Skills — недоверенные декларативные документы; authored content не исполняется.
 - Есть bounded parsing, policy analysis, candidate/approval/activation lifecycle, durable event/provenance audit.
-- PR #22 (Skill audit hardening) остаётся открытым и не включён в main.
+- PR #22 закрыт 2027-01-01 как superseded: canonical `REQUIRED_SKILL_SECTIONS`, strict `skills validate`, отказ от ASCII control characters/DEL и соответствующие тесты уже находятся в актуальном main. Ветка не переносилась поверх более новой реализации; её CI #53146828397 завершился failure на Python 3.11–3.14.
 
 ### Computer Observation
 - В main есть read-only desktop detection/adapters и CLI.
 - Пользовательская проверка на Kali XFCE/X11 подтвердила нативное соединение и получение 17 оконных записей, но выявила дефекты семантики: технические/служебные окна, неверная видимость части окон, несогласованность active/focused.
 - Исправление EWMH client list, focus reconciliation, геометрии и метаданных отложено до выполнения P0/P1 агентных задач.
 - Click/keyboard/text input/window mutation и pixel capture остаются disabled_by_policy.
-- PR #21 содержит дальнейшие desktop observation изменения, но не включён в main; требует отдельной сверки и полного CI.
+- PR #21 закрыт 2027-01-01 как superseded: актуальный main уже содержит read-only `origin.desktop` adapters, capability reporting, CLI и тесты. Старая ветка дублировала и перезаписывала более новый API; её CI #53148389805 завершился failure на Python 3.11–3.14, включая два macOS degraded-snapshot теста. Отдельные идеи пассивной проверки Wayland Portal можно вернуться оценить после P0/P1.
 
 ## Жёсткие ограничения
 
@@ -81,27 +82,27 @@
 - Нет несанкционированного shell/root/uinput, автоматического запроса разрешений или обхода consent boundaries.
 - Значимые результаты, версии, параметры и решения должны иметь provenance.
 
-## Открытые PR
+## Ранее открытые PR
 
-- PR #21 — desktop observation. Не сливать до актуализации относительно main, проверки diff и полного CI; направление P2.
-- PR #22 — Skill audit hardening. Не сливать до актуализации относительно main, проверки diff и полного CI; направление P1.
-- PR #21/#22 не являются частью текущего main.
+- PR #21 — закрыт как superseded: функциональность read-only desktop observation уже реализована в актуальном main. Ветка сохранена; отдельные неперенесённые идеи оставлены на будущее после P0/P1.
+- PR #22 — закрыт как superseded: strict Skill validation и metadata hardening уже реализованы в актуальном main. Ветка сохранена; уникальные функциональные изменения не требовали отдельного переноса.
+- На момент синхронизации (2027-01-01) открытых PR нет. Обе ветки и полная история PR сохранены.
 
 ## Следующая задача
 
 Расширение deterministic reasoning recipes и independent verifier coverage для equations, propositional logic, Horn deduction и graph search. Требования в [NEXT_TASK.md](NEXT_TASK.md).
 
 
-## P0 рабочая ветка — интеграция гипотез с AgentCoordinator
+## P0 интеграция гипотез с AgentCoordinator (PR #37, merged)
 
-PR #36 уже включён в main: `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
+PR #36 добавил durable `HypothesisManager`, типизированные гипотезы/ветви, lifecycle и русский renderer. PR #37 интегрировал этот механизм с реальным жизненным циклом AgentCoordinator; merge commit и текущий проверенный main HEAD: `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`.
 
-- `HypothesisManager` хранит явные гипотезы/ветви через существующие durable events и provenance; это не отдельная БД или runtime.
-- Текущая ветка `agent/gpt6/p0-hypothesis-workflow-integration-v1` создана от указанного HEAD.
-- В ветке Coordinator создаёт гипотезу только после фактического успешного результата executor step с обязательной независимой проверкой.
-- Гипотеза и ветвь получают стабильные IDs, исходные provenance операции/исполнения и русский durable event.
-- Независимый verifier переводит их в supported/rejected/inconclusive; workflow failure или STOP до verdict приводит к inconclusive.
-- Добавлены тестовые ожидания для успешного, отклонённого и неопределённого verdict, включая provenance lineage.
-- PR #37 CI passed: push #53175551176 и PR #53175554927; Python 3.11–3.14, 465 unit tests на каждой версии, setup, diagnostics, platform detection и TUI smoke — success.
+- Coordinator создаёт гипотезу и verification branch только после фактического успешного executor result для шага с `requires_verification=true`.
+- Гипотеза и ветвь получают стабильные IDs, provenance реального agent execution / reasoning operations и русский durable link event.
+- Independent verifier переводит объекты в `supported`, `rejected` или `inconclusive`; workflow failure/STOP до verdict приводит к `inconclusive`, а не к фиктивному подтверждению.
+- Replay/recovery согласует durable workflow и hypothesis histories через существующие SQLite/DurableEventBus; отдельный runtime или база не добавлялись.
+- PR #37 CI: push #53175551176 и PR #53175554927 — Python 3.11–3.14, 465 unit tests per interpreter и bootstrap/doctor/platform/TUI smoke — success. Post-merge main CI #53189129843 также завершился success.
 
-Канонический HEAD main на момент начала ветки: `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
+Не объявлять P0 завершённым: остаются настоящие алгоритмические точки ветвления, branch-level evidence/pruning reasons, расширение recipes (domain restrictions, counterexamples, Horn goals/proof chains, graph bounds), bounded/inconclusive cases и STOP/verifier-disagreement tests.
+
+Текущий проверенный HEAD main: `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`.

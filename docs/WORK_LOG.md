@@ -377,3 +377,14 @@
 - Синхронизированы NEXT_TASK.md и PROJECT_STATE.md с фактическим main HEAD и текущей веткой.
 - Коммиты ветки на момент записи: HypothesisManager `0e877c31b8524e954b15cc7a0fff486fac5b8b39d0df494487a1a93150584c1a`; Coordinator `ef4aeb2e1cfc2c1536f6ef9715abbc241c72d8ea2215a238067085d37351f9a6`; Russian renderer `5f9961315e0ac0ed9c251fdcf5536a8596c26fd1c1188b2e73ad71ebd5256e97`; coordinator tests `16351a818e53d80d57a42c46266a69767069f817245039b9953a8ab0e79f601c`.
 - PR CI #53175554927 и push CI #53175551176 завершились success на Python 3.11–3.14; во всех четырёх jobs прошли 465 unit tests, setup, diagnostics, platform detection и TUI smoke. Исправления после первых неуспешных запусков: идемпотентная публикация workflow↔hypothesis link event и сохранение полей verifier в русском renderer.
+
+
+## 2027-01-01 — Синхронизация репозитория после PR #37
+
+- Повторно проверена каноническая ветка `main`: HEAD `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`. Post-merge Actions run #53189129843 завершился со статусом success.
+- Проверен полный список PR: до сверки открыты были только #21 и #22; после их закрытия список открытых PR пуст.
+- PR #22 закрыт как superseded. Строгая проверка Skill уже реализована в main: экспорт `REQUIRED_SKILL_SECTIONS`, команда `skills validate` с JSON-отчётом и ненулевым exit code при пропущенных разделах, отклонение ASCII control characters/DEL и тесты. Старые изменения не переносились поверх более новой реализации. Историческая matrix run #53146828397 была красной на Python 3.11–3.14.
+- PR #21 закрыт как superseded. Актуальный main уже содержит read-only `origin.desktop` adapters, capability reporting, CLI и тесты. Старая ветка дублировала и перезаписывала более новую модель/API; matrix run #53148389805 была красной на Python 3.11–3.14, включая два macOS degraded-snapshot теста.
+- История и ветки обоих PR сохранены. Возможные уникальные идеи #21 (пассивная проверка Wayland Portal / расширенные snapshot metadata) не потеряны и могут быть оценены отдельно после P0/P1; автоматического переноса непроверенного кода не делалось.
+- `docs/PROJECT_STATE.md`, `HANDOFF.md` и `docs/NEXT_TASK.md` синхронизированы с PR #37, текущим main HEAD и оставшимися P0 требованиями.
+- Следующая реализация по-прежнему P0: реальные algorithmic branch points, branch-level evidence/pruning reasons, расширение recipes и независимых verifier, bounded/inconclusive tests и STOP-at-each-handoff coverage. P2 Computer Control не повышается в приоритете.

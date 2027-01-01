@@ -33,7 +33,7 @@ ORIGIN — независимая русскоязычная система ра
 
 ## Текущий Git
 
-- Main HEAD: `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`.
+- Main HEAD (проверен 2027-01-01): `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`.
 - PR #23: продуктовые приоритеты — merged.
 - PR #24: поток жизненного цикла агента — merged.
 - PR #25: AgentCoordinator / multi-agent workflow v0 — merged.
@@ -43,8 +43,13 @@ ORIGIN — независимая русскоязычная система ра
 - PR #29: актуализация состояния и handoff — merged.
 - PR #30: Agent Planner & Explicit Approval Gate v0 — merged; PR/push/post-merge CI Python 3.11–3.14 success.
 - PR #32: Independent STOP & Workflow Cancellation v0 — squash-merged as `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`; PR CI `53161362632`, push CI `53161357760`, post-merge CI `53161505987` all success Python 3.11–3.14.
+- PR #35: deterministic typed reasoning recipe compiler and executor/verifier DAG support — merged in `7f679c3a73f1246dfd91dbf5d393b728dcb22e4db026986aa1437c083a912e04`.
+- PR #36: durable hypotheses/branches and Russian renderer — merged in `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
+- PR #37: integrated durable hypotheses with AgentCoordinator and independent verifier — merged; current main HEAD `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`; post-merge main CI `53189129843` succeeded.
 - PR #28 PR/push/post-merge CI: Python 3.11–3.14 success.
-- PR #21 desktop observation и PR #22 skill hardening остаются открытыми и не включены в main; проверяй актуальность и CI отдельно.
+- PR #21 desktop observation закрыт как superseded: актуальный main уже содержит `origin.desktop` read-only adapters, capability reporting, CLI и tests; старая ветка конфликтовала с более новым API и её CI `53148389805` завершился failure.
+- PR #22 Skill audit hardening закрыт как superseded: strict `skills validate`, `REQUIRED_SKILL_SECTIONS` и control-character/DEL validation уже находятся в main; старая ветка и её CI `53146828397` с неуспешной матрицей не переносились поверх актуальной реализации.
+- На 2027-01-01 открытых PR нет; ветки #21/#22 и их история сохранены.
 
 ## Текущее ядро агентов
 
