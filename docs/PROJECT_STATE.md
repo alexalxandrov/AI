@@ -68,7 +68,15 @@ Hard limits:
 | Skill analysis/integration pipeline | Planned PR #17 |
 | Kali X11 / Wayland / macOS Computer Control adapters | Planned PR #18 |
 
-## Текущая работа — Agent Runtime v0 (PR #16)\n\nBranch: `agent/gpt6/agent-runtime-v0`, based on final PR #15 head `c8ab167e5fafb7f3a1169bd8f3ec6116888dcc4d269f5cb8db2a543d19cbe337`. PR #15 remains open/unmerged; this is a documented stacked branch, not part of main.\n\nImplemented so far: active Agent Spec loading and version checks; typed invocation preparation via AgentFactory; explicit output binding map; existing ReasoningEngine execution and live event callback; output contract validation; durable VerificationRecord/ProvenanceRecord/EventRecord; deterministic execution identity and idempotent result replay; recovery path after Agent Runtime journal-write failure; same-instance execution serialization; fail-closed on active version changes. CLI command `main.py agents execute`. Tests are added; CI pending.\n\n## Реализовано в main — baseline + TUI\n\n## Текущая работа — Agent Factory v0
+## Текущая работа — Agent Runtime v0 (PR #16)
+
+Branch: `agent/gpt6/agent-runtime-v0`, based on final PR #15 head `c8ab167e5fafb7f3a1169bd8f3ec6116888dcc4d269f5cb8db2a543d19cbe337`. PR #15 remains open/unmerged; this is a documented stacked branch, not part of main.
+
+Implemented so far: active Agent Spec loading and version checks; typed invocation preparation via AgentFactory; explicit output binding map; existing ReasoningEngine execution and live event callback; output contract validation; durable VerificationRecord/ProvenanceRecord/EventRecord; deterministic execution identity and idempotent result replay; recovery path after Agent Runtime journal-write failure; same-instance execution serialization; fail-closed on active version changes. CLI command `main.py agents execute`. Tests are added; CI pending.
+
+## Реализовано в main — baseline + TUI
+
+## Текущая работа — Agent Factory v0
 
 Branch: `agent/gpt6/agent-factory-v0-main`.
 Base: main merge commit `a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323`.
