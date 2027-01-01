@@ -150,7 +150,7 @@ def run_suite(manifest: dict[str, Any]) -> ReasoningBenchmarkReport:
         )
         results.append(ReasoningBenchmarkCaseResult(
             item["case_id"], passed, deterministic, status, operation_count,
-            verification_count, verified, task_id, semantic if isinstance(semantic, str) else None,
+            verification_count, verified, task_id, None if status == "succeeded" else semantic,
         ))
     return ReasoningBenchmarkReport(
         manifest["benchmark_id"], manifest["format_version"],
