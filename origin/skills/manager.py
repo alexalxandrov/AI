@@ -529,12 +529,11 @@ class SkillManager:
         if not events:
             # Legacy inbox records may predate durable imports, but they must have
             # no journal or provenance artifacts. New imports fail closed on loss.
-            if (
-                durable_import
-                or provenance_records
-                or record.get("status", "pending_review") != "pending_review"
-                or transitions
-            ):
+            if durable_import:
+                raise SkillConflictError("Durable Skill import event is missing from the SQLite event journal.")
+            if provenance_records:
+                raise SkillConflictError("Skill provenance exists without its corresponding durable event history.")
+            if record.get("status", "pending_review") != "pending_review" or transitions:
                 raise SkillConflictError("Skill registry lifecycle state has no durable SQLite event history.")
             return
         has_import_event = events[0].event_type == "skill.imported"
