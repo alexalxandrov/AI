@@ -500,12 +500,14 @@ class SkillManager:
             version = record.get("version")
             digest = record.get("sha256")
             status = record.get("status", "pending_review")
+            durable_import = record.get("durable_import", False)
             stored_path = record.get("stored_path")
             if (
                 not isinstance(skill_id, str) or not _ID_RE.fullmatch(skill_id)
                 or not isinstance(version, str) or not _VERSION_RE.fullmatch(version)
                 or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
                 or not isinstance(status, str) or status not in _STATUS_TRANSITIONS
+                or not isinstance(durable_import, bool)
                 or not isinstance(stored_path, str) or not stored_path
             ):
                 raise SkillManagerError(f"Skill registry entry {index} имеет некорректные поля id/version/hash/status/path.")
