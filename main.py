@@ -16,6 +16,8 @@ from typing import Any
 
 from origin.core.reasoning import ReasoningEngine, ReasoningError, CapabilityRegistry
 from origin.core.storage import SQLiteStore
+from origin.core.task_runtime import TaskRuntime
+from origin.tui.reasoning_stream import StreamRenderer, render_graph, render_trace
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
@@ -371,6 +373,30 @@ def show_recent_events(root: Path = ROOT, limit: int = 12) -> None:
             print("[ошибка] Повреждённая строка журнала событий.")
 
 
+def _task_trace_text(store: SQLiteStore, task_id: str, *, details: bool = False) -> str:
+    runtime = TaskRuntime(store)
+    trace = runtime.get_trace(task_id)
+    operations = store.list_operations(task_id=task_id)
+    verifications = store.list_verifications(task_id=task_id)
+    provenance = []
+    if details:
+        pending = [identifier for operation in operations for identifier in operation.provenance_ids]
+        seen: set[str] = set()
+        while pending:
+            identifier = pending.pop()
+            if identifier in seen:
+                continue
+            seen.add(identifier)
+            record = store.get_provenance(identifier)
+            if record is not None:
+                provenance.append(record)
+                pending.extend(record.parent_ids)
+    return render_trace(
+        trace, operations, verifications, provenance,
+        include_provenance=details,
+    )
+
+
 def run_tui(root: Path = ROOT) -> int:
     setup(root)
     color = sys.stdout.isatty() and os.environ.get("TERM", "") != "dumb"
@@ -405,6 +431,13 @@ def run_tui(root: Path = ROOT) -> int:
             print(f"Путь проекта: {root}")
         elif command in {"trace", "трасса"}:
             show_recent_events(root)
+        elif command.startswith("trace ") or command.startswith("трасса "):
+            task_id = command.split(" ", 1)[1].strip()
+            try:
+                with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                    print(_task_trace_text(store, task_id))
+            except (ReasoningError, RuntimeError, ValueError) as exc:
+                print(f"Ошибка трассы: {exc}")
         elif command in {"skills", "скиллы"}:
             entries = list_skills(root)
             if not entries:
@@ -421,9 +454,13 @@ def run_tui(root: Path = ROOT) -> int:
             try:
                 request = json.loads(request_path.read_text(encoding="utf-8"))
                 with SQLiteStore(root / "data" / "origin.sqlite3") as store:
-                    def stream(item: Any) -> None:
-                        print(f"[{item.sequence:05d}] {item.event.event_type}: {item.event.message or ''}", flush=True)
-                    result = ReasoningEngine(store).execute(request, on_event=stream)
+                    renderer = StreamRenderer()
+                    result = ReasoningEngine(store).execute(request, on_event=renderer.render)
+                    for graph in store.list_task_graphs(result.task_id):
+                        print("\n".join(render_graph(
+                            graph, store.list_operations(task_id=result.task_id),
+                            store.list_verifications(task_id=result.task_id),
+                        )))
                 print(f"Задача: {result.task_id} | статус: {result.status.value}")
                 for node_id, output in result.outputs.items():
                     print(f"РЕЗУЛЬТАТ {node_id}: {json.dumps(output, ensure_ascii=False, indent=2)}")
@@ -457,6 +494,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("capabilities", help="показать зарегистрированные reasoning-механизмы")
     trace = sub.add_parser("trace", help="показать сохранённую трассу задачи")
     trace.add_argument("task_id")
+    trace.add_argument("--details", action="store_true", help="показать provenance и родительские связи")
     skills = sub.add_parser("skills", help="управление Markdown-скиллами")
     skills_sub = skills.add_subparsers(dest="skills_command", required=True)
     skills_import = skills_sub.add_parser("import", help="импортировать скилл в очередь проверки")
@@ -504,13 +542,7 @@ def main(argv: list[str] | None = None) -> int:
                 if task is None:
                     print("Задача не найдена.", file=sys.stderr)
                     return 2
-                print(f"Задача {task.task_id} | {task.status.value} | {task.task_type}")
-                for event in store.list_task_event_snapshots(args.task_id):
-                    print(f"[{event.sequence:05d}] {event.event.event_type}: {event.event.message or ''}")
-                for operation in store.list_operations(task_id=args.task_id):
-                    print(f"ОПЕРАЦИЯ {operation.node_id} | {operation.engine_id} | {operation.status.value} | sha256={operation.result_hash or '-'}")
-                for verification in store.list_verifications(task_id=args.task_id):
-                    print(f"ПРОВЕРКА {verification.subject_id} | {verification.status.value} | {verification.verifier}")
+                print(_task_trace_text(store, args.task_id, details=args.details))
             return 0
         except (ReasoningError, RuntimeError, ValueError) as exc:
             print(f"Ошибка трассы: {exc}", file=sys.stderr)
@@ -523,9 +555,13 @@ def main(argv: list[str] | None = None) -> int:
                 request_path = root / request_path
             request = json.loads(request_path.read_text(encoding="utf-8"))
             with SQLiteStore(root / "data" / "origin.sqlite3") as store:
-                def stream(item: Any) -> None:
-                    print(f"[{item.sequence:05d}] {item.event.event_type}: {item.event.message or ''}", flush=True)
-                result = ReasoningEngine(store).execute(request, on_event=stream)
+                renderer = StreamRenderer()
+                result = ReasoningEngine(store).execute(request, on_event=renderer.render)
+                for graph in store.list_task_graphs(result.task_id):
+                    print("\n".join(render_graph(
+                        graph, store.list_operations(task_id=result.task_id),
+                        store.list_verifications(task_id=result.task_id),
+                    )))
             print(f"Задача {result.task_id}: {result.status.value}")
             for node_id, output in result.outputs.items():
                 print(f"РЕЗУЛЬТАТ {node_id}: {json.dumps(output, ensure_ascii=False, indent=2)}")

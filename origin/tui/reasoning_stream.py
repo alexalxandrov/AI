@@ -1,0 +1,222 @@
+"""Compact Russian renderer for persisted ORIGIN events and reasoning DAGs.
+
+This module renders only supplied records. It does not infer or fabricate internal
+reasoning, progress, operation states, or verification results.
+"""
+from __future__ import annotations
+
+import errno
+import shutil
+import sys
+from datetime import timezone
+from typing import Any, Iterable, TextIO
+
+
+_EVENT_LABELS = {
+    "task.received": "ЗАДАЧА",
+    "task.graph_created": "ГРАФ",
+    "task.status_changed": "СТАТУС",
+    "reasoning.operation_started": "ЗАПУСК",
+    "reasoning.operation_failed": "ОШИБКА",
+    "reasoning.operation_blocked": "БЛОКИРОВКА",
+    "math.expression_evaluated": "РЕЗУЛЬТАТ",
+    "math.linear_equation_solved": "РЕЗУЛЬТАТ",
+    "logic.formula_classified": "РЕЗУЛЬТАТ",
+    "reasoning.horn_closure_computed": "РЕЗУЛЬТАТ",
+    "math.graph_path_searched": "РЕЗУЛЬТАТ",
+}
+
+
+_STATUS_LABELS = {
+    "queued": "ОЧЕРЕДЬ",
+    "running": "ВЫПОЛНЯЕТСЯ",
+    "succeeded": "УСПЕХ",
+    "failed": "ОШИБКА",
+    "blocked": "БЛОКИРОВКА",
+    "cancelled": "ОТМЕНА",
+    "planned": "ПЛАН",
+    "skipped": "ПРОПУСК",
+    "unverified": "НЕ ПРОВЕРЕНО",
+    "passed": "ПРОВЕРЕНО",
+    "not_run": "НЕ ЗАПУЩЕНА",
+    "inconclusive": "НЕОПРЕДЕЛЁННО",
+    "pruned": "ОТСЕЧЕНО",
+    "needs_review": "ТРЕБУЕТ ПРОВЕРКИ",
+}
+
+
+def _clean(value: Any) -> str:
+    """Remove control characters so event text cannot inject terminal commands."""
+    text = str(value)
+    return "".join(char if char.isprintable() else " " for char in text).strip()
+
+
+def _short_hash(value: Any) -> str:
+    if not isinstance(value, str) or not value:
+        return "-"
+    return value[:12]
+
+
+def _truncate(value: str, width: int) -> str:
+    if width < 8:
+        width = 8
+    if len(value) <= width:
+        return value
+    return value[: width - 1] + "…"
+
+
+def _timestamp(value: Any) -> str:
+    if hasattr(value, "astimezone"):
+        try:
+            return value.astimezone(timezone.utc).strftime("%H:%M:%S")
+        except (ValueError, OverflowError):
+            pass
+    return _clean(value)[:24] or "время неизвестно"
+
+
+def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
+    """Format one durable event using only its persisted fields."""
+    payload = dict(getattr(event, "payload", {}) or {})
+    event_type = _clean(getattr(event, "event_type", "event"))
+    label = _EVENT_LABELS.get(event_type, "СОБЫТИЕ")
+    short_type = event_type.rsplit(".", 1)[-1] if label != "СОБЫТИЕ" else event_type
+    parts = [f"[{sequence:05d} {_timestamp(getattr(event, 'occurred_at', '?'))}]",
+             f"[{label}]", short_type]
+    node_id = payload.get("node_id")
+    capability = payload.get("capability_id") or payload.get("capability")
+    version = payload.get("version") or payload.get("capability_version")
+    if node_id:
+        parts.append(f"узел={_clean(node_id)}")
+    if capability:
+        suffix = f"@{_clean(version)}" if version else ""
+        parts.append(f"механизм={_clean(capability)}{suffix}")
+    status = payload.get("operation_status")
+    if status:
+        parts.append(f"операция={_STATUS_LABELS.get(str(status), _clean(status))}")
+    verification_status = payload.get("verification_status")
+    if verification_status:
+        parts.append(f"проверка={_STATUS_LABELS.get(str(verification_status), _clean(verification_status))}")
+    input_hash = payload.get("input_sha256")
+    result_hash = payload.get("result_sha256")
+    if input_hash:
+        parts.append(f"вход={_short_hash(input_hash)[:8]}")
+    if result_hash:
+        parts.append(f"выход={_short_hash(result_hash)[:8]}")
+    message = _clean(getattr(event, "message", "") or "")
+    line = " ".join(parts)
+    if message:
+        line += " — " + message
+    return _truncate(line, width)
+
+
+class StreamRenderer:
+    """Synchronous event sink with bounded line width and broken-pipe tolerance."""
+
+    def __init__(self, stream: TextIO | None = None, *, width: int | None = None) -> None:
+        self.stream = stream if stream is not None else sys.stdout
+        if width is None:
+            width = 180
+        self.width = max(60, min(int(width), 180))
+        self.closed = False
+
+    def render(self, item: Any) -> None:
+        if self.closed:
+            return
+        line = format_event(item.sequence, item.event, width=self.width)
+        try:
+            self.stream.write(line + "\n")
+            self.stream.flush()
+        except BrokenPipeError:
+            self.closed = True
+        except OSError as exc:
+            if exc.errno == errno.EPIPE:
+                self.closed = True
+            else:
+                raise
+
+
+def _status(value: Any) -> str:
+    raw = getattr(value, "value", value)
+    return _STATUS_LABELS.get(str(raw), _clean(raw))
+
+
+def render_graph(
+    graph: Any,
+    operations: Iterable[Any] = (),
+    verifications: Iterable[Any] = (),
+    *,
+    width: int = 180,
+) -> list[str]:
+    """Render DAG nodes in deterministic topological order with real audit states."""
+    operation_by_node = {
+        item.node_id: item for item in operations if getattr(item, "node_id", None)
+    }
+    verification_by_id = {item.verification_id: item for item in verifications}
+    lines = [f"ГРАФ {graph.graph_id} | узлов: {len(graph.nodes)}"]
+    by_id = {node.node_id: node for node in graph.nodes}
+    for node_id in graph.topological_order():
+        node = by_id[node_id]
+        operation = operation_by_node.get(node_id)
+        operation_status = operation.status if operation is not None else node.status
+        capability = node.metadata.get("capability_id", node.node_type)
+        version = node.metadata.get("capability_version")
+        capability_text = f"{_clean(capability)}" + (f" v{_clean(version)}" if version else "")
+        dependencies = ", ".join(node.dependencies) if node.dependencies else "нет"
+        verification = None
+        if operation is not None:
+            for verification_id in operation.verification_ids:
+                verification = verification_by_id.get(verification_id)
+                if verification is not None:
+                    break
+        verification_text = _status(verification.status) if verification is not None else "НЕТ ЗАПИСИ"
+        line = (
+            f"  [{_status(operation_status)}] {node.node_id} | {capability_text} "
+            f"| зависит: {dependencies} | проверка: {verification_text}"
+        )
+        if operation is not None:
+            input_hash = _short_hash(operation.input_hashes[0]) if operation.input_hashes else "-"
+            result_hash = _short_hash(operation.result_hash)
+            line += f" | вход={input_hash} | результат={result_hash}"
+        lines.append(_truncate(line, width))
+    return lines
+
+
+def render_trace(
+    trace: Any,
+    operations: Iterable[Any] = (),
+    verifications: Iterable[Any] = (),
+    provenance: Iterable[Any] = (),
+    *,
+    include_provenance: bool = False,
+    width: int = 120,
+) -> str:
+    """Render a durable task trace, DAG and audit records without hidden reasoning."""
+    operations = tuple(operations)
+    verifications = tuple(verifications)
+    provenance = tuple(provenance)
+    lines = [
+        f"ЗАДАЧА {trace.task.task_id} | {_status(trace.task.status)} | тип={_clean(trace.task.task_type)}",
+        f"СОБЫТИЯ: {len(trace.events)} | ГРАФОВ: {len(trace.graphs)} | ОПЕРАЦИЙ: {len(operations)}",
+    ]
+    if trace.events:
+        lines.append("ЖУРНАЛ СОБЫТИЙ")
+        for stored in trace.events:
+            lines.append(format_event(stored.sequence, stored.event, width=width))
+    for graph in trace.graphs:
+        lines.extend(render_graph(graph, operations, verifications, width=width))
+    if include_provenance:
+        provenance_by_id = {item.provenance_id: item for item in provenance}
+        if operations:
+            lines.append("PROVENANCE")
+        for operation in operations:
+            for provenance_id in operation.provenance_ids:
+                record = provenance_by_id.get(provenance_id)
+                if record is None:
+                    lines.append(f"  {operation.node_id}: provenance {provenance_id} не найден")
+                    continue
+                parents = ", ".join(record.parent_ids) if record.parent_ids else "нет"
+                lines.append(
+                    f"  {operation.node_id}: {record.provenance_id} | источник={_clean(record.source)} "
+                    f"| метод={_clean(record.method or '-')} | родители={parents}"
+                )
+    return "\n".join(lines)

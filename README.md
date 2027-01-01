@@ -93,7 +93,7 @@ Kali Linux — основная Linux-среда разработки и пер�
 - ARCHITECTURE.md — архитектура.
 - MATH_SYMBOLIC_BASELINE.md, SIMPLE_EQUATIONS_V0.md, PROPOSITIONAL_LOGIC_V0.md EXPLICIT_RULE_DEDUCTION_V0.md и GRAPH_PATH_SEARCH_V0.md и REASONING_INTEGRATION_V0.md — математика, уравнения, логика, дедукция, графовый поиск и интегрированный reasoning.
 - REASONING_PROTOCOL.md — протокол рассуждения.
-- TUI_SPEC.md — спецификация TUI.
+- TUI_SPEC.md — спецификация TUI.\n- REASONING_STREAM_TUI_V0.md — фактический контракт renderer для durable reasoning events и DAG.
 - ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.
 - SKILL_LIFECYCLE.md — жизненный цикл Skills.
 - AUTONOMY_MODEL.md — автономность и самоулучшение.

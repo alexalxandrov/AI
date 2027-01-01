@@ -67,7 +67,7 @@
 - Любой значимый результат должен иметь input/result hash, capability/version, verifier, provenance и durable trace.
 - Не подключать LLM, внешние API, чужие веса, shell execution или динамический исполняемый код в reasoning runtime.
 
-## Завершение работы
+## Реальный reasoning stream\n\n- Общий renderer находится в origin/tui/reasoning_stream.py; он отображает только EventRecord, TaskGraph, OperationRecord, VerificationRecord и provenance из SQLite.\n- Не выводить скрытые мысли, не синтезировать прогресс и не приписывать отсутствующим записям статус.\n- Live callback синхронный в v0; non-TTY — plain text, long messages truncate, terminal control characters sanitize, broken pipe не должен прерывать вычисление.\n\n## Завершение работы
 
 В отчёте указать: что сделано, что не сделано, файлы, команды тестов и результат, ветку/коммит/PR и оставшиеся риски. Следующему агенту не должно требоваться восстановление контекста из чата.
 
