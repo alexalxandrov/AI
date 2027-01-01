@@ -79,9 +79,13 @@ See `docs/AGENT_RUNTIME_V0.md` and the example inputs/operations/bindings above.
 
 TUI показывает реальные операции, ветви поиска, статусы проверки и происхождение результатов. Он не имитирует скрытые рассуждения.
 
-## Computer Control
+## Desktop observation v0
 
-Целевой охват первой линейки: Kali Linux X11, Kali Linux Wayland и macOS. Для каждой среды предусмотрен отдельный нативный адаптер. На Wayland применяются штатные portal-механизмы, на macOS — системные Accessibility/ScreenCapture permissions. Управление выключено по умолчанию и начнётся с read-only диагностики.
+    python main.py desktop capabilities
+    python main.py desktop observe
+
+Typed read-only adapters report the actual status of window listing, accessibility and capture capability on Kali X11, Kali Wayland and macOS. Optional native libraries are not installed automatically; missing interfaces are reported honestly. Wayland portal and macOS TCC checks are passive and do not trigger permission dialogs. Click, keyboard, text entry and window focus mutations remain `disabled_by_policy`. See `docs/DESKTOP_OBSERVATION_V0.md`.
+
 
 ## Межагентная передача
 
