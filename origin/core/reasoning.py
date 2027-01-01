@@ -227,11 +227,51 @@ def validate_request(request: Any, registry: CapabilityRegistry | None = None) -
         parsed.append({"node_id": node_id, "capability": capability,
                        "arguments": arguments, "depends_on": tuple(dependencies)})
         seen.add(node_id)
+    by_id = {item["node_id"]: item for item in parsed}
+    indegree = {item["node_id"]: len(item["depends_on"]) for item in parsed}
+    dependents = {item["node_id"]: [] for item in parsed}
     for item in parsed:
         missing = set(item["depends_on"]) - seen
         if missing:
             raise ReasoningRequestError(f"Узел {item['node_id']} зависит от отсутствующих узлов: {sorted(missing)}.")
-    # TaskGraph performs authoritative cycle validation after typed nodes are built.
+        for dependency in item["depends_on"]:
+            dependents[dependency].append(item["node_id"])
+    ready = [item["node_id"] for item in parsed if indegree[item["node_id"]] == 0]
+    visited = 0
+    while ready:
+        current = ready.pop(0)
+        visited += 1
+        for dependent in dependents[current]:
+            indegree[dependent] -= 1
+            if indegree[dependent] == 0:
+                ready.append(dependent)
+    if visited != len(parsed):
+        raise ReasoningRequestError("Зависимости операций содержат цикл.")
+    # Validate all statically available argument shapes before creating a durable task.
+    for item in parsed:
+        if not _reference_sources(item["arguments"]):
+            arguments = _validate_arguments(item["capability"], item["arguments"])
+            if item["capability"].capability_id == "logic.horn_deduction":
+                for fact in arguments["facts"]:
+                    _atom(fact, "fact")
+                for index, raw_rule in enumerate(arguments["rules"]):
+                    rule_data = _require_object(raw_rule, f"rules[{index}]")
+                    _check_fields(rule_data, ("rule_id", "premises", "conclusion"), (), f"rules[{index}]")
+                    if not isinstance(rule_data["premises"], list):
+                        raise ReasoningRequestError(f"rules[{index}].premises должен быть массивом.")
+                    Rule(rule_data["rule_id"], tuple(_atom(x, "premise") for x in rule_data["premises"]),
+                         _atom(rule_data["conclusion"], "conclusion"))
+            elif item["capability"].capability_id == "graph.shortest_path":
+                graph_data = _require_object(arguments["graph"], "graph")
+                _check_fields(graph_data, ("nodes", "edges", "directed"), (), "graph")
+                if not isinstance(graph_data["nodes"], list) or not isinstance(graph_data["edges"], list):
+                    raise ReasoningRequestError("graph.nodes и graph.edges должны быть массивами.")
+                static_edges = []
+                for index, edge_data in enumerate(graph_data["edges"]):
+                    edge = _require_object(edge_data, f"graph.edges[{index}]")
+                    _check_fields(edge, ("edge_id", "source", "target"), ("weight",), f"graph.edges[{index}]")
+                    static_edges.append(Edge(edge["edge_id"], edge["source"], edge["target"], edge.get("weight")))
+                Graph(tuple(graph_data["nodes"]), tuple(static_edges), graph_data["directed"])
     return {"request_id": data.get("request_id"), "title": data.get("title", "Задача ORIGIN"),
             "operations": tuple(parsed)}
 
