@@ -60,6 +60,8 @@ class AgentWorkflowStepResult:
     output_sha256: str | None
     verification_status: str | None
     verification_independent: bool | None = None
+    role: str = "executor"
+    verifies: str | None = None
     depends_on: tuple[str, ...] = ()
     error: str | None = None
 
@@ -74,6 +76,8 @@ class AgentWorkflowStepResult:
             "output_sha256": self.output_sha256,
             "verification_status": self.verification_status,
             "verification_independent": self.verification_independent,
+            "role": self.role,
+            "verifies": self.verifies,
             "depends_on": list(self.depends_on),
             "error": self.error,
         }
@@ -378,6 +382,7 @@ class AgentCoordinator:
         *,
         task_id: str | None = None,
         provenance: ProvenanceRecord | None = None,
+        verification: VerificationRecord | None = None,
         on_event: Callable[[StreamEvent], None] | None = None,
     ) -> EventRecord:
         event = EventRecord(
@@ -394,6 +399,8 @@ class AgentCoordinator:
         with self.store.transaction():
             if provenance is not None:
                 self.store.save_provenance(provenance)
+            if verification is not None:
+                self.store.save_verification(verification)
             receipt = self.events.publish(event)
         if on_event is not None:
             on_event(StreamEvent(receipt.sequence, event))
@@ -412,6 +419,8 @@ class AgentCoordinator:
             output_sha256=payload.get("output_sha256"),
             verification_status=payload.get("verification_status"),
             verification_independent=payload.get("verification_independent"),
+            role=payload.get("role", "executor"),
+            verifies=payload.get("verifies"),
             depends_on=tuple(payload.get("depends_on", ())),
             error=payload.get("error"),
         )
@@ -420,13 +429,31 @@ class AgentCoordinator:
         self, workflow_id: str, plan_sha256: str, events: tuple[EventRecord, ...],
         terminal: EventRecord,
     ) -> AgentWorkflowResult:
-        steps = tuple(
+        step_results = [
             self._step_result(event)
             for event in events
             if event.event_type in {
                 "agent.workflow_step_completed", "agent.workflow_step_failed",
             }
-        )
+        ]
+        for event in events:
+            if event.event_type not in {
+                "agent.workflow_verification_completed",
+                "agent.workflow_verification_failed",
+                "agent.workflow_verification_inconclusive",
+            }:
+                continue
+            target_id = event.payload.get("target_step_id")
+            verdict = event.payload.get("verdict")
+            for index, step in enumerate(step_results):
+                if step.step_id == target_id:
+                    step_results[index] = replace(
+                        step,
+                        verification_status=verdict,
+                        verification_independent=True,
+                    )
+                    break
+        steps = tuple(step_results)
         outputs = {
             step.step_id: dict(step.output)
             for step in steps if step.status == "succeeded" and step.output is not None
