@@ -277,7 +277,8 @@ class AgentFactoryTests(unittest.TestCase):
         self.assertEqual(report["passed_suites"], 6)
         self.assertTrue(report["success"])
         self.assertTrue(all(item["total"] > 0 for item in report["suites"]))
-\n
+
+
     def test_active_agent_prepares_only_declared_typed_capabilities_with_input_bindings(self):
         candidate = self.factory.create_candidate(spec())
         with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
