@@ -110,8 +110,13 @@ class GraphSearchTests(unittest.TestCase):
         graph = Graph(("a", "b"), (Edge("e", "a", "b"),))
         with self.assertRaises(GraphSearchLimitError):
             search_path(graph, "a", "b", limits=GraphSearchLimits(max_nodes=1))
+        with self.assertRaises(ValueError):
+            GraphSearchLimits(max_expansions=0)
         with self.assertRaises(GraphSearchLimitError):
-            search_path(graph, "a", "b", limits=GraphSearchLimits(max_edges=1, max_expansions=0))
+            search_path(
+                Graph(("a", "b", "c"), (Edge("e1", "a", "b"), Edge("e2", "b", "c"))),
+                "a", "c", limits=GraphSearchLimits(max_edges=1),
+            )
 
 
 class GraphVerificationTests(unittest.TestCase):
