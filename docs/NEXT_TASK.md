@@ -1,7 +1,7 @@
 # Следующая задача ORIGIN
 
 Приоритет: P0.
-Текущая задача: PR #13 Reasoning Integration v0 — реализация добавлена; CI validation pending.
+Текущая задача: PR #13 Reasoning Integration v0 — реализован; CI run 53119464541 passed на Python 3.11–3.14, 310/310 тестов на Python 3.14.
 Ветка PR: agent/gpt6/reasoning-integration-v0, stacked base — точный HEAD PR #12. Не начинать эту работу от main и не сливать предыдущие PR автоматически.
 
 ## Реализованная последовательность baseline
@@ -29,7 +29,7 @@
 11. Russian CLI/TUI: capabilities, reason request.json, trace task_id, TUI commands возможности and выполнить request.json.
 12. Streaming shows actual persisted events with SQLite sequence numbers. No fabricated hidden chain-of-thought.
 13. Versioned benchmark 1.0.0 / suite 0.1.0 includes all five capabilities and dependency/reference execution; each case runs twice and semantic output is deterministic.
-14. CI Python 3.11–3.14 and setup/doctor/platform/TUI smoke tests must pass.
+14. CI PR run 53119464541 passed on Python 3.11–3.14; 310/310 tests on Python 3.14; setup, doctor, platform detection and TUI smoke passed in all four jobs.
 15. Update PROJECT_STATE, NEXT_TASK, WORK_LOG, README, AGENTS and HANDOFF with verified commit and CI run IDs.
 
 ## PR #13 operational commands
