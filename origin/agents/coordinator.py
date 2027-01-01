@@ -595,11 +595,21 @@ class AgentCoordinator:
             verdict = event.payload.get("verdict")
             for index, step in enumerate(step_results):
                 if step.step_id == target_id:
-                    step_results[index] = replace(
-                        step,
-                        verification_status=verdict,
-                        verification_independent=True,
-                    )
+                    if verdict == "passed":
+                        step_results[index] = replace(
+                            step,
+                            verification_status=verdict,
+                            verification_independent=True,
+                        )
+                    else:
+                        step_results[index] = replace(
+                            step,
+                            status="failed",
+                            output=None,
+                            verification_status=verdict,
+                            verification_independent=True,
+                            error=f"Independent verification {verdict}.",
+                        )
                     break
         steps = tuple(step_results)
         outputs = {
@@ -966,8 +976,26 @@ class AgentCoordinator:
                 output=output, output_sha256=output_sha256,
                 verification_status=result.verification_status.value,
                 verification_independent=verification_independent,
+                role=step["role"], verifies=step["verifies"],
                 depends_on=tuple(step["depends_on"]),
             )
+
+            # Persist an independent verdict before publishing the verifier step as
+            # completed. This ordering makes crash recovery deterministic: a durable
+            # verifier completion can never exist without its target verdict.
+            target_verdict = None
+            if step["role"] == "verifier":
+                target_step = by_id[step["verifies"]]
+                target_metadata = metadata.get(step["verifies"])
+                if target_metadata is None or step["verifies"] not in outputs:
+                    raise AgentWorkflowError(
+                        f"Verifier {step_id!r} has no completed target artifact to verify."
+                    )
+                target_verdict, _ = self._persist_verification(
+                    workflow_id, plan_sha256, step, target_step,
+                    pin, target_metadata, result, output, on_event=on_event,
+                )
+
             self._publish(
                 workflow_id, "agent.workflow_step_completed", step_id,
                 f"Подзадача {step_id}: агент {step['agent_id']} завершил работу; независимая проверка: {'да' if verification_independent else 'нет'}.",
@@ -981,6 +1009,50 @@ class AgentCoordinator:
             )
             outputs[step_id] = output
             step_results.append(completed)
+            metadata[step_id] = {
+                "output_sha256": output_sha256,
+                "agent_id": step["agent_id"],
+                "agent_version": pin["version"],
+                "candidate_id": pin["candidate_id"],
+                "spec_sha256": pin["spec_sha256"],
+                "execution_id": result.execution_id,
+                "task_id": result.task_id,
+                "capability_ids": pin["capability_ids"],
+            }
+
+            if step["role"] == "verifier":
+                target_id = step["verifies"]
+                target_index = next(
+                    (index for index, item in enumerate(step_results)
+                     if item.step_id == target_id),
+                    None,
+                )
+                if target_index is None:
+                    raise AgentWorkflowError(
+                        f"Verifier {step_id!r} completed without a target step result."
+                    )
+                if target_verdict == "passed":
+                    step_results[target_index] = replace(
+                        step_results[target_index],
+                        verification_status="passed",
+                        verification_independent=True,
+                    )
+                else:
+                    target_result = step_results[target_index]
+                    failed_target = replace(
+                        target_result,
+                        status="failed",
+                        output=None,
+                        verification_status=target_verdict,
+                        verification_independent=True,
+                        error=f"Independent verification {target_verdict}.",
+                    )
+                    step_results[target_index] = failed_target
+                    outputs.pop(target_id, None)
+                    return self._finish_failed(
+                        workflow_id, plan_sha256, normalized["title"],
+                        step_results, outputs, failed_target, on_event=on_event,
+                    )
 
         terminal_event = self._publish(
             workflow_id, "agent.workflow_completed", "complete",
