@@ -696,7 +696,8 @@ class AgentFactory:
             payload={
                 "candidate_id": candidate.candidate_id, "agent_id": candidate.spec.agent_id,
                 "version": candidate.spec.version, "status": candidate.status.value,
-                "spec_sha256": candidate.spec.spec_sha256, **payload,
+                "spec_sha256": candidate.spec.spec_sha256,
+                "candidate_snapshot": candidate.to_dict(), **payload,
             },
             provenance_ids=(provenance.provenance_id,),
         )
@@ -710,16 +711,39 @@ class AgentFactory:
 
     def _load(self, candidate_id: str) -> AgentCandidate:
         path = self._candidate_path(candidate_id)
-        if not path.is_file():
-            raise CandidateNotFoundError(f"Candidate {candidate_id!r} does not exist.")
-        return _candidate_from_dict(self._read_json(path))
+        # The append-only event journal is authoritative; JSON is a recoverable workspace snapshot.
+        events = self.store.list_events(correlation_id=candidate_id)
+        snapshot = next((
+            event.payload.get("candidate_snapshot")
+            for event in reversed(events)
+            if isinstance(event.payload.get("candidate_snapshot"), Mapping)
+        ), None)
+        if snapshot is None:
+            raise CandidateNotFoundError(f"Candidate {candidate_id!r} has no durable creation record.")
+        candidate = _candidate_from_dict(_thaw(snapshot))
+        if candidate.candidate_id != candidate_id:
+            raise AgentFactoryError("Durable candidate snapshot identity mismatch.")
+        try:
+            current = self._read_json(path)
+        except AgentFactoryError:
+            current = None
+        expected = candidate.to_dict()
+        if current != expected:
+            self._save(candidate)
+        return candidate
 
     def create_candidate(self, spec_data: Mapping[str, Any] | AgentSpec) -> AgentCandidate:
         spec = spec_data if isinstance(spec_data, AgentSpec) else _load_spec_from_data(spec_data)
         candidate_id = "candidate_" + spec.spec_sha256[:24]
         path = self._candidate_path(candidate_id)
-        if path.exists():
+        try:
             existing = self._load(candidate_id)
+        except CandidateNotFoundError:
+            # A file written before a crash but without a durable creation event is an orphan.
+            if path.is_file():
+                path.unlink()
+            existing = None
+        if existing is not None:
             if existing.spec != spec:
                 raise CandidateConflictError("Candidate hash collision or inconsistent stored spec.")
             return existing
@@ -744,14 +768,13 @@ class AgentFactory:
         return self._load(candidate_id)
 
     def list_candidates(self) -> tuple[AgentCandidate, ...]:
-        candidates: list[AgentCandidate] = []
-        if not self.candidates_dir.exists():
-            return ()
-        for directory in sorted(self.candidates_dir.iterdir(), key=lambda item: item.name):
-            if not directory.is_dir() or directory.is_symlink():
-                continue
-            candidates.append(self._load(directory.name))
-        return tuple(candidates)
+        created_events = self.store.list_events(event_type="agent.candidate_created")
+        candidate_ids = sorted({
+            event.payload.get("candidate_id")
+            for event in created_events
+            if isinstance(event.payload.get("candidate_id"), str)
+        })
+        return tuple(self._load(candidate_id) for candidate_id in candidate_ids)
 
     def _transition(
         self, candidate: AgentCandidate, target: CandidateStatus, *,
