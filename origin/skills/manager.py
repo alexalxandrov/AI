@@ -967,6 +967,8 @@ class SkillManager:
         expected_id = "skillcandidate_" + hashlib.sha256(
             (record["sha256"] + record["proposal_sha256"]).encode("utf-8")
         ).hexdigest()[:24]
+        proposal = self._verify_proposal_artifact(record)
+        snapshot = record.get("candidate")
         if (
             stored_sha != actual_sha
             or stored_sha != record.get("candidate_sha256")
@@ -977,6 +979,10 @@ class SkillManager:
             or candidate.get("skill_sha256") != record.get("sha256")
             or candidate.get("proposal_id") != record.get("proposal_id")
             or candidate.get("proposal_sha256") != record.get("proposal_sha256")
+            or candidate.get("capability_refs") != proposal.get("available_capabilities")
+            or candidate.get("sections") != record.get("analysis", {}).get("sections_present")
+            or not isinstance(snapshot, dict)
+            or _canonical(snapshot) != _canonical(candidate)
             or candidate.get("executable") is not False
             or candidate.get("tests_are_executed") is not False
             or candidate.get("artifact_type") != "declarative_skill_candidate"
@@ -1111,7 +1117,11 @@ class SkillManager:
         if manifest_existed:
             existing_manifest = self._read_json(manifest_path)
             expected_keys = ("skill_id", "version", "sha256", "candidate_id", "candidate_sha256")
-            if any(existing_manifest.get(key) != manifest.get(key) for key in expected_keys):
+            if (
+                any(existing_manifest.get(key) != manifest.get(key) for key in expected_keys)
+                or existing_manifest.get("executable") is not False
+                or existing_manifest.get("stored_path") != str(active_path.relative_to(self.root))
+            ):
                 raise SkillConflictError("Active Skill manifest conflicts with the approved candidate.")
             manifest = existing_manifest
         try:
