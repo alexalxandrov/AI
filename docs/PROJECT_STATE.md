@@ -86,3 +86,17 @@
 ## Следующая задача
 
 Расширение deterministic reasoning recipes и independent verifier coverage для equations, propositional logic, Horn deduction и graph search. Требования в [NEXT_TASK.md](NEXT_TASK.md).
+
+
+## P0 рабочая ветка — durable hypotheses/branches
+
+PR #36 открыт: [Add durable hypotheses and Russian reasoning branch stream](https://github.com/alexalxandrov/AI/pull/36). Это изменение пока не входит в канонический main.
+
+- В отдельном компоненте `origin.core.hypotheses.HypothesisManager` реализованы явные гипотезы и ветви, их lifecycle и event-sourced восстановление.
+- События append-only и сохраняются через существующий SQLite-backed DurableEventBus; provenance каждого перехода связан с предыдущим состоянием.
+- Русский renderer показывает создание гипотез/ветвей, условия, идентификаторы и статусы.
+- `TaskRuntime.get_trace` загружает provenance, на который ссылаются durable events.
+- Push CI #53171299724: success на Python 3.11–3.14; 465 unit tests на каждой версии, setup/doctor/platform/TUI smoke success.
+- Граница текущей реализации: Planner/recipes пока не создают гипотезы автоматически. Интеграция с реальными точками ветвления остаётся следующим P0, фиктивные ветви запрещены.
+
+Канонический HEAD main на момент этой записи: `7f679c3a73f1246dfd91dbf5d393b728dcb22e4db026986aa1437c083a912e04`.

@@ -350,3 +350,15 @@
 - PR #32 squash-merged: 2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6.
 - PR CI 53161362632, push CI 53161357760, post-merge main CI 53161505987: success Python 3.11–3.14; Python 3.14 — 449 tests.
 - Next: Deterministic Reasoning Recipes & Independent Verifier Coverage v0.
+
+
+## 2027-01-01 — Durable hypotheses and reasoning branches v0 (PR #36)
+
+- Создан `origin/core/hypotheses.py`: HypothesisManager, immutable read models, lifecycle validation и восстановление состояния из durable event history.
+- Гипотезы и ветви используют существующие TaskRuntime, SQLite-backed DurableEventBus и ProvenanceRecord; отдельная БД/schema migration не добавлялась.
+- Добавлены русские события создания и смены статуса гипотез/ветвей; renderer показывает ID, тезис/условие, статус и причину.
+- TaskRuntime trace теперь разрешает provenance, связанный с event records.
+- Добавлены тесты lifecycle, запрещённых переходов, изоляции между задачами, provenance и русского потока.
+- PR #36: https://github.com/alexalxandrov/AI/pull/36; branch commit `fa66abe928ca43d0bdcdd76dbd3cc23dd958f584ef6d216495b8548e7fc9c596`.
+- Push workflow #53171299724: success Python 3.11–3.14; 465 unit tests на каждой версии, bootstrap setup, doctor, platform detection и TUI smoke test — success.
+- Ограничение: recipes/Planner/Coordinator пока не интегрированы с HypothesisManager автоматически. Следующий P0 этап — привязать объекты к реальным точкам ветвления и агентным handoffs без имитации reasoning.
