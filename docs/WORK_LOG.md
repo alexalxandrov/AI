@@ -275,3 +275,27 @@
 - Added `main.py desktop status` and `main.py desktop observe`.
 - Input, window mutation and pixel capture remain disabled by policy. No permissions are requested and no package installation is performed.
 - Full CI validation is pending; mocks are used so CI does not need a graphical session.
+
+
+## 2027-01-01 — Продуктовые приоритеты закреплены (PR #23)
+- Добавлен `docs/PRIORITIES.md`: P0 — потоковое русскоязычное мышление и кооперация специализированных агентов; P1 — Agent Factory и собственное reasoning; P2 — Computer Control.
+- PR #23 merged: `6a61b846832a1af3e1ed5d0aa84606e76425865a816f7985a165823ec4f1e952`.
+- PR CI `53150613094`: success.
+
+## 2027-01-01 — Жизненный цикл агента в русском live stream (PR #24)
+- AgentRuntime теперь публикует durable `agent.execution_started` до запуска reasoning и terminal outcome после фиксации результата.
+- TUI отображает агент, версию, статус и output hash; ошибки также идут в live callback.
+- Сохранена идемпотентность повторного выполнения; проверены успешный и неуспешный потоки.
+- PR #24 merged: `5728af5941062b0946b22b1c39c2f9c8be922a185ae4660cc105a1e699c93bcb`.
+- PR CI `53151088253`: Python 3.11–3.14 success; post-merge main CI `53151177011`: success.
+
+## 2027-01-01 — Multi-agent workflow coordinator v0 (PR #25)
+- Добавлен bounded declarative DAG до 16 шагов с детерминированной топологической сортировкой и последовательным исполнением.
+- Добавлены явные зависимости и `$workflow_ref` для передачи outputs только от объявленных зависимостей.
+- В workflow start фиксируются активные agent versions, candidate IDs и spec SHA-256; изменение версии блокирует продолжение.
+- Реализованы durable workflow/step events, русский live stream, provenance handoff, idempotency и восстановление завершённых шагов.
+- Output contract validation явно не считается независимой проверкой (`verification_independent=false`).
+- Добавлен CLI `python main.py agents coordinate workflow.json` и `docs/AGENT_WORKFLOW_V0.md`.
+- PR #25 merged: `b8861a3f3c336ca8440f2d88f06b240d988e25176dd20f7a64008e26704e1cc9`.
+- PR CI `53152601341`: Python 3.11–3.14 success; push CI `53152594502`: success; post-merge main CI `53152735363`: success.
+- Next: Independent Agent Verification v0. See `docs/NEXT_TASK.md`.
