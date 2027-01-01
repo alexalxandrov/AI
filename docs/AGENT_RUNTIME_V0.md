@@ -73,3 +73,13 @@ CLI выводит реальные ReasoningEngine events, затем итог�
 - No shell/subprocess, filesystem/desktop permissions or Computer Control.
 - Нет LLM/pretrained weights/hidden model API/Gradient Descent/corpus training.
 - Runtime uses one process per project DB in v0; no cross-process locking/leases. Concurrent independent writers are outside the supported boundary.
+
+
+## Идемпотентность и последовательное исполнение
+
+- В одном экземпляре AgentRuntime invocation сериализуются локальной блокировкой. Параллельное выполнение reasoning DAG не включается.
+- Execution ID включает active spec hash, normalized inputs, typed operations, output bindings и title.
+- Одинаковый завершённый invocation возвращает сохранённый AgentExecutionResult; новый calculation не запускается.
+- Если ReasoningEngine уже завершил детерминированную задачу, но финальная Agent Runtime транзакция не записалась, повторное обращение использует replay существующей ReasoningEngine task и завершает agent-level audit.
+- Cross-process lease/lock не реализован; v0 предполагает один writer process на проектную SQLite DB.
+- Прерванная задача, оставшаяся в TaskStatus.RUNNING после аварийного завершения процесса, не возобновляется автоматически. Её durable trace остаётся доступным; runtime не выдаёт её за успех и не запускает её повторно под тем же task identity.
