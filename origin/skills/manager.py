@@ -597,6 +597,107 @@ class SkillManager:
         updated["updated_at"] = _now()
         return self._commit_record(record, updated, event_type=event_type, message=message, actor=actor)
 
+    def import_skill(self, source: str | Path, *, actor: str = "local_user") -> dict[str, Any]:
+        """Persist a new immutable Skill version and its durable import event."""
+        source_path = Path(source).expanduser()
+        if source_path.suffix.lower() != ".md" or not source_path.is_file():
+            raise SkillManagerError("Источник должен быть существующим Markdown-файлом (.md).")
+        try:
+            raw = source_path.read_bytes()
+        except OSError as exc:
+            raise SkillManagerError(f"Не удалось прочитать Markdown Skill: {exc}") from exc
+        if len(raw) > MAX_SKILL_BYTES:
+            raise SkillManagerError(f"Skill превышает лимит {MAX_SKILL_BYTES} байт.")
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise SkillManagerError("Markdown Skill должен быть в кодировке UTF-8.") from exc
+        parsed = parse_skill_markdown(content)
+        metadata = dict(parsed.metadata)
+        actor = _safe_text(actor, "actor", 128)
+        records = self._load_registry()
+        key = (metadata["id"], metadata["version"])
+        if any((item["id"], item["version"]) == key for item in records):
+            raise SkillConflictError(
+                f"Skill {metadata['id']}@{metadata['version']} уже импортирован; "
+                "версионированные записи неизменяемы."
+            )
+        digest = _sha256(raw)
+        stored_name = f"{metadata['id']}-{digest[:16]}.md"
+        target = self._safe_path(self.root / "skills" / "inbox" / stored_name)
+        if target.exists():
+            if target.read_bytes() != raw:
+                raise SkillConflictError("Inbox artifact path collision with different content.")
+            source_existed = True
+        else:
+            source_existed = False
+        now = _now()
+        record = {
+            "id": metadata["id"],
+            "name": metadata["name"],
+            "version": metadata["version"],
+            "description": metadata["description"],
+            "language": metadata.get("language"),
+            "compatibility": metadata.get("compatibility"),
+            "requested_capabilities": list(metadata["requested_capabilities"]),
+            "sha256": digest,
+            "source_filename": source_path.name,
+            "stored_path": str(target.relative_to(self.root)),
+            "status": "pending_review",
+            "imported_at": now,
+            "transitions": [],
+        }
+        registry_old = self.registry_path.read_bytes() if self.registry_path.exists() else None
+        new_registry = records + [record]
+        try:
+            if not source_existed:
+                self._atomic_write(target, raw)
+            self._atomic_json(self.registry_path, new_registry)
+            provenance = ProvenanceRecord(
+                subject_type="skill",
+                subject_id=f"{metadata['id']}@{metadata['version']}",
+                origin_type=ProvenanceType.IMPORTED_ARTIFACT,
+                source=f"user_markdown:{source_path.name}",
+                method="SkillManager.import_skill",
+                method_version=SKILL_FORMAT_VERSION,
+                artifact_sha256=digest,
+                details={
+                    "skill_id": metadata["id"],
+                    "version": metadata["version"],
+                    "requested_capabilities": list(metadata["requested_capabilities"]),
+                    "status": "pending_review",
+                },
+            )
+            event = EventRecord(
+                component="skill_manager",
+                event_type="skill.imported",
+                occurred_at=datetime.now(timezone.utc),
+                correlation_id=f"skill_{metadata['id']}_{metadata['version']}",
+                message="Markdown Skill импортирован в inbox и ожидает проверки; содержимое не исполнялось.",
+                payload={
+                    "skill_id": metadata["id"],
+                    "version": metadata["version"],
+                    "sha256": digest,
+                    "actor": actor,
+                    "status": "pending_review",
+                    "untrusted_content": True,
+                    "executed_content": False,
+                },
+                provenance_ids=(provenance.provenance_id,),
+            )
+            with self.store.transaction():
+                self.store.save_provenance(provenance)
+                receipt = self.events.publish(event)
+        except Exception:
+            if registry_old is None:
+                self.registry_path.unlink(missing_ok=True)
+            else:
+                self._atomic_write(self.registry_path, registry_old)
+            if not source_existed:
+                target.unlink(missing_ok=True)
+            raise
+        return {**record, "last_event_sequence": receipt.sequence}
+
     def list_skills(self) -> list[dict[str, Any]]:
         return self._load_registry()
 
