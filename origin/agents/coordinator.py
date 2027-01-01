@@ -10,7 +10,7 @@ import json
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
 from threading import RLock
@@ -19,7 +19,9 @@ from typing import Any, Callable
 from uuid import NAMESPACE_URL, uuid5
 
 from ..core.events import DurableEventBus
-from ..core.models import EventRecord, ProvenanceRecord, ProvenanceType
+from ..core.models import (
+    EventRecord, ProvenanceRecord, ProvenanceType, VerificationRecord, VerificationStatus,
+)
 from ..core.reasoning import StreamEvent
 from ..core.storage import SQLiteStore
 from .factory import AgentFactory, AgentFactoryError
@@ -58,6 +60,8 @@ class AgentWorkflowStepResult:
     output_sha256: str | None
     verification_status: str | None
     verification_independent: bool | None = None
+    role: str = "executor"
+    verifies: str | None = None
     depends_on: tuple[str, ...] = ()
     error: str | None = None
 
@@ -72,6 +76,8 @@ class AgentWorkflowStepResult:
             "output_sha256": self.output_sha256,
             "verification_status": self.verification_status,
             "verification_independent": self.verification_independent,
+            "role": self.role,
+            "verifies": self.verifies,
             "depends_on": list(self.depends_on),
             "error": self.error,
         }
@@ -170,6 +176,13 @@ def _validate_references(value: Any, *, step_id: str, dependencies: set[str]) ->
                     isinstance(part, bool) or not isinstance(part, int) or part < 0
                 ):
                     raise AgentWorkflowError("Workflow reference path items must be object keys or non-negative indexes.")
+            if path and path[0] == "$meta":
+                allowed_meta = {
+                    "output_sha256", "agent_id", "agent_version", "candidate_id",
+                    "spec_sha256", "execution_id", "task_id", "capability_ids",
+                }
+                if len(path) != 2 or path[1] not in allowed_meta:
+                    raise AgentWorkflowError("Workflow $meta references require one supported metadata key.")
             return
         for item in value.values():
             _validate_references(item, step_id=step_id, dependencies=dependencies)
@@ -178,7 +191,11 @@ def _validate_references(value: Any, *, step_id: str, dependencies: set[str]) ->
             _validate_references(item, step_id=step_id, dependencies=dependencies)
 
 
-def _resolve_references(value: Any, outputs: Mapping[str, Mapping[str, Any]]) -> Any:
+def _resolve_references(
+    value: Any,
+    outputs: Mapping[str, Mapping[str, Any]],
+    metadata: Mapping[str, Mapping[str, Any]],
+) -> Any:
     if isinstance(value, Mapping):
         if "$workflow_ref" in value:
             reference = value["$workflow_ref"]
@@ -186,8 +203,15 @@ def _resolve_references(value: Any, outputs: Mapping[str, Mapping[str, Any]]) ->
                 raise AgentWorkflowError(
                     f"Workflow dependency {reference!r} has no completed output to pass downstream."
                 )
-            current: Any = outputs[reference]
-            for part in value["path"]:
+            path = value["path"]
+            if path and path[0] == "$meta":
+                if reference not in metadata:
+                    raise AgentWorkflowError(f"Workflow metadata for dependency {reference!r} is unavailable.")
+                current: Any = metadata[reference]
+                path = path[1:]
+            else:
+                current = outputs[reference]
+            for part in path:
                 if isinstance(current, Mapping) and isinstance(part, str) and part in current:
                     current = current[part]
                 elif isinstance(current, (list, tuple)) and isinstance(part, int) and not isinstance(part, bool) and 0 <= part < len(current):
@@ -197,9 +221,9 @@ def _resolve_references(value: Any, outputs: Mapping[str, Mapping[str, Any]]) ->
                         f"Cannot resolve workflow reference {reference!r} at path {value['path']!r}."
                     )
             return _clone_json(current)
-        return {key: _resolve_references(item, outputs) for key, item in value.items()}
+        return {key: _resolve_references(item, outputs, metadata) for key, item in value.items()}
     if isinstance(value, list):
-        return [_resolve_references(item, outputs) for item in value]
+        return [_resolve_references(item, outputs, metadata) for item in value]
     return value
 
 
@@ -221,7 +245,10 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
     for index, raw_step in enumerate(raw_steps):
         if not isinstance(raw_step, Mapping):
             raise AgentWorkflowError(f"steps[{index}] must be an object.")
-        if set(raw_step) - {"step_id", "agent_id", "inputs", "operations", "output_bindings", "depends_on"}:
+        if set(raw_step) - {
+            "step_id", "agent_id", "inputs", "operations", "output_bindings",
+            "depends_on", "role", "verifies", "requires_verification",
+        }:
             raise AgentWorkflowError(f"steps[{index}] contains unsupported fields.")
         required = {"step_id", "agent_id", "inputs", "operations", "output_bindings"}
         if not required.issubset(raw_step):
@@ -244,8 +271,24 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
         dependencies = [_identifier(item, f"steps.{step_id}.depends_on") for item in dependencies]
         if len(set(dependencies)) != len(dependencies) or step_id in dependencies:
             raise AgentWorkflowError(f"Step {step_id!r} has duplicate or self dependencies.")
+        role = step.get("role", "executor")
+        if not isinstance(role, str) or role not in {"executor", "verifier"}:
+            raise AgentWorkflowError(f"Step {step_id!r} role must be executor or verifier.")
+        requires_verification = step.get("requires_verification", False)
+        if not isinstance(requires_verification, bool):
+            raise AgentWorkflowError(f"Step {step_id!r} requires_verification must be boolean.")
+        verifies = step.get("verifies")
+        if role == "verifier":
+            verifies = _identifier(verifies, f"steps.{step_id}.verifies")
+            if requires_verification:
+                raise AgentWorkflowError("Verifier steps cannot require verification of their own output.")
+        elif verifies is not None:
+            raise AgentWorkflowError(f"Executor step {step_id!r} cannot set verifies.")
         step["step_id"] = step_id
         step["agent_id"] = agent_id
+        step["role"] = role
+        step["verifies"] = verifies
+        step["requires_verification"] = requires_verification
         step["depends_on"] = dependencies
         step["inputs"] = _clone_json(step["inputs"])
         step["operations"] = _clone_json(step["operations"])
@@ -259,6 +302,35 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
             raise AgentWorkflowError(
                 f"Step {step['step_id']!r} depends on unknown steps: {', '.join(sorted(unknown))}."
             )
+    by_id = {step["step_id"]: step for step in steps}
+    verifier_for: dict[str, str] = {}
+    for step in steps:
+        if step["role"] != "verifier":
+            continue
+        target_id = step["verifies"]
+        target = by_id.get(target_id)
+        if target is None or target["role"] != "executor":
+            raise AgentWorkflowError(f"Verifier {step['step_id']!r} must verify an existing executor step.")
+        if target_id not in step["depends_on"]:
+            raise AgentWorkflowError(f"Verifier {step['step_id']!r} must depend on its target step.")
+        if not target["requires_verification"]:
+            raise AgentWorkflowError(f"Target step {target_id!r} must set requires_verification=true.")
+        if target_id in verifier_for:
+            raise AgentWorkflowError(f"Executor step {target_id!r} has more than one verifier.")
+        verifier_for[target_id] = step["step_id"]
+    for step in steps:
+        if step["role"] == "executor" and step["requires_verification"] and step["step_id"] not in verifier_for:
+            raise AgentWorkflowError(
+                f"Executor step {step['step_id']!r} requires an independent verifier step."
+            )
+        if step["role"] != "verifier":
+            for dependency in step["depends_on"]:
+                verifier_id = verifier_for.get(dependency)
+                if verifier_id is not None and verifier_id not in step["depends_on"]:
+                    raise AgentWorkflowError(
+                        f"Step {step['step_id']!r} must also depend on verifier {verifier_id!r}."
+                    )
+
     remaining = {step["step_id"]: step for step in steps}
     ordered: list[dict[str, Any]] = []
     completed: set[str] = set()
@@ -310,6 +382,7 @@ class AgentCoordinator:
         *,
         task_id: str | None = None,
         provenance: ProvenanceRecord | None = None,
+        verification: VerificationRecord | None = None,
         on_event: Callable[[StreamEvent], None] | None = None,
     ) -> EventRecord:
         event = EventRecord(
@@ -326,6 +399,8 @@ class AgentCoordinator:
         with self.store.transaction():
             if provenance is not None:
                 self.store.save_provenance(provenance)
+            if verification is not None:
+                self.store.save_verification(verification)
             receipt = self.events.publish(event)
         if on_event is not None:
             on_event(StreamEvent(receipt.sequence, event))
@@ -344,21 +419,189 @@ class AgentCoordinator:
             output_sha256=payload.get("output_sha256"),
             verification_status=payload.get("verification_status"),
             verification_independent=payload.get("verification_independent"),
+            role=payload.get("role", "executor"),
+            verifies=payload.get("verifies"),
             depends_on=tuple(payload.get("depends_on", ())),
             error=payload.get("error"),
         )
+
+    def _persist_verification(
+        self,
+        workflow_id: str,
+        plan_sha256: str,
+        verifier_step: Mapping[str, Any],
+        target_step: Mapping[str, Any],
+        verifier_pin: Mapping[str, Any],
+        target_metadata: Mapping[str, Any],
+        verifier_result: AgentExecutionResult,
+        verifier_output: Mapping[str, Any],
+        *,
+        on_event: Callable[[StreamEvent], None] | None,
+    ) -> tuple[str, VerificationStatus]:
+        existing_event = next(
+            (
+                event for event in self.store.list_events(correlation_id=workflow_id)
+                if event.event_type in {
+                    "agent.workflow_verification_completed",
+                    "agent.workflow_verification_failed",
+                    "agent.workflow_verification_inconclusive",
+                }
+                and event.payload.get("target_step_id") == target_step["step_id"]
+                and event.payload.get("verifier_step_id") == verifier_step["step_id"]
+            ),
+            None,
+        )
+        if existing_event is not None:
+            return existing_event.payload["verdict"], VerificationStatus(
+                existing_event.payload["verification_status"]
+            )
+        verdict = verifier_output.get("verdict")
+        checked_hash = verifier_output.get("checked_output_sha256")
+        evidence = verifier_output.get("evidence")
+        method_id = verifier_output.get("method_id")
+        if verdict not in {"passed", "failed", "inconclusive"}:
+            raise AgentWorkflowError("Verifier output verdict must be passed, failed or inconclusive.")
+        if checked_hash != target_metadata.get("output_sha256"):
+            raise AgentWorkflowError("Verifier checked_output_sha256 does not match the target artifact.")
+        if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 4096:
+            raise AgentWorkflowError("Verifier evidence must be a non-empty string of at most 4096 characters.")
+        if not isinstance(method_id, str) or not method_id.strip() or len(method_id) > 128:
+            raise AgentWorkflowError("Verifier method_id must be a non-empty string of at most 128 characters.")
+
+        status = {
+            "passed": VerificationStatus.PASSED,
+            "failed": VerificationStatus.FAILED,
+            "inconclusive": VerificationStatus.INCONCLUSIVE,
+        }[verdict]
+        target_step_id = target_step["step_id"]
+        target_subject_id = _stable_id("step_subject", f"{workflow_id}:{target_step_id}")
+        verification_id = _stable_id("verification", f"{workflow_id}:{target_step_id}")
+        verifier_output_sha256 = _digest(verifier_output)
+        target_provenance = self.store.list_provenance(
+            subject_type="agent_workflow_step", subject_id=target_subject_id,
+        )
+        verifier_provenance = self.store.list_provenance(
+            subject_type="agent_execution", subject_id=verifier_result.execution_id,
+        )
+        parent_ids = []
+        if target_provenance:
+            parent_ids.append(target_provenance[-1].provenance_id)
+        if verifier_provenance:
+            parent_ids.append(verifier_provenance[-1].provenance_id)
+        provenance = ProvenanceRecord(
+            subject_type="agent_workflow_verification",
+            subject_id=_stable_id("verification_subject", f"{workflow_id}:{target_step_id}"),
+            origin_type=ProvenanceType.DERIVED_VALUE,
+            source=f"workflow_step:{workflow_id}:{target_step_id}",
+            provenance_id=_stable_id("verification_provenance", f"{workflow_id}:{target_step_id}"),
+            method="AgentCoordinator.verify",
+            method_version=AGENT_COORDINATOR_VERSION,
+            parent_ids=tuple(parent_ids),
+            artifact_sha256=verifier_output_sha256,
+            details={
+                "workflow_id": workflow_id,
+                "plan_sha256": plan_sha256,
+                "target_step_id": target_step_id,
+                "target_output_sha256": checked_hash,
+                "verifier_step_id": verifier_step["step_id"],
+                "verifier_agent_id": verifier_step["agent_id"],
+                "verifier_agent_version": verifier_pin["version"],
+                "method_id": method_id,
+                "verdict": verdict,
+            },
+            created_at=_now(),
+        )
+        verification = VerificationRecord(
+            subject_type="agent_workflow_step",
+            subject_id=target_subject_id,
+            verifier=f"{verifier_step['agent_id']}@{verifier_pin['version']}",
+            method=method_id,
+            verification_id=verification_id,
+            status=status,
+            task_id=verifier_result.task_id,
+            independent=True,
+            evidence=(
+                f"target_output_sha256:{checked_hash}",
+                f"verifier_output_sha256:{verifier_output_sha256}",
+                evidence,
+            ),
+            details={
+                "workflow_id": workflow_id,
+                "target_step_id": target_step_id,
+                "target_agent_id": target_step["agent_id"],
+                "target_agent_version": target_metadata["agent_version"],
+                "target_execution_id": target_metadata["execution_id"],
+                "verifier_step_id": verifier_step["step_id"],
+                "verifier_agent_id": verifier_step["agent_id"],
+                "verifier_agent_version": verifier_pin["version"],
+                "method_id": method_id,
+                "verdict": verdict,
+                "checked_output_sha256": checked_hash,
+            },
+            checked_at=_now(),
+        )
+        event_type = {
+            "passed": "agent.workflow_verification_completed",
+            "failed": "agent.workflow_verification_failed",
+            "inconclusive": "agent.workflow_verification_inconclusive",
+        }[verdict]
+        self._publish(
+            workflow_id, event_type, target_step_id,
+            f"Независимая проверка {target_step_id}: {verdict} ({verifier_step['agent_id']}).",
+            {
+                "workflow_id": workflow_id,
+                "plan_sha256": plan_sha256,
+                "target_step_id": target_step_id,
+                "verifier_step_id": verifier_step["step_id"],
+                "verifier_agent_id": verifier_step["agent_id"],
+                "verifier_agent_version": verifier_pin["version"],
+                "verdict": verdict,
+                "verification_status": status.value,
+                "independent": True,
+                "checked_output_sha256": checked_hash,
+                "verifier_output_sha256": verifier_output_sha256,
+                "method_id": method_id,
+                "evidence": evidence,
+                "verification_id": verification_id,
+                "target_execution_id": target_metadata["execution_id"],
+                "verifier_execution_id": verifier_result.execution_id,
+            },
+            task_id=verifier_result.task_id,
+            provenance=provenance,
+            verification=verification,
+            on_event=on_event,
+        )
+        return verdict, status
 
     def _restore_terminal(
         self, workflow_id: str, plan_sha256: str, events: tuple[EventRecord, ...],
         terminal: EventRecord,
     ) -> AgentWorkflowResult:
-        steps = tuple(
+        step_results = [
             self._step_result(event)
             for event in events
             if event.event_type in {
                 "agent.workflow_step_completed", "agent.workflow_step_failed",
             }
-        )
+        ]
+        for event in events:
+            if event.event_type not in {
+                "agent.workflow_verification_completed",
+                "agent.workflow_verification_failed",
+                "agent.workflow_verification_inconclusive",
+            }:
+                continue
+            target_id = event.payload.get("target_step_id")
+            verdict = event.payload.get("verdict")
+            for index, step in enumerate(step_results):
+                if step.step_id == target_id:
+                    step_results[index] = replace(
+                        step,
+                        verification_status=verdict,
+                        verification_independent=True,
+                    )
+                    break
+        steps = tuple(step_results)
         outputs = {
             step.step_id: dict(step.output)
             for step in steps if step.status == "succeeded" and step.output is not None
@@ -407,7 +650,7 @@ class AgentCoordinator:
             None,
         )
         if started_record is None:
-            agent_pins: dict[str, dict[str, str]] = {}
+            agent_pins: dict[str, dict[str, Any]] = {}
             for step in ordered_steps:
                 agent_id = step["agent_id"]
                 if agent_id in agent_pins:
@@ -419,7 +662,26 @@ class AgentCoordinator:
                     "candidate_id": active["pointer"]["candidate_id"],
                     "version": active["pointer"]["version"],
                     "spec_sha256": active["artifact"]["spec_sha256"],
+                    "capability_ids": sorted(
+                        item["capability_id"] for item in active["artifact"]["spec"]["capabilities"]
+                    ),
                 }
+            by_id = {step["step_id"]: step for step in ordered_steps}
+            for verifier_step in ordered_steps:
+                if verifier_step["role"] != "verifier":
+                    continue
+                target_step = by_id[verifier_step["verifies"]]
+                target_pin = agent_pins[target_step["agent_id"]]
+                verifier_pin = agent_pins[verifier_step["agent_id"]]
+                if (
+                    verifier_step["agent_id"] == target_step["agent_id"]
+                    or verifier_pin["candidate_id"] == target_pin["candidate_id"]
+                    or verifier_pin["spec_sha256"] == target_pin["spec_sha256"]
+                    or not set(verifier_pin["capability_ids"]).isdisjoint(target_pin["capability_ids"])
+                ):
+                    raise AgentWorkflowError(
+                        f"Verifier {verifier_step['step_id']!r} must use a distinct agent and disjoint capability set."
+                    )
             self._publish(
                 workflow_id, "agent.workflow_started", "start",
                 f"Координатор: начат сценарий «{normalized['title']}».",
@@ -437,7 +699,23 @@ class AgentCoordinator:
                 raise AgentWorkflowError("Stored workflow start event has no valid agent version pins.")
 
         outputs: dict[str, dict[str, Any]] = {}
+        metadata: dict[str, dict[str, Any]] = {}
         step_results: list[AgentWorkflowStepResult] = []
+        verified_targets = {
+            event.payload.get("target_step_id")
+            for event in prior_events
+            if event.event_type == "agent.workflow_verification_completed"
+        }
+        verification_events = {
+            event.payload.get("target_step_id"): event
+            for event in prior_events
+            if event.event_type in {
+                "agent.workflow_verification_completed",
+                "agent.workflow_verification_failed",
+                "agent.workflow_verification_inconclusive",
+            }
+        }
+        by_id = {step["step_id"]: step for step in ordered_steps}
         for step in ordered_steps:
             step_id = step["step_id"]
             existing_step = next(
@@ -448,9 +726,38 @@ class AgentCoordinator:
             )
             if existing_step is not None:
                 restored = self._step_result(existing_step)
+                if step["role"] == "executor":
+                    verification_event = verification_events.get(step_id)
+                    if verification_event is not None:
+                        restored = replace(
+                            restored,
+                            verification_status=verification_event.payload.get("verdict"),
+                            verification_independent=True,
+                        )
                 step_results.append(restored)
                 if restored.output is not None:
                     outputs[step_id] = dict(restored.output)
+                metadata[step_id] = {
+                    "output_sha256": existing_step.payload.get("output_sha256"),
+                    "agent_id": existing_step.payload.get("agent_id"),
+                    "agent_version": existing_step.payload.get("agent_version"),
+                    "candidate_id": existing_step.payload.get("candidate_id"),
+                    "spec_sha256": existing_step.payload.get("spec_sha256"),
+                    "execution_id": existing_step.payload.get("execution_id"),
+                    "task_id": existing_step.payload.get("task_id"),
+                    "capability_ids": existing_step.payload.get("capability_ids", ()),
+                }
+                if step["role"] == "verifier":
+                    verification_event = verification_events.get(step["verifies"])
+                    if verification_event is not None:
+                        for index, target_result in enumerate(step_results):
+                            if target_result.step_id == step["verifies"]:
+                                step_results[index] = replace(
+                                    target_result,
+                                    verification_status=verification_event.payload.get("verdict"),
+                                    verification_independent=True,
+                                )
+                                break
                 continue
 
             prior_failure = next(
@@ -478,7 +785,8 @@ class AgentCoordinator:
                 failed = AgentWorkflowStepResult(
                     step_id=step_id, agent_id=step["agent_id"], status="failed",
                     execution_id=None, task_id=None, output=None, output_sha256=None,
-                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    verification_status=None, role=step["role"], verifies=step["verifies"],
+                    depends_on=tuple(step["depends_on"]),
                     error="Active agent version no longer matches the immutable workflow pin.",
                 )
                 self._publish(
@@ -494,12 +802,13 @@ class AgentCoordinator:
                 )
 
             try:
-                resolved_inputs = _resolve_references(step["inputs"], outputs)
+                resolved_inputs = _resolve_references(step["inputs"], outputs, metadata)
             except AgentWorkflowError as exc:
                 failed = AgentWorkflowStepResult(
                     step_id=step_id, agent_id=step["agent_id"], status="failed",
                     execution_id=None, task_id=None, output=None, output_sha256=None,
-                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    verification_status=None, role=step["role"], verifies=step["verifies"],
+                    depends_on=tuple(step["depends_on"]),
                     error=f"{type(exc).__name__}: {str(exc)[:1000]}",
                 )
                 self._publish(
@@ -525,6 +834,8 @@ class AgentCoordinator:
                     {
                         "workflow_id": workflow_id, "plan_sha256": plan_sha256,
                         "step_id": step_id, "agent_id": step["agent_id"],
+                        "role": step["role"], "verifies": step["verifies"],
+                        "requires_verification": step["requires_verification"],
                         "depends_on": step["depends_on"], "input_sha256": input_sha256,
                         "agent_version": pin["version"], "candidate_id": pin["candidate_id"],
                         "spec_sha256": pin["spec_sha256"], "status": "running",
@@ -543,7 +854,8 @@ class AgentCoordinator:
                 failed = AgentWorkflowStepResult(
                     step_id=step_id, agent_id=step["agent_id"], status="failed",
                     execution_id=None, task_id=None, output=None, output_sha256=None,
-                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    verification_status=None, role=step["role"], verifies=step["verifies"],
+                    depends_on=tuple(step["depends_on"]),
                     error=f"{type(exc).__name__}: {str(exc)[:1000]}",
                 )
                 self._publish(
@@ -567,6 +879,7 @@ class AgentCoordinator:
                     execution_id=result.execution_id, task_id=result.task_id,
                     output=None, output_sha256=None,
                     verification_status=result.verification_status.value,
+                    role=step["role"], verifies=step["verifies"],
                     depends_on=tuple(step["depends_on"]),
                     error=result.error or "Agent execution did not produce a verified output.",
                 )
@@ -591,6 +904,7 @@ class AgentCoordinator:
                     execution_id=result.execution_id, task_id=result.task_id,
                     output=None, output_sha256=None,
                     verification_status=result.verification_status.value,
+                    role=step["role"], verifies=step["verifies"],
                     depends_on=tuple(step["depends_on"]),
                     error="Agent execution did not use the pinned active version.",
                 )
@@ -614,6 +928,7 @@ class AgentCoordinator:
                     execution_id=result.execution_id, task_id=result.task_id,
                     output=None, output_sha256=output_sha256,
                     verification_status=result.verification_status.value,
+                    role=step["role"], verifies=step["verifies"],
                     depends_on=tuple(step["depends_on"]),
                     error=f"Agent output exceeds workflow limit {MAX_WORKFLOW_OUTPUT_BYTES} bytes.",
                 )
@@ -628,6 +943,66 @@ class AgentCoordinator:
                     workflow_id, plan_sha256, normalized["title"], step_results,
                     outputs, failed, on_event=on_event,
                 )
+
+            if step["role"] == "verifier":
+                target_id = step["verifies"]
+                target_step = by_id[target_id]
+                target_output = outputs.get(target_id)
+                target_metadata = metadata.get(target_id)
+                if target_output is None or target_metadata is None:
+                    verifier_error = "Verifier target output or metadata is unavailable."
+                    verdict = None
+                    verification_status = None
+                else:
+                    try:
+                        verdict, verification_status = self._persist_verification(
+                            workflow_id, plan_sha256, step, target_step, pin,
+                            target_metadata, result, output, on_event=on_event,
+                        )
+                        verifier_error = None
+                    except AgentWorkflowError as exc:
+                        verdict = None
+                        verification_status = None
+                        verifier_error = f"{type(exc).__name__}: {str(exc)[:1000]}"
+                if verdict is not None:
+                    for index, target_result in enumerate(step_results):
+                        if target_result.step_id == target_id:
+                            step_results[index] = replace(
+                                target_result,
+                                verification_status=verdict,
+                                verification_independent=True,
+                            )
+                            break
+                if verdict == "passed":
+                    verified_targets.add(target_id)
+                elif verdict is not None:
+                    verifier_error = f"Independent verification verdict: {verdict}."
+                if verifier_error is not None:
+                    failed = AgentWorkflowStepResult(
+                        step_id=step_id, agent_id=step["agent_id"], status="failed",
+                        execution_id=result.execution_id, task_id=result.task_id,
+                        output=output, output_sha256=output_sha256,
+                        verification_status=verification_status.value if verification_status else None,
+                        verification_independent=False, role="verifier", verifies=target_id,
+                        depends_on=tuple(step["depends_on"]), error=verifier_error,
+                    )
+                    self._publish(
+                        workflow_id, "agent.workflow_step_failed", step_id,
+                        f"Верификатор {step['agent_id']} не подтвердил подзадачу {target_id}.",
+                        {
+                            "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                            "agent_version": pin["version"], "candidate_id": pin["candidate_id"],
+                            "spec_sha256": pin["spec_sha256"],
+                            "capability_ids": pin["capability_ids"],
+                            **failed.to_dict(),
+                        },
+                        task_id=result.task_id, on_event=on_event,
+                    )
+                    step_results.append(failed)
+                    return self._finish_failed(
+                        workflow_id, plan_sha256, normalized["title"], step_results,
+                        outputs, failed, on_event=on_event,
+                    )
 
             execution_provenance = self.store.list_provenance(
                 subject_type="agent_execution", subject_id=result.execution_id,
@@ -649,29 +1024,64 @@ class AgentCoordinator:
                 },
                 created_at=_now(),
             )
-            verification = self.store.get_verification(result.verification_id)
-            verification_independent = bool(verification.independent) if verification is not None else None
             completed = AgentWorkflowStepResult(
                 step_id=step_id, agent_id=step["agent_id"], status="succeeded",
                 execution_id=result.execution_id, task_id=result.task_id,
                 output=output, output_sha256=output_sha256,
                 verification_status=result.verification_status.value,
-                verification_independent=verification_independent,
+                verification_independent=False,
+                role=step["role"], verifies=step["verifies"],
                 depends_on=tuple(step["depends_on"]),
             )
             self._publish(
                 workflow_id, "agent.workflow_step_completed", step_id,
-                f"Подзадача {step_id}: агент {step['agent_id']} завершил работу; независимая проверка: {'да' if verification_independent else 'нет'}.",
+                (
+                    f"Верификатор {step['agent_id']} завершил независимую проверку."
+                    if step["role"] == "verifier"
+                    else f"Подзадача {step_id}: агент {step['agent_id']} завершил работу; независимая проверка: нет."
+                ),
                 {
                     "workflow_id": workflow_id, "plan_sha256": plan_sha256,
                     "agent_version": pin["version"], "candidate_id": pin["candidate_id"],
-                    "spec_sha256": pin["spec_sha256"],
+                    "spec_sha256": pin["spec_sha256"], "capability_ids": pin["capability_ids"],
+                    "role": step["role"], "verifies": step["verifies"],
+                    "requires_verification": step["requires_verification"],
                     **completed.to_dict(),
                 },
                 task_id=result.task_id, provenance=provenance, on_event=on_event,
             )
             outputs[step_id] = output
+            metadata[step_id] = {
+                "output_sha256": output_sha256,
+                "agent_id": step["agent_id"],
+                "agent_version": pin["version"],
+                "candidate_id": pin["candidate_id"],
+                "spec_sha256": pin["spec_sha256"],
+                "execution_id": result.execution_id,
+                "task_id": result.task_id,
+                "capability_ids": pin["capability_ids"],
+            }
             step_results.append(completed)
+
+        required_verifications = {
+            step["step_id"] for step in ordered_steps
+            if step["role"] == "executor" and step["requires_verification"]
+        }
+        missing_verifications = required_verifications - verified_targets
+        if missing_verifications:
+            missing_id = sorted(missing_verifications)[0]
+            failed = AgentWorkflowStepResult(
+                step_id=missing_id, agent_id=by_id[missing_id]["agent_id"], status="failed",
+                execution_id=None, task_id=None, output=outputs.get(missing_id),
+                output_sha256=metadata.get(missing_id, {}).get("output_sha256"),
+                verification_status="inconclusive", verification_independent=False,
+                error="Required independent verifier did not complete successfully.",
+            )
+            step_results.append(failed)
+            return self._finish_failed(
+                workflow_id, plan_sha256, normalized["title"], step_results,
+                outputs, failed, on_event=on_event,
+            )
 
         terminal_event = self._publish(
             workflow_id, "agent.workflow_completed", "complete",
