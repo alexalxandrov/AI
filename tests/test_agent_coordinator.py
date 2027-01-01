@@ -1,15 +1,9 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import tempfile
 import unittest
-from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
-
-from origin.agents.runtime import AgentExecutionResult, AgentExecutionStatus
-from origin.core.models import VerificationStatus
 
 from origin.agents.coordinator import (
     AgentCoordinator,
@@ -56,6 +50,69 @@ def agent_spec():
     }
 
 
+def verifier_spec():
+    return {
+        "format_version": "1.0.0",
+        "agent_id": "math-verifier",
+        "name": "Независимый математический верификатор",
+        "version": "0.1.0",
+        "description": "Проверяет рациональный результат отдельным Fraction oracle.",
+        "purpose": "Независимо проверить заявленный рациональный результат.",
+        "autonomy_level": "A0",
+        "memory_policy": {"mode": "none", "max_bytes": 0, "retention_seconds": 0},
+        "capabilities": [{
+            "capability_id": "math.verify_rational", "version": "0.1.0",
+            "scope": ["typed_json_request"],
+        }],
+        "skill_refs": [],
+        "input_contract": {
+            "type": "object",
+            "required": ["expression", "numerator", "denominator", "output_sha256"],
+            "properties": {
+                "expression": {"type": "string", "maxLength": 4096},
+                "numerator": {"type": "integer"},
+                "denominator": {"type": "integer", "minimum": 1},
+                "output_sha256": {"type": "string", "maxLength": 64},
+            },
+        },
+        "output_contract": {
+            "type": "object",
+            "required": ["verdict", "checked_output_sha256", "evidence", "method_id"],
+            "properties": {
+                "verdict": {"type": "string"},
+                "checked_output_sha256": {"type": "string", "maxLength": 64},
+                "evidence": {"type": "string", "maxLength": 4096},
+                "method_id": {"type": "string", "maxLength": 128},
+            },
+        },
+        "budgets": {
+            "max_operations": 2, "max_input_bytes": 8192, "max_output_bytes": 8192,
+        },
+    }
+
+
+def verifier_operations():
+    return [{
+        "node_id": "verify",
+        "capability": "math.verify_rational",
+        "arguments": {
+            "expression": {"$input": "expression"},
+            "numerator": {"$input": "numerator"},
+            "denominator": {"$input": "denominator"},
+            "output_sha256": {"$input": "output_sha256"},
+        },
+    }]
+
+
+def verifier_output_bindings():
+    return {
+        "verdict": {"$ref": "verify", "path": ["verdict"]},
+        "checked_output_sha256": {"$ref": "verify", "path": ["checked_output_sha256"]},
+        "evidence": {"$ref": "verify", "path": ["evidence"]},
+        "method_id": {"$ref": "verify", "path": ["method_id"]},
+    }
+
+
 def operations():
     return [{
         "node_id": "sum",
@@ -92,6 +149,14 @@ class AgentCoordinatorTests(unittest.TestCase):
         self.assertEqual(tested.status, CandidateStatus.TESTED)
         self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="Coordinator test.")
         self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+        verifier_candidate = self.factory.create_candidate(verifier_spec())
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            verifier_tested = self.factory.validate_candidate(verifier_candidate.candidate_id)
+        self.assertEqual(verifier_tested.status, CandidateStatus.TESTED)
+        self.factory.approve_candidate(
+            verifier_candidate.candidate_id, approved_by="reviewer", note="Independent verifier test."
+        )
+        self.factory.activate_candidate(verifier_candidate.candidate_id, activated_by="operator")
         self.coordinator = AgentCoordinator(self.root, self.store, factory=self.factory)
 
     def tearDown(self):
@@ -124,6 +189,182 @@ class AgentCoordinatorTests(unittest.TestCase):
                 },
             ],
         }
+
+    def verified_plan(self, *, numerator_override=None, expression="2+2", workflow_id="verified-workflow"):
+        verifier_numerator = (
+            {"$workflow_ref": "compute", "path": ["numerator"]}
+            if numerator_override is None else numerator_override
+        )
+        return {
+            "workflow_id": workflow_id,
+            "title": "Вычислить и независимо проверить результат",
+            "steps": [
+                {
+                    "step_id": "followup",
+                    "agent_id": "arithmetic-helper",
+                    "depends_on": ["compute", "verify"],
+                    "inputs": {
+                        "expression": "3+4",
+                        "seed": {"$workflow_ref": "compute", "path": ["numerator"]},
+                    },
+                    "operations": operations(),
+                    "output_bindings": output_bindings(),
+                },
+                {
+                    "step_id": "verify",
+                    "agent_id": "math-verifier",
+                    "role": "verifier",
+                    "verifies": "compute",
+                    "depends_on": ["compute"],
+                    "inputs": {
+                        "expression": expression,
+                        "numerator": verifier_numerator,
+                        "denominator": {"$workflow_ref": "compute", "path": ["denominator"]},
+                        "output_sha256": {
+                            "$workflow_ref": "compute",
+                            "path": ["$meta", "output_sha256"],
+                        },
+                    },
+                    "operations": verifier_operations(),
+                    "output_bindings": verifier_output_bindings(),
+                },
+                {
+                    "step_id": "compute",
+                    "agent_id": "arithmetic-helper",
+                    "requires_verification": True,
+                    "inputs": {"expression": "2+2"},
+                    "operations": operations(),
+                    "output_bindings": output_bindings(),
+                },
+            ],
+        }
+
+    def test_independent_verifier_gates_downstream_and_records_evidence(self):
+        streamed = []
+        result = self.coordinator.execute(self.verified_plan(), on_event=streamed.append)
+        self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+        self.assertEqual([item.step_id for item in result.steps], ["compute", "verify", "followup"])
+        compute = result.steps[0]
+        self.assertTrue(compute.verification_independent)
+        self.assertEqual(compute.verification_status, "passed")
+        self.assertEqual(result.outputs["verify"]["verdict"], "passed")
+        events = self.store.list_events(correlation_id="verified-workflow")
+        verification_event = next(
+            event for event in events
+            if event.event_type == "agent.workflow_verification_completed"
+        )
+        self.assertTrue(verification_event.payload["independent"])
+        self.assertEqual(verification_event.payload["checked_output_sha256"], compute.output_sha256)
+        rendered_verification = format_event(
+            next(item.sequence for item in streamed
+                 if item.event.event_type == "agent.workflow_verification_completed"),
+            next(item.event for item in streamed
+                 if item.event.event_type == "agent.workflow_verification_completed"),
+        )
+        self.assertIn("[ПРОВЕРКА ПРОЙДЕНА]", rendered_verification)
+        self.assertIn("верификатор=math-verifier", rendered_verification)
+        self.assertIn("вердикт=ПРОВЕРЕНО", rendered_verification)
+        record = self.store.get_verification(verification_event.payload["verification_id"])
+        self.assertTrue(record.independent)
+        self.assertEqual(record.status.value, "passed")
+        self.assertEqual(record.verifier, "math-verifier@0.1.0")
+        followup_started = next(
+            item.sequence for item in streamed
+            if item.event.event_type == "agent.workflow_step_started"
+            and item.event.payload.get("step_id") == "followup"
+        )
+        self.assertIsNotNone(verification_event.payload["verifier_execution_id"])
+        verification_sequence = next(
+            item.sequence for item in streamed
+            if item.event.event_type == "agent.workflow_verification_completed"
+        )
+        self.assertLess(verification_sequence, followup_started)
+        provenance_count = self.store._connection.execute(
+            "SELECT COUNT(*) FROM provenance WHERE subject_type = 'agent_workflow_verification'"
+        ).fetchone()[0]
+        self.assertEqual(provenance_count, 1)
+
+    def test_independently_verified_workflow_is_idempotent_and_restores_verdict(self):
+        plan = self.verified_plan(workflow_id="verified-idempotent")
+        first = self.coordinator.execute(plan)
+        before = self.store.list_events(correlation_id="verified-idempotent")
+        second = self.coordinator.execute(plan)
+        after = self.store.list_events(correlation_id="verified-idempotent")
+        self.assertFalse(first.duplicate)
+        self.assertTrue(second.duplicate)
+        self.assertEqual(second.status, AgentWorkflowStatus.SUCCEEDED)
+        restored_compute = next(item for item in second.steps if item.step_id == "compute")
+        self.assertTrue(restored_compute.verification_independent)
+        self.assertEqual(restored_compute.verification_status, "passed")
+        self.assertEqual(after, before)
+
+    def test_failed_independent_verification_blocks_downstream_and_success(self):
+        result = self.coordinator.execute(
+            self.verified_plan(numerator_override=5, workflow_id="failed-verification"),
+        )
+        self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+        compute = next(item for item in result.steps if item.step_id == "compute")
+        self.assertTrue(compute.verification_independent)
+        self.assertEqual(compute.verification_status, "failed")
+        events = self.store.list_events(correlation_id="failed-verification")
+        self.assertTrue(any(
+            event.event_type == "agent.workflow_verification_failed" for event in events
+        ))
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_step_started"
+            and event.payload.get("step_id") == "followup"
+            for event in events
+        ))
+
+    def test_verifier_must_echo_exact_target_output_hash(self):
+        plan = self.verified_plan(workflow_id="wrong-output-hash")
+        verifier = next(step for step in plan["steps"] if step["step_id"] == "verify")
+        verifier["inputs"]["output_sha256"] = "f" * 64
+        result = self.coordinator.execute(plan)
+        self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+        events = self.store.list_events(correlation_id="wrong-output-hash")
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_verification_completed" for event in events
+        ))
+        self.assertTrue(any(
+            event.event_type == "agent.workflow_step_failed"
+            and event.payload.get("step_id") == "verify"
+            for event in events
+        ))
+
+    def test_inconclusive_verification_is_not_accepted(self):
+        result = self.coordinator.execute(
+            self.verified_plan(expression="2+(", workflow_id="inconclusive-verification"),
+        )
+        self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+        compute = next(item for item in result.steps if item.step_id == "compute")
+        self.assertTrue(compute.verification_independent)
+        self.assertEqual(compute.verification_status, "inconclusive")
+        self.assertTrue(any(
+            event.event_type == "agent.workflow_verification_inconclusive"
+            for event in self.store.list_events(correlation_id="inconclusive-verification")
+        ))
+
+    def test_required_executor_cannot_run_without_verifier_or_downstream_gate(self):
+        plan = self.verified_plan(workflow_id="missing-verifier")
+        plan["steps"] = [step for step in plan["steps"] if step["step_id"] != "verify"]
+        next(step for step in plan["steps"] if step["step_id"] == "followup")["depends_on"] = ["compute"]
+        with self.assertRaisesRegex(AgentWorkflowError, "requires an independent verifier"):
+            self.coordinator.execute(plan)
+        self.assertEqual(self.store.list_events(correlation_id="missing-verifier"), ())
+
+        plan = self.verified_plan(workflow_id="missing-gate")
+        next(step for step in plan["steps"] if step["step_id"] == "followup")["depends_on"] = ["compute"]
+        with self.assertRaisesRegex(AgentWorkflowError, "must also depend on verifier"):
+            self.coordinator.execute(plan)
+        self.assertEqual(self.store.list_events(correlation_id="missing-gate"), ())
+
+    def test_verifier_must_be_a_distinct_agent_with_disjoint_capabilities(self):
+        plan = self.verified_plan(workflow_id="self-verification")
+        next(step for step in plan["steps"] if step["step_id"] == "verify")["agent_id"] = "arithmetic-helper"
+        with self.assertRaisesRegex(AgentWorkflowError, "distinct agent and disjoint capability"):
+            self.coordinator.execute(plan)
+        self.assertEqual(self.store.list_events(correlation_id="self-verification"), ())
 
     def test_executes_sequential_dag_and_streams_real_agent_handoffs_in_russian(self):
         streamed = []
@@ -226,157 +467,6 @@ class AgentCoordinatorTests(unittest.TestCase):
         with self.assertRaisesRegex(AgentWorkflowError, "different immutable plan"):
             self.coordinator.execute(altered)
         self.assertEqual(first.status, AgentWorkflowStatus.SUCCEEDED)
-
-    def _activate_verifier_agent(self, agent_id="independent-verifier"):
-        spec = deepcopy(agent_spec())
-        spec["agent_id"] = agent_id
-        spec["name"] = "Независимый проверяющий"
-        spec["capabilities"] = [{
-            "capability_id": "logic.propositional", "version": "0.1.0",
-            "scope": ["typed_json_request"],
-        }]
-        spec["input_contract"] = {"type": "object"}
-        spec["output_contract"] = {
-            "type": "object",
-            "required": ["verdict", "checked_output_sha256", "evidence", "method_id"],
-            "properties": {
-                "verdict": {"type": "string"},
-                "checked_output_sha256": {"type": "string"},
-                "evidence": {"type": "string"},
-                "method_id": {"type": "string"},
-            },
-        }
-        candidate = self.factory.create_candidate(spec)
-        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
-            tested = self.factory.validate_candidate(candidate.candidate_id)
-        self.assertEqual(tested.status, CandidateStatus.TESTED)
-        self.factory.approve_candidate(
-            candidate.candidate_id, approved_by="reviewer", note="Independent verifier test.",
-        )
-        self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
-        return self.factory.get_active_agent(agent_id)
-
-    @staticmethod
-    def _fake_execution(active, output, suffix):
-        return AgentExecutionResult(
-            execution_id=f"execution-{suffix}",
-            agent_id=active["artifact"]["spec"]["agent_id"],
-            agent_version=active["pointer"]["version"],
-            candidate_id=active["pointer"]["candidate_id"],
-            task_id=None,
-            request_id=f"request-{suffix}",
-            status=AgentExecutionStatus.SUCCEEDED,
-            output=output,
-            verification_id=None,
-            verification_status=VerificationStatus.PASSED,
-            event_id=f"event-{suffix}",
-            event_sequence=None,
-        )
-
-    def _verified_plan(self, verdict="passed", verifier_agent_id="independent-verifier"):
-        target_output = {"numerator": 4, "denominator": 1}
-        target_hash = hashlib.sha256(
-            json.dumps(target_output, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-        verifier_output = {
-            "verdict": verdict,
-            "checked_output_sha256": target_hash,
-            "evidence": "independent test oracle checked exact output",
-            "method_id": "test.independent-oracle.v1",
-        }
-        return {
-            "workflow_id": f"verified-{verdict}",
-            "title": "Workflow with independent verification",
-            "steps": [
-                {
-                    "step_id": "followup",
-                    "agent_id": "arithmetic-helper",
-                    "depends_on": ["verify"],
-                    "inputs": {"expression": "5+6"},
-                    "operations": operations(),
-                    "output_bindings": output_bindings(),
-                },
-                {
-                    "step_id": "verify",
-                    "agent_id": verifier_agent_id,
-                    "role": "verifier",
-                    "verifies": "compute",
-                    "depends_on": ["compute"],
-                    "inputs": {
-                        "artifact": {"$workflow_ref": "compute", "path": []},
-                        "artifact_sha256": {
-                            "$workflow_ref": "compute", "path": ["$meta", "output_sha256"],
-                        },
-                    },
-                    "operations": operations(),
-                    "output_bindings": output_bindings(),
-                },
-                {
-                    "step_id": "compute",
-                    "agent_id": "arithmetic-helper",
-                    "requires_verification": True,
-                    "inputs": {"expression": "2+2"},
-                    "operations": operations(),
-                    "output_bindings": output_bindings(),
-                },
-            ],
-        }, target_output, verifier_output
-
-    def test_independent_verifier_is_executed_and_passed_gate_unlocks_dependents(self):
-        verifier = self._activate_verifier_agent()
-        plan, target_output, verifier_output = self._verified_plan()
-        executor = self.factory.get_active_agent("arithmetic-helper")
-        calls = [
-            self._fake_execution(executor, target_output, "compute"),
-            self._fake_execution(verifier, verifier_output, "verify"),
-            self._fake_execution(executor, {"numerator": 11, "denominator": 1}, "followup"),
-        ]
-        with patch.object(self.coordinator.runtime, "execute", side_effect=calls) as execute:
-            result = self.coordinator.execute(plan)
-        self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
-        target = next(step for step in result.steps if step.step_id == "compute")
-        self.assertEqual(target.verification_status, "passed")
-        self.assertTrue(target.verification_independent)
-        self.assertEqual(execute.call_count, 3)
-        events = self.store.list_events(correlation_id=plan["workflow_id"])
-        self.assertTrue(any(
-            event.event_type == "agent.workflow_verification_completed"
-            and event.payload["checked_output_sha256"] == target.output_sha256
-            for event in events
-        ))
-        self.assertTrue(any(
-            event.event_type == "agent.workflow_step_started"
-            and event.payload["step_id"] == "followup"
-            for event in events
-        ))
-
-    def test_failed_or_inconclusive_verification_blocks_downstream_and_hides_target_output(self):
-        for verdict in ("failed", "inconclusive"):
-            with self.subTest(verdict=verdict):
-                verifier_id = f"independent-verifier-{verdict}"
-                verifier = self._activate_verifier_agent(verifier_id)
-                plan, target_output, verifier_output = self._verified_plan(verdict, verifier_id)
-                plan["workflow_id"] += "-case"
-                executor = self.factory.get_active_agent("arithmetic-helper")
-                calls = [
-                    self._fake_execution(executor, target_output, f"compute-{verdict}"),
-                    self._fake_execution(verifier, verifier_output, f"verify-{verdict}"),
-                ]
-                with patch.object(self.coordinator.runtime, "execute", side_effect=calls) as execute:
-                    result = self.coordinator.execute(plan)
-                self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
-                target = next(step for step in result.steps if step.step_id == "compute")
-                self.assertEqual(target.status, "failed")
-                self.assertEqual(target.verification_status, verdict)
-                self.assertIsNone(target.output)
-                self.assertNotIn("compute", result.outputs)
-                self.assertEqual(execute.call_count, 2)
-                events = self.store.list_events(correlation_id=plan["workflow_id"])
-                self.assertFalse(any(
-                    event.event_type == "agent.workflow_step_started"
-                    and event.payload["step_id"] == "followup"
-                    for event in events
-                ))
 
 
 if __name__ == "__main__":
