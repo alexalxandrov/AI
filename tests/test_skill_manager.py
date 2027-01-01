@@ -204,7 +204,7 @@ class SkillManagerTests(unittest.TestCase):
         chain = self.store.list_provenance(
             subject_type="skill", subject_id="math-helper@1.0.0",
         )
-        self.assertEqual(len(chain), 5)
+        self.assertEqual(len(chain), 6)
         self.assertTrue(all(item.artifact_sha256 == self.imported["sha256"] for item in chain))
         self.assertTrue(all(item.parent_ids == (() if index == 0 else (chain[index - 1].provenance_id,))
                             for index, item in enumerate(chain)))
@@ -282,7 +282,7 @@ class SkillManagerTests(unittest.TestCase):
         self.manager.capabilities = SimpleNamespace(list=lambda: [
             SimpleNamespace(capability_id="math.evaluate", version="9.9.9"),
         ])
-        with self.assertRaisesRegex(SkillConflictError, "версия capability"):
+        with self.assertRaisesRegex(SkillConflictError, "capability изменилась"):
             self.manager.activate_skill("math-helper", activated_by="operator")
         self.assertEqual(self.manager.show_skill("math-helper")["status"], "approved")
 
