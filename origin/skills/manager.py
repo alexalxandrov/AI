@@ -1022,6 +1022,26 @@ class SkillManager:
             raise SkillConflictError("Skill candidate artifact identity or content hash mismatch.")
         return candidate
 
+    def _verify_test_report(
+        self,
+        record: Mapping[str, Any],
+        candidate: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        report = record.get("test_report")
+        checks = report.get("checks") if isinstance(report, dict) else None
+        if (
+            not isinstance(report, dict)
+            or report.get("all_passed") is not True
+            or report.get("candidate_id") != candidate.get("candidate_id")
+            or report.get("candidate_sha256") != candidate.get("candidate_sha256")
+            or report.get("source_sha256") != record.get("sha256")
+            or not isinstance(checks, list)
+            or not checks
+            or any(not isinstance(item, dict) or item.get("passed") is not True for item in checks)
+        ):
+            raise SkillConflictError("Skill static test report does not match the immutable candidate/source.")
+        return report
+
     def _read_json(self, path: Path) -> dict[str, Any]:
         try:
             value = _load_json_strict(path.read_text(encoding="utf-8"))
@@ -1088,8 +1108,9 @@ class SkillManager:
         version: str | None = None,
     ) -> dict[str, Any]:
         record = self._select(skill_id, version)
-        if not isinstance(record.get("test_report"), dict) or not record["test_report"].get("all_passed"):
-            raise SkillConflictError("Нет успешного static test report.")
+        self._verify_proposal_artifact(record)
+        candidate = self._verify_candidate_artifact(record)
+        self._verify_test_report(record, candidate)
         approved_by = _safe_text(approved_by, "approved_by", 128)
         note = _safe_text(note, "approval note", 500)
         return self._transition(
@@ -1116,10 +1137,9 @@ class SkillManager:
         requested = parsed.metadata["requested_capabilities"]
         if any(capability not in available for capability in requested):
             raise SkillConflictError("Запрошенные Skill capabilities больше не доступны.")
-        if record.get("test_report", {}).get("all_passed") is not True:
-            raise SkillConflictError("Нельзя активировать Skill без успешного test report.")
         self._verify_proposal_artifact(record)
         candidate = self._verify_candidate_artifact(record)
+        self._verify_test_report(record, candidate)
         proposal_capabilities = record.get("proposal", {}).get("available_capabilities", [])
         if candidate.get("capability_refs") != proposal_capabilities:
             raise SkillConflictError("Skill candidate capability refs do not match the Integration Proposal.")
