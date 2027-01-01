@@ -252,6 +252,7 @@ class OperationStatus(str, Enum):
     FAILED = "failed"
     BLOCKED = "blocked"
     SKIPPED = "skipped"
+    CANCELLED = "cancelled"
     UNVERIFIED = "unverified"
 
 
