@@ -384,7 +384,7 @@ def run_tui(root: Path = ROOT) -> int:
     print("Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном")
     print("Состояние: reasoning v0 — последовательное исполнение с независимой проверкой")
     print("Трассировка: отображаются только реальные события программы")
-    print("Команды: помощь, статус, trace, skills, выполнить <request.json>, возможности, clear, выход")
+    print("Команды: помощь, статус, trace, skills, stop <workflow_id>, выполнить <request.json>, возможности, clear, выход")
     print("-" * 58)
 
     while True:
@@ -401,6 +401,7 @@ def run_tui(root: Path = ROOT) -> int:
         if command in {"help", "помощь"}:
             print("помощь — справка; статус — состояние; trace — журнал событий; skills — реестр скиллов;")
             print("возможности — список механизмов; выполнить <request.json> — исполнить типизированный план;")
+            print("stop <workflow_id> — независимый STOP для работающего multi-agent workflow;")
             print("clear — очистить экран; выход — завершить ORIGIN.")
         elif command in {"status", "статус"}:
             print("Режим: reasoning v0. Реестр возможностей активен; исполнение последовательное, результаты проверяются.")
@@ -416,6 +417,21 @@ def run_tui(root: Path = ROOT) -> int:
                     print(_task_trace_text(store, task_id))
             except (ReasoningError, RuntimeError, ValueError) as exc:
                 print(f"Ошибка трассы: {exc}")
+        elif command.startswith("stop "):
+            workflow_id = command.split(" ", 1)[1].strip()
+            try:
+                with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                    result = StopController(store).request_stop(
+                        workflow_id, requested_by="tui_user",
+                        reason="STOP command from ORIGIN TUI.",
+                    )
+                print(
+                    "STOP принят." if result.accepted
+                    else f"STOP отклонён: workflow уже завершён ({result.terminal_event_type})."
+                )
+                print(json.dumps(result.to_dict(), ensure_ascii=False))
+            except (ValueError, RuntimeError) as exc:
+                print(f"Ошибка STOP: {exc}")
         elif command in {"skills", "скиллы"}:
             entries = list_skills(root)
             if not entries:
