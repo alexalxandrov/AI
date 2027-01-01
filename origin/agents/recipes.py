@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..core.reasoning import validate_request
+from ..math.logic import parse_formula
 
 MAX_RECIPE_BYTES = 16_384
 MAX_TITLE_CHARS = 160
@@ -46,13 +47,49 @@ def _validate_inputs(task_type: str, raw: Any) -> dict[str, Any]:
             raise ReasoningRecipeError("equation inputs must contain exactly 'equation'.")
         data["equation"] = _text(data["equation"], "inputs.equation", 2048)
     elif task_type == "propositional_logic":
-        allowed = {"formula", "question"}
-        if not {"formula"} <= set(data) or set(data) - allowed:
-            raise ReasoningRecipeError("propositional_logic inputs require 'formula' and optional 'question'.")
-        data["formula"] = _text(data["formula"], "inputs.formula", 4096)
         question = data.get("question", "satisfiable")
-        if question not in {"satisfiable", "tautology"}:
-            raise ReasoningRecipeError("question must be 'satisfiable' or 'tautology' in recipe v0.")
+        if question in {"satisfiable", "tautology"}:
+            if set(data) - {"formula", "question", "variables"} or "formula" not in data:
+                raise ReasoningRecipeError(
+                    "satisfiable/tautology inputs require 'formula' and optional 'variables'."
+                )
+            formula = _text(data["formula"], "inputs.formula", 4096)
+        elif question == "entailment":
+            if set(data) - {"question", "premises", "conclusion", "variables"}:
+                raise ReasoningRecipeError("entailment accepts only premises, conclusion, and variables.")
+            premises = data.get("premises")
+            if not isinstance(premises, list) or not 1 <= len(premises) <= 16:
+                raise ReasoningRecipeError("entailment premises must contain 1..16 formulas.")
+            premises = [_text(item, f"inputs.premises[{index}]", 1024)
+                        for index, item in enumerate(premises)]
+            conclusion = _text(data.get("conclusion"), "inputs.conclusion", 1024)
+            antecedent = " & ".join(f"({item})" for item in premises)
+            formula = f"({antecedent}) -> ({conclusion})"
+            data["premises"] = premises
+            data["conclusion"] = conclusion
+        else:
+            raise ReasoningRecipeError(
+                "question must be 'satisfiable', 'tautology', or 'entailment'."
+            )
+        try:
+            parsed = parse_formula(formula)
+        except (TypeError, ValueError) as exc:
+            raise ReasoningRecipeError(f"invalid propositional formula: {exc}") from exc
+        supplied_variables = data.get("variables")
+        if supplied_variables is not None:
+            if not isinstance(supplied_variables, list) or any(
+                not isinstance(item, str) or not item or item.strip() != item
+                for item in supplied_variables
+            ):
+                raise ReasoningRecipeError("variables must be an array of trimmed identifiers.")
+            if len(set(supplied_variables)) != len(supplied_variables):
+                raise ReasoningRecipeError("variables must not contain duplicates.")
+            if sorted(supplied_variables) != list(parsed.variables):
+                raise ReasoningRecipeError(
+                    "variables must exactly match the variables used by the formula."
+                )
+            data["variables"] = sorted(supplied_variables)
+        data["formula"] = formula
         data["question"] = question
     elif task_type == "horn_deduction":
         if set(data) != {"facts", "rules"}:
@@ -107,10 +144,15 @@ def compile_reasoning_recipe(request: Mapping[str, Any]) -> dict[str, Any]:
     else:
         arguments = inputs
 
-    # Keep the semantic question in the task title; the current bounded
-    # propositional engine returns the full table used to decide it.
-    if task_type == "propositional_logic" and inputs["question"] == "tautology":
-        title = f"{title} — проверка тавтологии"
+    # Entailment is reduced to the equivalent implication; falsifying rows
+    # in the complete truth table are concrete counterexamples.
+    if task_type == "propositional_logic":
+        suffix = {
+            "satisfiable": "проверка выполнимости",
+            "tautology": "проверка тавтологии",
+            "entailment": "проверка логического следования",
+        }[inputs["question"]]
+        title = f"{title} — {suffix}"
     operation = {
         "node_id": "reason",
         "capability": capability,
