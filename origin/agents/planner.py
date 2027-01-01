@@ -674,9 +674,9 @@ class AgentPlanner:
             plan_data = _thaw(proposal.plan)
             if _digest(plan_data) != proposal.plan_sha256:
                 raise AgentPlannerError("Approved plan hash has changed.")
-            self._assert_active_pins(plan_data, phase="approval")
             if proposal.status in {AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED}:
                 return self.coordinator.execute(plan_data, on_event=on_event)
+            self._assert_active_pins(plan_data, phase="approval")
             existing = self.store.list_events(correlation_id=proposal_id)
             if not any(event.event_type == "agent.plan_execution_started" for event in existing):
                 self._publish(
