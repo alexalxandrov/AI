@@ -186,7 +186,7 @@ class SkillManagerTests(unittest.TestCase):
         analyzed = self.manager.analyze_skill("math-helper")
         self.assertEqual(analyzed["analysis"]["code_fence_count"], 1)
         self.assertFalse(analyzed["analysis"]["executed_content"])
-        _, proposed = self.run_to_proposal()
+        proposed = self.manager.propose_integration("math-helper")
         self.assertEqual(proposed["skill"]["status"], "integration_proposed")
         self.assertEqual(proposed["proposal"]["blockers"], [])
         candidate_result = self.manager.build_candidate("math-helper")
