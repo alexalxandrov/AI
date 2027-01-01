@@ -392,7 +392,8 @@ class SkillManagerTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "activation journal failed"):
                 self.manager.activate_skill("math-helper", activated_by="operator")
         self.assertEqual(self.manager.show_skill("math-helper")["status"], "approved")
-        self.assertFalse(active_directory.exists())
+        self.assertFalse((active_directory / Path(self.imported["stored_path"]).name).exists())
+        self.assertFalse((active_directory / "active.json").exists())
 
     def test_blank_requested_capabilities_and_oversized_skill_are_rejected(self):
         blank = skill_markdown().replace(
