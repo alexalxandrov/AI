@@ -199,7 +199,7 @@ class AgentPlannerTests(unittest.TestCase):
     def test_blocked_proposal_does_not_create_or_activate_missing_verifier(self):
         isolated_root = self.root / "without-verifier"
         isolated_factory = AgentFactory(isolated_root, self.store)
-        candidate = isolated_factory.create_candidate(executor_spec())
+        candidate = isolated_factory.create_candidate(executor_spec("isolated-math-specialist"))
         with patch("origin.agents.factory.run_regression_suite", return_value=regression_success()):
             tested = isolated_factory.validate_candidate(candidate.candidate_id)
         self.assertEqual(tested.status, CandidateStatus.TESTED)
