@@ -11,11 +11,11 @@
 | task_type | Required inputs | Executor capability | Independent verifier |
 |---|---|---|---|
 | `equation` | `equation` string | `math.solve_equation` | `math.verify_equation` |
-| `propositional_logic` | `formula`, optional `question` | `logic.propositional` | `logic.verify_propositional` |
+| `propositional_logic` | `formula` for SAT/tautology; `premises` + `conclusion` for entailment; optional exact `variables` list | `logic.propositional` | `logic.verify_propositional` |
 | `horn_deduction` | typed `facts` and `rules` arrays | `logic.horn_deduction` | `logic.verify_horn` |
 | `graph_path` | typed `graph`, `source`, `target` | `graph.shortest_path` | `graph.verify_shortest_path` |
 
-The executor produces a typed result artifact. The verifier receives the original inputs, the complete artifact and its output SHA-256. It independently recomputes the answer and returns `verdict`, `checked_output_sha256`, `evidence`, and `method_id`. Coordinator checks the checked hash against the exact executor output, records an independent VerificationRecord, and fails the workflow unless the verdict is `passed`.
+For propositional entailment, the compiler lowers premises and conclusion into an implication without changing the logical semantics; every falsifying row in the complete truth table is a counterexample. An optional caller variable list must exactly match the variables parsed from the resulting formula. The executor produces a typed result artifact. The verifier receives the original inputs, the complete artifact and its output SHA-256. It independently recomputes the answer and returns `verdict`, `checked_output_sha256`, `evidence`, and `method_id`. Coordinator checks the checked hash against the exact executor output, records an independent VerificationRecord, and fails the workflow unless the verdict is `passed`.
 
 Independent methods:
 - equation: exact Fraction linear-form reduction and substitution oracle;
@@ -31,7 +31,7 @@ Planner never creates, approves or activates agents. Missing verifier candidates
 
 ## Deliberate v0 boundaries
 
-- Propositional entailment and caller-supplied variable lists are not supported; only satisfiability and tautology classification are accepted.
+- Propositional entailment is compiled to the equivalent implication `(premise1 & ... & premiseN) -> conclusion`; a false truth-table row is a concrete counterexample. Supplied variable lists are checked against the parsed formula and the solver retains the complete bounded truth table.
 - Equation domain restrictions are not accepted.
 - Horn goals are not separately represented; the capability computes bounded closure and returns its derivation chain.
 - The compiler never starts execution. Callers use Planner/Coordinator/STOP/approval flow.
