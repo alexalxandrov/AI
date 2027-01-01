@@ -10,6 +10,7 @@ from unittest.mock import patch
 from origin.agents.factory import (
     AgentFactory,
     AgentFactoryError,
+    CandidateNotFoundError,
     CandidateStatus,
     CandidateTransitionError,
     load_agent_spec,
@@ -389,15 +390,24 @@ class AgentFactoryTests(unittest.TestCase):
         self.assertEqual(self.factory.list_candidates(), (repaired,))
 
     def test_workspace_file_without_durable_creation_event_is_not_a_candidate(self):
-        candidate = self.factory.create_candidate(spec())
-        path = self.factory._candidate_path(candidate.candidate_id)
-        path.unlink()
+        orphan_spec = spec("0.9.0")
+        canonical = json.dumps(
+            orphan_spec, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+        )
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        candidate_id = "candidate_" + digest[:24]
+        path = self.factory._candidate_path(candidate_id)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(candidate.to_dict()), encoding="utf-8")
-        with self.assertRaises(Exception):
-            self.factory.get_candidate(candidate.candidate_id)
-        recreated = self.factory.create_candidate(spec())
-        self.assertEqual(recreated.candidate_id, candidate.candidate_id)
+        path.write_text(json.dumps({
+            "candidate_id": candidate_id, "spec": orphan_spec, "status": "draft",
+            "created_at": "2027-01-01T00:00:00Z", "updated_at": "2027-01-01T00:00:00Z",
+            "transitions": [], "validation_report": None,
+            "approved_by": None, "approval_note": None,
+        }), encoding="utf-8")
+        with self.assertRaises(CandidateNotFoundError):
+            self.factory.get_candidate(candidate_id)
+        recreated = self.factory.create_candidate(orphan_spec)
+        self.assertEqual(recreated.candidate_id, candidate_id)
         self.assertEqual(recreated.status, CandidateStatus.DRAFT)
 
     def test_candidate_storage_rejects_symlink_escape(self):
