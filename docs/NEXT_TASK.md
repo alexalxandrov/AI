@@ -78,3 +78,25 @@
 - Полный CI Python 3.11–3.14, bootstrap, doctor, platform detection и TUI smoke зелёные.
 
 После этой задачи — расширять собственные математические/логические механизмы и агентные специализации. Computer Control остаётся P2.
+
+
+### Текущий статус реализации
+
+В PR #35 реализован первый ограниченный вертикальный срез:
+- typed compiler для equation, propositional logic, Horn deduction и graph path;
+- Planner строит executor → verifier DAG и блокирует proposal при отсутствии полной пары;
+- четыре verifier capabilities добавлены в закрытый ReasoningEngine registry;
+- executor и verifier должны иметь разные immutable identities/spec hashes и непересекающиеся capability sets;
+- verifier получает исходный typed input, artifact и output SHA-256; Coordinator фиксирует отдельный workflow VerificationRecord и требует verdict passed;
+- явный approval, immutable pins и STOP остаются обязательными;
+- тесты покрывают четыре end-to-end workflow и отрицательный forged-artifact case.
+
+Это **не закрывает весь P0**. Оставшиеся требования:
+1. Equation: domain restrictions, declared variables, extraneous-root checks for richer equations.
+2. Propositional logic: explicit requested task semantics (satisfiable/tautology/entailment), variable lists and counterexample artifacts.
+3. Horn: explicit goal queries and proof-chain/closure artifacts.
+4. Graph: richer constraints and bounded/inconclusive result semantics.
+5. Durable typed hypotheses/branches with IDs, status and provenance; real Russian progress events for each stage.
+6. Bounded/time-budget tests, verifier disagreement/inconclusive tests, STOP at each handoff, and full CI across Python 3.11–3.14 plus bootstrap/doctor/platform/TUI smoke.
+
+Не объявлять P0 закрытым, пока эти acceptance criteria не реализованы и не подтверждены зелёным CI.

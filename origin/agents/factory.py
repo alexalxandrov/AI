@@ -159,7 +159,7 @@ def _validate_contract(contract: Any, field: str, *, depth: int = 0, budget: lis
         raise AgentFactoryError(f"{field} exceeds contract complexity limits.")
     allowed = {
         "type", "description", "required", "properties", "items", "enum",
-        "maxLength", "maxItems", "minimum", "maximum",
+        "maxLength", "maxItems", "minimum", "maximum", "additionalProperties",
     }
     item = _object(contract, field, allowed, {"type"})
     if not isinstance(item["type"], str) or item["type"] not in _CONTRACT_TYPES:
@@ -168,6 +168,8 @@ def _validate_contract(contract: Any, field: str, *, depth: int = 0, budget: lis
         _text(item["description"], f"{field}.description", 500)
     if "required" in item and item["type"] != "object":
         raise AgentFactoryError(f"{field}.required is valid only for object contracts.")
+    if "additionalProperties" in item and (item["type"] != "object" or not isinstance(item["additionalProperties"], bool)):
+        raise AgentFactoryError(f"{field}.additionalProperties must be boolean on object contracts.")
     if "maxLength" in item and item["type"] != "string":
         raise AgentFactoryError(f"{field}.maxLength is valid only for string contracts.")
     if "maxItems" in item and item["type"] != "array":
@@ -310,6 +312,29 @@ class AgentCandidate:
 
 
 
+def _validate_open_json(value: Any, field: str, *, depth: int, budget: list[int]) -> None:
+    budget[0] += 1
+    if budget[0] > 2048 or depth > 16:
+        raise AgentFactoryError(f"{field} exceeds the contract validation complexity limit.")
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise AgentFactoryError(f"{field} must contain only finite JSON numbers.")
+        return
+    if isinstance(value, list):
+        for index, child in enumerate(value):
+            _validate_open_json(child, f"{field}[{index}]", depth=depth + 1, budget=budget)
+        return
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if not isinstance(key, str):
+                raise AgentFactoryError(f"{field} object keys must be strings.")
+            _validate_open_json(child, f"{field}.{key}", depth=depth + 1, budget=budget)
+        return
+    raise AgentFactoryError(f"{field} contains a non-JSON value.")
+
+
 def _validate_contract_value(contract: Mapping[str, Any], value: Any, field: str, *,
                              depth: int = 0, budget: list[int] | None = None) -> None:
     """Validate JSON data against the deliberately small Agent Factory contract subset."""
@@ -324,14 +349,20 @@ def _validate_contract_value(contract: Mapping[str, Any], value: Any, field: str
             raise AgentFactoryError(f"{field} must be an object.")
         properties = contract.get("properties", {})
         unknown = set(value) - set(properties)
-        if unknown:
+        if unknown and not contract.get("additionalProperties", False):
             raise AgentFactoryError(f"{field} contains unknown fields: {', '.join(sorted(unknown))}.")
+        if unknown:
+            for key in sorted(unknown):
+                _validate_open_json(value[key], f"{field}.{key}", depth=depth + 1, budget=budget)
         missing = set(contract.get("required", [])) - set(value)
         if missing:
             raise AgentFactoryError(f"{field} is missing required fields: {', '.join(sorted(missing))}.")
         for key, child in value.items():
-            _validate_contract_value(properties[key], child, f"{field}.{key}",
-                                     depth=depth + 1, budget=budget)
+            if key in properties:
+                _validate_contract_value(properties[key], child, f"{field}.{key}",
+                                         depth=depth + 1, budget=budget)
+            else:
+                _validate_open_json(child, f"{field}.{key}", depth=depth + 1, budget=budget)
     elif kind == "array":
         if not isinstance(value, list):
             raise AgentFactoryError(f"{field} must be an array.")

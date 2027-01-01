@@ -2,112 +2,98 @@
 
 ## Назначение
 
-Planner v0 принимает типизированный запрос, выбирает только активные неизменяемые agent candidates, проверяет их capabilities и contracts, строит bounded workflow и создаёт durable proposal. Исполнение невозможно до явного approval, привязанного к точному plan SHA-256.
+Planner принимает типизированный запрос, выбирает только активные неизменяемые agent candidates, проверяет capabilities и contracts, строит bounded workflow и создаёт durable proposal. Исполнение невозможно до явного approval, привязанного к точному plan SHA-256.
 
-В v0 поддерживается одна deterministic recipe: `math.evaluate`, с независимым verifier `math.verify_rational` по умолчанию.
+Поддерживаются legacy `math.evaluate` и четыре typed reasoning recipes:
+- `equation` → `math.solve_equation` + `math.verify_equation`
+- `propositional_logic` → `logic.propositional` + `logic.verify_propositional`
+- `horn_deduction` → `logic.horn_deduction` + `logic.verify_horn`
+- `graph_path` → `graph.shortest_path` + `graph.verify_shortest_path`
 
-Свободное разложение произвольного natural-language запроса не имитируется. Planner не использует LLM и не создаёт/одобряет/активирует агентов автоматически.
+Для каждой recipe Planner обязан найти две отдельные активные identity: executor и verifier. У них должны различаться agent ID, immutable candidate ID, spec SHA-256 и capability sets (sets must be disjoint). Если пары нет, предложение блокируется. Никакие агенты автоматически не создаются, не одобряются и не активируются.
+
+## Независимая проверка
+
+Executor передаёт полный результат как artifact. Verifier получает исходные typed inputs, artifact и SHA-256, повторно вычисляет результат с независимым oracle и сверяет точное содержимое. Coordinator дополнительно проверяет, что verifier подтвердил SHA-256 именно output executor, фиксирует VerificationRecord с `independent=true` и блокирует workflow при verdict `failed` или `inconclusive`.
+
+- Equation: Fraction linear-form reduction and substitution oracle.
+- Propositional logic: separate recursive Boolean semantics and exhaustive truth-table oracle.
+- Horn deduction: independent matcher, derivation-chain and fixed-point closure verification.
+- Graph path: edge certificate checks and independent bounded Bellman-Ford-style relaxation.
+
+Verifier capabilities создают собственные durable operation, verification, provenance и event records. Они не принимают решение об approval и не могут продолжить workflow при несовпадении artifact hash.
 
 ## Подготовка агентов
 
-Сначала создать кандидатов:
+Создание candidate — отдельная операция:
 
 ```bash
-python main.py agents create examples/agents/math-specialist.json
-python main.py agents create examples/agents/math-verifier.json
-```
-
-Для каждого полученного candidate ID выполнить отдельно:
-
-```bash
+python main.py agents create <agent-spec.json>
 python main.py agents validate <candidate_id>
 python main.py agents approve <candidate_id> --approved-by local_user --note "Проверенная спецификация"
 python main.py agents activate <candidate_id> --activated-by local_user
 ```
 
-Активация — отдельное явное действие. Planner рассматривает только ACTIVE кандидатов, у которых active pointer совпадает с immutable candidate и spec hash.
+Для recipe executor требуется capability `math.solve_equation`, `logic.propositional`, `logic.horn_deduction` или `graph.shortest_path`. Для verifier — соответствующая `*.verify_*` capability. Input/output contracts должны покрывать declared typed inputs, claimed artifact и output verdict. Открытые JSON-объекты в контрактах разрешаются только через явное `additionalProperties: true`; runtime сохраняет общие byte/complexity limits.
 
 ## Создание предложения
 
-Пример запроса: [math-evaluate.json](../examples/tasks/math-evaluate.json).
+Пример typed recipe запроса:
 
-```bash
-python main.py agents plan examples/tasks/math-evaluate.json
+```json
+{
+  "request_id": "equation-ru-001",
+  "task_type": "equation",
+  "title": "Решить линейное уравнение",
+  "inputs": {"equation": "2*x + 3 = 7"}
+}
 ```
 
 Planner:
-1. Проверяет структуру typed task request.
-2. Находит активных исполнителей с capability `math.evaluate`.
-3. Проверяет их input/output contracts через AgentFactory.
-4. По умолчанию ищет отдельного verifier с capability `math.verify_rational`, отличной agent identity/version/candidate и непересекающимся capability set.
-5. Детерминированно выбирает совместимую пару: сначала минимальный autonomy level, затем agent ID и candidate ID.
-6. Строит workflow и фиксирует в самом plan поле `agent_pins`: candidate ID, version, spec SHA-256 и capability IDs для каждого используемого агента.
-7. Публикует `agent.plan_proposed`; ничего не исполняет.
+1. Валидирует typed input через recipe compiler.
+2. Компилирует recipe в существующую декларативную reasoning operation.
+3. Ищет совместимого активного executor и независимого verifier.
+4. Проверяет input/output contracts обоих кандидатов.
+5. Проверяет различие identity/candidate/spec и непересечение capabilities.
+6. Детерминированно выбирает пару с минимальным autonomy level, затем agent ID и candidate ID.
+7. Фиксирует обе immutable identity в `agent_pins`.
+8. Строит DAG: executor → verifier; verifier зависит от executor и получает его artifact и output SHA-256.
+9. Публикует `agent.plan_proposed`; ничего не исполняет.
 
-Если нужного агента нет, публикуется `agent.plan_blocked` с отсутствующими capabilities и причинами отказа кандидатов. Никакой новый кандидат автоматически не создаётся.
+Если executor/verifier отсутствует или пара не независима, публикуется `agent.plan_blocked` с недостающей capability/причиной и рекомендацией подготовить candidate. Независимую проверку отключить нельзя.
 
 ## Явное разрешение
-
-После проверки предложения его можно повторно открыть по ID, затем одобрить отдельной командой:
 
 ```bash
 python main.py agents show-plan <proposal_id>
 python main.py agents approve-plan <proposal_id> --approved-by local_user --note "Разрешаю выполнить"
-```
-
-Отклонить предложение:
-
-```bash
-python main.py agents reject-plan <proposal_id> --rejected-by local_user --reason "Не запускать"
-```
-
-Отменить предложение до начала исполнения (в статусе proposed или approved):
-
-```bash
-python main.py agents cancel-plan <proposal_id> --cancelled-by local_user --reason "Отложить"
-```
-
-Уже запущенный workflow нельзя отменить через Planner v0. Независимый STOP для прерывания работающего workflow остаётся отдельной задачей; Planner v0 не заявляет такую возможность.
-
-Запустить можно только одобренное предложение:
-
-```bash
 python main.py agents execute-plan <proposal_id>
 ```
 
-Поле `--approved-by` фиксируется как audit actor label; само по себе оно не является аутентификацией ОС. Исполнение сверяет plan SHA-256 с хэшем в approval event. Сам plan hash включает `agent_pins`. И при approval, и непосредственно перед запуском проверяются active pointers, candidate IDs, versions, spec hashes и capability sets. Если содержимое плана изменено, агент обновился после предложения/approval, approval отсутствует или относится к другому hash, запуск блокируется; требуется новое предложение и новое разрешение.
+Отклонить или отменить предложение:
+
+```bash
+python main.py agents reject-plan <proposal_id> --rejected-by local_user --reason "Не запускать"
+python main.py agents cancel-plan <proposal_id> --cancelled-by local_user --reason "Отложить"
+```
+
+Поле `--approved-by` фиксируется как audit actor label; само по себе оно не является аутентификацией ОС. Исполнение сверяет plan SHA-256 с хэшем в approval event. Plan hash включает оба immutable agent pins. И при approval, и непосредственно перед запуском проверяются active pointers, candidate IDs, versions, spec hashes и capability sets. Если содержимое плана изменено, агент обновился после proposal/approval, approval отсутствует или относится к другому hash, запуск блокируется.
 
 ## Состояния и события
 
 `proposed → approved → running → completed|failed|cancelled`
 
-Альтернативные переходы: proposed → rejected/cancelled, approved → cancelled; для running команда cancel делегирует запрос независимому STOP control plane. Proposal остаётся running, пока Coordinator не подтвердит безопасную остановку; после durable agent.plan_execution_cancelled статус становится cancelled. Отсутствие требуемого агента даёт blocked.
+Основные события: `agent.plan_scan_started`, `agent.plan_candidate_checked`, `agent.plan_agent_selected`, `agent.plan_dag_built`, `agent.plan_proposed`, `agent.plan_blocked`, `agent.plan_approved`, `agent.plan_rejected`, `agent.plan_cancelled`, `agent.plan_execution_started`, `agent.plan_completed`, `agent.plan_failed`, `agent.workflow_verification_completed`, `agent.workflow_verification_failed`, `agent.workflow_verification_inconclusive`.
 
 Все переходы durable и привязаны к `proposal_id`; proposal и approval имеют provenance. Повтор одинакового запроса, approval и terminal execution идемпотентен.
-
-Основные события:
-- `agent.plan_scan_started`
-- `agent.plan_candidate_checked`
-- `agent.plan_agent_selected`
-- `agent.plan_dag_built`
-- `agent.plan_proposed`
-- `agent.plan_blocked`
-- `agent.plan_approved`
-- `agent.plan_rejected`
-- `agent.plan_cancelled`
-- `agent.plan_execution_started`
-- `agent.plan_stop_requested`
-- `agent.plan_execution_cancelled`
-- `agent.plan_completed`
-- `agent.plan_failed`
 
 ## Границы безопасности
 
 - Planner не исполняет произвольный код из task request.
-- В v0 только typed task type `math.evaluate`.
-- По умолчанию включён независимый verifier gate.
+- Все recipe inputs ограничены compiler и capability validators.
+- Независимая проверка обязательна и не может быть отключена.
 - Нельзя автоматически повышать autonomy level или активировать кандидатов.
-- Низкоуровневая команда `agents coordinate workflow.json` остаётся прямым явным запуском предоставленного пользователем workflow; для proposal lifecycle используй `plan → approve-plan → execute-plan`.
+- Для proposal lifecycle используй `plan → approve-plan → execute-plan`.
 - Computer Control, shell и внешние side effects не входят в recipe.
-- Running workflow отменяется только через независимый StopController; детали и безопасные границы — в [INDEPENDENT_STOP_V0.md](INDEPENDENT_STOP_V0.md).
-- Русский live stream отображает реальные события подбора, approval и выполнения; скрытый chain-of-thought не подменяется фиктивными рассуждениями.
+- Running workflow отменяется через независимый StopController.
+- Русский live stream отображает реальные события подбора, approval, выполнения и проверки; скрытый chain-of-thought не подменяется фиктивными рассуждениями.

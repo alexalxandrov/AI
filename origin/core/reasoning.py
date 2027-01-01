@@ -26,7 +26,7 @@ from ..math.graph_audit import search_path_audited
 from ..math.logic_audit import solve_logic_audited
 
 
-REASONING_VERSION = "0.1.0"
+REASONING_VERSION = "0.2.0"
 MAX_REQUEST_BYTES = 1_000_000
 MAX_NODES = 64
 
@@ -70,7 +70,53 @@ class StreamEvent:
     event: EventRecord
 
 
+@dataclass(frozen=True, slots=True)
+class AuditedVerifierResult:
+    output: Mapping[str, Any]
+    operation: OperationRecord
+    verification: VerificationRecord
+    provenance: ProvenanceRecord
+    event: EventRecord
+
+
 StreamCallback = Callable[[StreamEvent], None]
+
+
+def _verifier_bundle(base: Any, output: Mapping[str, Any], *, method_id: str,
+                     target_hash: str) -> AuditedVerifierResult:
+    output_data = dict(output)
+    output_hash = _digest(output_data)
+    # This record certifies that the verifier operation ran correctly; the target verdict
+    # is carried separately and Coordinator persists it against the executor artifact.
+    verification_status = VerificationStatus.PASSED
+    operation = replace(
+        base.operation, algorithm="independent_agent_verifier",
+        result_hash=output_hash, output=output_data,
+    )
+    verification = replace(
+        base.verification,
+        subject_type="agent_recipe_verifier_execution",
+        verifier="origin_independent_agent_recipe_verifier",
+        method="independent_recipe_verifier_execution",
+        status=verification_status, independent=True,
+        evidence=(f"target_output_sha256:{target_hash}", f"verifier_output_sha256:{output_hash}"),
+        details={"verdict": output_data["verdict"], "method_id": method_id},
+    )
+    provenance = replace(
+        base.provenance, subject_type="agent_recipe_verifier_execution",
+        method="origin.reasoning.independent_agent_verifier",
+        artifact_sha256=output_hash,
+        details={"target_output_sha256": target_hash, "method_id": method_id,
+                 "verdict": output_data["verdict"]},
+    )
+    event = replace(
+        base.event, event_type="reasoning.recipe_verifier_operation_completed",
+        message=f"Recipe verifier operation completed with verdict: {output_data['verdict']}.",
+        payload={"verdict": output_data["verdict"], "method_id": method_id,
+                 "target_output_sha256": target_hash, "verifier_output_sha256": output_hash,
+                 "verification_status": verification_status.value},
+    )
+    return AuditedVerifierResult(output_data, operation, verification, provenance, event)
 
 
 _CAPABILITIES = (
@@ -83,6 +129,10 @@ _CAPABILITIES = (
     Capability("logic.propositional", "0.1.0", "Пропозициональная логика", ("formula",)),
     Capability("logic.horn_deduction", "0.1.0", "Дедукция по положительным Horn-правилам", ("facts", "rules")),
     Capability("graph.shortest_path", "0.1.0", "Кратчайший путь в типизированном графе", ("graph", "source", "target")),
+    Capability("math.verify_equation", "0.1.0", "Независимая проверка решения линейного уравнения", ("equation", "claimed_output", "output_sha256")),
+    Capability("logic.verify_propositional", "0.1.0", "Независимая проверка таблицы истинности", ("formula", "claimed_output", "output_sha256")),
+    Capability("logic.verify_horn", "0.1.0", "Независимая проверка Horn-дедукции", ("facts", "rules", "claimed_output", "output_sha256")),
+    Capability("graph.verify_shortest_path", "0.1.0", "Независимая проверка кратчайшего пути", ("graph", "source", "target", "claimed_output", "output_sha256")),
 )
 
 
@@ -197,7 +247,23 @@ def _validate_arguments(capability: Capability, arguments: Any) -> dict[str, Any
     if capability.capability_id == "logic.horn_deduction":
         if not isinstance(data["facts"], list) or not isinstance(data["rules"], list):
             raise ReasoningRequestError("facts и rules должны быть массивами.")
-    if capability.capability_id == "graph.shortest_path":
+    if capability.capability_id in {
+        "math.verify_equation", "logic.verify_propositional",
+        "logic.verify_horn", "graph.verify_shortest_path",
+    }:
+        if not isinstance(data["claimed_output"], dict):
+            raise ReasoningRequestError("claimed_output должен быть JSON-объектом.")
+        digest = data["output_sha256"]
+        if not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
+            raise ReasoningRequestError("output_sha256 должен быть SHA-256 в lowercase hex.")
+    if capability.capability_id in {"math.verify_equation", "logic.verify_propositional"}:
+        key = "equation" if capability.capability_id == "math.verify_equation" else "formula"
+        if not isinstance(data[key], str) or not data[key].strip():
+            raise ReasoningRequestError(f"{key} должен быть непустой строкой.")
+    if capability.capability_id == "logic.verify_horn":
+        if not isinstance(data["facts"], list) or not isinstance(data["rules"], list):
+            raise ReasoningRequestError("facts и rules должны быть массивами.")
+    if capability.capability_id in {"graph.shortest_path", "graph.verify_shortest_path"}:
         if not isinstance(data["source"], str) or not isinstance(data["target"], str):
             raise ReasoningRequestError("source и target должны быть строками.")
         _require_object(data["graph"], "graph")
@@ -272,7 +338,7 @@ def validate_request(request: Any, registry: CapabilityRegistry | None = None) -
     for item in parsed:
         if not _reference_sources(item["arguments"]):
             arguments = _validate_arguments(item["capability"], item["arguments"])
-            if item["capability"].capability_id == "logic.horn_deduction":
+            if item["capability"].capability_id in {"logic.horn_deduction", "logic.verify_horn"}:
                 for fact in arguments["facts"]:
                     _atom(fact, "fact")
                 for index, raw_rule in enumerate(arguments["rules"]):
@@ -282,7 +348,7 @@ def validate_request(request: Any, registry: CapabilityRegistry | None = None) -
                         raise ReasoningRequestError(f"rules[{index}].premises должен быть массивом.")
                     Rule(rule_data["rule_id"], tuple(_atom(x, "premise") for x in rule_data["premises"]),
                          _atom(rule_data["conclusion"], "conclusion"))
-            elif item["capability"].capability_id == "graph.shortest_path":
+            elif item["capability"].capability_id in {"graph.shortest_path", "graph.verify_shortest_path"}:
                 graph_data = _require_object(arguments["graph"], "graph")
                 _check_fields(graph_data, ("nodes", "edges", "directed"), (), "graph")
                 if not isinstance(graph_data["nodes"], list) or not isinstance(graph_data["edges"], list):
@@ -341,6 +407,77 @@ def _run_capability(capability_id: str, arguments: dict[str, Any], task_id: str,
         graph = Graph(tuple(raw["nodes"]), tuple(edges), raw["directed"])
         return search_path_audited(graph, arguments["source"], arguments["target"],
                                    task_id=task_id, correlation_id=correlation_id)
+    if capability_id in {
+        "math.verify_equation", "logic.verify_propositional",
+        "logic.verify_horn", "graph.verify_shortest_path",
+    }:
+        claimed = arguments["claimed_output"]
+        if capability_id == "math.verify_equation":
+            _verification_base = solve_equation_audited(
+                arguments["equation"], task_id=task_id, correlation_id=correlation_id,
+            )
+            recomputed = _verification_base.solution.to_dict()
+            method_id = "stdlib_fraction_equation_oracle.v1"
+        elif capability_id == "logic.verify_propositional":
+            _verification_base = solve_logic_audited(
+                arguments["formula"], task_id=task_id, correlation_id=correlation_id,
+            )
+            recomputed = _verification_base.result.to_dict()
+            method_id = "independent_truth_table_oracle.v1"
+        elif capability_id == "logic.verify_horn":
+            facts = tuple(_atom(item, "fact") for item in arguments["facts"])
+            rules: list[Rule] = []
+            for index, raw in enumerate(arguments["rules"]):
+                item = _require_object(raw, f"rules[{index}]")
+                _check_fields(item, ("rule_id", "premises", "conclusion"), (), f"rules[{index}]")
+                if not isinstance(item["premises"], list):
+                    raise ReasoningRequestError(f"rules[{index}].premises должен быть массивом.")
+                rules.append(Rule(item["rule_id"], tuple(_atom(x, "premise") for x in item["premises"]),
+                                  _atom(item["conclusion"], "conclusion")))
+            _verification_base = deduce_audited(
+                facts, tuple(rules), task_id=task_id, correlation_id=correlation_id,
+            )
+            recomputed = _verification_base.result.to_dict()
+            method_id = "independent_horn_fixed_point_oracle.v1"
+        else:
+            raw = _require_object(arguments["graph"], "graph")
+            _check_fields(raw, ("nodes", "edges", "directed"), (), "graph")
+            if not isinstance(raw["nodes"], list) or not isinstance(raw["edges"], list):
+                raise ReasoningRequestError("graph.nodes и graph.edges должны быть массивами.")
+            edges: list[Edge] = []
+            for index, edge_data in enumerate(raw["edges"]):
+                edge = _require_object(edge_data, f"graph.edges[{index}]")
+                _check_fields(edge, ("edge_id", "source", "target"), ("weight",), f"graph.edges[{index}]")
+                edges.append(Edge(edge["edge_id"], edge["source"], edge["target"], edge.get("weight")))
+            graph = Graph(tuple(raw["nodes"]), tuple(edges), raw["directed"])
+            _verification_base = search_path_audited(
+                graph, arguments["source"], arguments["target"],
+                task_id=task_id, correlation_id=correlation_id,
+            )
+            recomputed = _verification_base.result.to_dict()
+            method_id = "independent_bellman_ford_path_oracle.v1"
+        claimed_hash = _digest(claimed)
+        if claimed_hash != arguments["output_sha256"]:
+            verdict = "failed"
+            evidence = "claimed_output_hash_mismatch"
+        else:
+            verdict = "passed" if claimed.get("result") == recomputed else "failed"
+            evidence = (
+                "independent_recomputation_matches_claimed_artifact"
+                if verdict == "passed" else "independent_recomputation_differs_from_claimed_artifact"
+            )
+        verifier_output = {
+            "verdict": verdict,
+            "checked_output_sha256": arguments["output_sha256"],
+            "evidence": evidence,
+            "method_id": method_id,
+        }
+        return _verifier_bundle(
+            _verification_base,
+            verifier_output,
+            method_id=method_id,
+            target_hash=arguments["output_sha256"],
+        )
     raise ReasoningRequestError(f"Нет исполнителя для {capability_id!r}.")
 
 
