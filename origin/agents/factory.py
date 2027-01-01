@@ -1049,40 +1049,46 @@ class AgentFactory:
             "artifact": str(artifact_path.relative_to(self.root)),
             "updated_at": _now(), "history": history[-32:],
         }
-        self._atomic_json(pointer_path, updated_pointer)
-        try:
-            self._emit(
-                target_candidate, "agent.rolled_back",
-                "Активная версия агента возвращена к ранее активированному снимку.",
-                from_version=old_pointer["version"], to_version=target_version,
-                actor=_text(rolled_back_by, "rolled_back_by", 128),
-            )
-        except Exception:
-            self._atomic_json(pointer_path, old_pointer)
-            raise
+        actor = _text(rolled_back_by, "rolled_back_by", 128)
         current_candidate_id = old_pointer.get("candidate_id")
-        if current_candidate_id and current_candidate_id != artifact["candidate_id"]:
+        current_candidate: AgentCandidate | None = None
+        if current_candidate_id and current_candidate_id != target_candidate.candidate_id:
             try:
-                current = self._load(current_candidate_id)
-                if current.status is CandidateStatus.ACTIVE:
+                current_candidate = self._load(current_candidate_id)
+            except CandidateNotFoundError:
+                current_candidate = None
+        original_candidates = {
+            item.candidate_id: item
+            for item in (target_candidate, current_candidate)
+            if item is not None
+        }
+        # The pointer, both lifecycle transitions, events and provenance commit as
+        # one SQLite transaction. Workspace files are compensated on any failure.
+        try:
+            with self.store.transaction():
+                self._atomic_json(pointer_path, updated_pointer)
+                self._emit(
+                    target_candidate, "agent.rolled_back",
+                    "Активная версия агента возвращена к ранее активированному снимку.",
+                    from_version=old_pointer["version"], to_version=target_version,
+                    actor=actor,
+                )
+                if current_candidate is not None and current_candidate.status is CandidateStatus.ACTIVE:
                     self._transition(
-                        current, CandidateStatus.ROLLED_BACK, actor=rolled_back_by,
+                        current_candidate, CandidateStatus.ROLLED_BACK, actor=actor,
                         reason=f"Откат на версию {target_version}.",
                         event_type="agent.candidate_rolled_back",
                     )
-            except CandidateNotFoundError:
-                pass
-        target_candidate_id = artifact["candidate_id"]
-        try:
-            target_candidate = self._load(target_candidate_id)
-            if target_candidate.status is CandidateStatus.ROLLED_BACK:
                 self._transition(
-                    target_candidate, CandidateStatus.ACTIVE, actor=rolled_back_by,
+                    target_candidate, CandidateStatus.ACTIVE, actor=actor,
                     reason="Ранее активная версия восстановлена rollback.",
                     event_type="agent.candidate_reactivated",
                 )
-        except CandidateNotFoundError:
-            pass
+        except Exception:
+            self._atomic_json(pointer_path, old_pointer)
+            for original in original_candidates.values():
+                self._save(original)
+            raise
         return updated_pointer
 
     def prepare_execution_request(
