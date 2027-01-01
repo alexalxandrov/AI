@@ -388,3 +388,14 @@
 - История и ветки обоих PR сохранены. Возможные уникальные идеи #21 (пассивная проверка Wayland Portal / расширенные snapshot metadata) не потеряны и могут быть оценены отдельно после P0/P1; автоматического переноса непроверенного кода не делалось.
 - `docs/PROJECT_STATE.md`, `HANDOFF.md` и `docs/NEXT_TASK.md` синхронизированы с PR #37, текущим main HEAD и оставшимися P0 требованиями.
 - Следующая реализация по-прежнему P0: реальные algorithmic branch points, branch-level evidence/pruning reasons, расширение recipes и независимых verifier, bounded/inconclusive tests и STOP-at-each-handoff coverage. P2 Computer Control не повышается в приоритете.
+
+
+## 2027-01-01 — P0: durable truth-table assignment branches (branch pending CI)
+
+- Создана ветка `agent/gpt6/p0-branch-evidence-stream-v1` от main `49196cf05e5cd37e3d77fef75ac81b2750a918526db4f8e914c259abf86fa3f3`.
+- `HypothesisManager.record_branch_evidence` добавляет append-only evidence event, deterministic evidence ID, bounded JSON (8 KiB) и provenance lineage; одинаковая запись идемпотентна, в том числе после terminal status.
+- `AgentCoordinator` создаёт durable child branch для каждой реальной строки truth table (до 256), связывает assignment/value с executor provenance; независимый verifier определяет supported/rejected, а failed/inconclusive оставляет ветви inconclusive.
+- Для таблиц больше 256 строк создаётся явная inconclusive trace-limit ветвь; неотображённые назначения не выдаются за обработанные.
+- Русский TUI получил событие `reasoning.branch_evidence_recorded` и отображение evidence kind/decision/ID.
+- Добавлены тесты idempotency/provenance HypothesisManager и integration test для Planner→executor→verifier с контрпримером.
+- Статус на момент записи: код и тесты подготовлены, GitHub Actions ещё не запускались; результаты тестов не заявляются. Следующий шаг — PR CI, анализ всех failures и только после успеха проверка merge.

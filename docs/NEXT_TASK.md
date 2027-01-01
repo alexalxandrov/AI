@@ -10,7 +10,7 @@
 
 ### Исходная база
 
-- Проверенный main HEAD на 2027-01-01: `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`.
+- Проверенный main HEAD перед текущей задачей: `49196cf05e5cd37e3d77fef75ac81b2750a918526db4f8e914c259abf86fa3f3` (PR #39; post-merge CI #53195706109 success).
 - PR #23–#32, #35, #36 и #37 включены в main.
 - PR #35 добавил deterministic typed reasoning recipe compiler и executor/verifier DAG; merge commit `7f679c3a73f1246dfd91dbf5d393b728dcb22e4db026986aa1437c083a912e04`.
 - PR #36 добавил durable hypotheses/branches и русский renderer; merge commit `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
@@ -105,6 +105,13 @@
 Не объявлять P0 закрытым, пока эти acceptance criteria не реализованы и не подтверждены зелёным CI.
 
 
+### Current branch increment — algorithmic truth-table branches (not yet merged)
+
+- `HypothesisManager.record_branch_evidence` stores bounded append-only JSON evidence with deterministic evidence IDs and provenance; duplicate evidence replay is idempotent.
+- AgentCoordinator now materializes one child branch for each persisted truth-table assignment (maximum 256), stores the assignment and formula value, and links it to executor provenance.
+- Child branch status remains `running` until independent verifier `passed`; then true rows become `supported`, false rows become `rejected` and are identified as counterexamples for tautology/entailment. Missing rows beyond the cap become one explicit `inconclusive` trace-limit branch.
+- Tests were added for evidence replay/provenance and a full Planner→executor→verifier logic workflow. CI has not yet run for this branch; do not mark this increment verified until PR/push/post-merge checks pass.
+
 ### P0 progress — durable hypotheses and branches (PR #36, merged)
 
 PR #36 is part of main at `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
@@ -129,9 +136,9 @@ Implemented and merged in PR #37; PR/push CI passed on January 1, 2027, and post
 - Replay/recovery reconciles the durable workflow and hypothesis histories without creating a second runtime or database.
 
 **Still open after this integration:**
-1. Add explicit branch points only where bounded algorithms actually enumerate alternatives; preserve rejected alternatives, pruning reasons and counterexamples.
-2. Add branch-level evidence for executor alternatives and ensure only independently verified branches support a final hypothesis.
-3. Complete equation domain restrictions/declared variables/extraneous-root checks; propositional counterexample artifacts; Horn goal/proof-chain output; graph bounds and inconclusive semantics.
+1. Propositional logic now creates durable child branches for every persisted truth-table assignment (up to 256), records assignment/value evidence and marks branches supported/rejected only after independent verification; false rows are explicit counterexamples.
+2. Preserve an explicit inconclusive trace-limit branch when a truth table has more than 256 assignments.
+3. Add actual candidate/pruning traces for bounded graph search and Horn rule matching, then persist their branch evidence and verifier-linked outcomes. Do not fabricate branches for the linear equation solver unless it later introduces genuine alternatives.
 4. Expand STOP-at-each-handoff, verifier disagreement, malformed evidence, bounded/time-budget and replay tests.
 5. CI for PR #37 passed on Python 3.11–3.14: 465 unit tests per interpreter, setup, doctor/diagnostics, platform detection and TUI smoke all passed. Runs: push #53175551176; PR #53175554927. Post-merge main workflow #53189129843 completed successfully.
 

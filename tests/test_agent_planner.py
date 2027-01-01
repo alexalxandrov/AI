@@ -9,6 +9,8 @@ from origin.agents.factory import AgentFactory, CandidateStatus
 from origin.agents.planner import AgentPlanStatus, AgentPlanner, AgentPlannerError
 from origin.agents.coordinator import AgentWorkflowStatus
 from origin.core.storage import SQLiteStore
+from origin.core.hypotheses import HypothesisManager
+from origin.core.task_runtime import TaskRuntime
 from origin.tui.reasoning_stream import format_event
 
 
@@ -431,7 +433,7 @@ def recipe_agent_spec(agent_id, capability_id, task_type, *, verifier=False):
 class AgentPlannerRecipeVerifierTests(unittest.TestCase):
     SCENARIOS = [
         ("equation", {"equation": "2*x+3=7"}, "math.solve_equation", "math.verify_equation"),
-        ("propositional_logic", {"formula": "(p&q)->p"}, "logic.propositional", "logic.verify_propositional"),
+        ("propositional_logic", {"formula": "p -> q", "question": "tautology"}, "logic.propositional", "logic.verify_propositional"),
         ("horn_deduction", {
             "facts": [{"predicate": "parent", "arguments": ["ann", "bob"]}],
             "rules": [{
@@ -513,6 +515,38 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     event.event_type == "agent.workflow_verification_completed"
                     for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
                 ))
+                if task_type == "propositional_logic":
+                    task_id = executor_result.task_id
+                    manager = HypothesisManager(TaskRuntime(self.store))
+                    branches = manager.list_branches(task_id)
+                    logic_branches = [
+                        item for item in branches if item.branch_id.startswith("br_logic_")
+                        and not item.branch_id.startswith("br_logic_limit_")
+                    ]
+                    self.assertEqual(len(logic_branches), 4)
+                    self.assertEqual(
+                        sorted(item.status for item in logic_branches),
+                        ["rejected", "supported", "supported", "supported"],
+                    )
+                    self.assertTrue(all(len(item.evidence_ids) == 1 for item in logic_branches))
+                    evidence_events = [
+                        event for event in self.store.list_events(task_id=task_id)
+                        if event.event_type == "reasoning.branch_evidence_recorded"
+                    ]
+                    self.assertEqual(len(evidence_events), 4)
+                    counterexample = next(
+                        event for event in evidence_events
+                        if event.payload["evidence"]["formula_value"] is False
+                    )
+                    self.assertEqual(
+                        counterexample.payload["evidence"]["reason"],
+                        "контрпример: формула ложна при данном назначении",
+                    )
+                    trace = TaskRuntime(self.store).get_trace(task_id)
+                    self.assertTrue(any(
+                        item.subject_type == "reasoning_branch_evidence"
+                        for item in trace.provenance
+                    ))
 
     def test_recipe_proposal_is_blocked_when_verifier_is_missing(self):
         task_type, inputs, executor_capability, verifier_capability = self.SCENARIOS[0]

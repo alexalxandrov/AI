@@ -44,6 +44,7 @@ _EVENT_LABELS = {
     "reasoning.hypothesis_status_changed": "СТАТУС ГИПОТЕЗЫ",
     "reasoning.branch_created": "ВЕТВЬ ОТКРЫТА",
     "reasoning.branch_status_changed": "СТАТУС ВЕТВИ",
+    "reasoning.branch_evidence_recorded": "ДОКАЗАТЕЛЬСТВО ВЕТВИ",
     "agent.workflow_verification_completed": "ПРОВЕРКА ПРОЙДЕНА",
     "agent.workflow_verification_failed": "ПРОВЕРКА НЕ ПРОЙДЕНА",
     "agent.workflow_verification_inconclusive": "ПРОВЕРКА НЕОПРЕДЕЛЁННА",
@@ -225,7 +226,17 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
         parts.append(f"проверяемый_sha256={_short_hash(checked_hash)[:8]}")
     evidence = payload.get("evidence")
     if evidence:
-        parts.append(f"evidence={_truncate(_clean(evidence), 48)}")
+        if isinstance(evidence, Mapping):
+            evidence_label = evidence.get("kind", "evidence")
+            evidence_decision = evidence.get("decision")
+            parts.append(f"evidence={_clean(evidence_label)}")
+            if evidence_decision:
+                parts.append(f"решение_ветви={_STATUS_LABELS.get(str(evidence_decision), _clean(evidence_decision))}")
+        else:
+            parts.append(f"evidence={_truncate(_clean(evidence), 48)}")
+    evidence_id = payload.get("evidence_id")
+    if evidence_id:
+        parts.append(f"evidence_id={_clean(evidence_id)[:20]}")
     input_hash = payload.get("input_sha256")
     result_hash = payload.get("result_sha256") or payload.get("output_sha256")
     if input_hash:
