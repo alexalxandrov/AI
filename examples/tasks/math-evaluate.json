@@ -1,0 +1,9 @@
+{
+  "request_id": "math-evaluate-demo-001",
+  "task_type": "math.evaluate",
+  "title": "Вычислить 2+2 и независимо проверить результат",
+  "inputs": {
+    "expression": "2+2"
+  },
+  "requires_verification": true
+}
