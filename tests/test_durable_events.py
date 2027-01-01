@@ -211,7 +211,7 @@ class DurableEventBusTests(unittest.TestCase):
         with self.store.transaction():
             self.store._connection.execute("DROP TABLE event_deliveries")
             self.store._connection.execute("DROP TABLE event_consumers")
-            self.store._connection.execute("DELETE FROM schema_migrations WHERE version = 2")
+            self.store._connection.execute("DELETE FROM schema_migrations WHERE version IN (2, 3)")
         self.store.close()
         self.store = SQLiteStore(self.path)
         self.assertEqual(self.store.schema_version, SCHEMA_VERSION)
