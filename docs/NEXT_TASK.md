@@ -63,3 +63,13 @@
 
 ### Следующий P0 hardening increment (2027-01-01)
 Проверить durable verifier/executor history на duplicate executor completion, plan hash, verdict/status mismatch, deterministic hypothesis/branch identity и повторное использование executor agent identity. Реализация внесена в отдельную ветку; дождаться CI Python 3.11–3.14. Затем продолжить проверку verifier provenance payload, SQLite reopen/replay, cancellation/budget recovery и disagreement cases. Не закрывать P0 до подтверждения всей цепочки.
+
+
+### CI failure follow-up — verifier history (2027-01-01)
+
+CI #53206710727 выявил:
+- чтение verdict после вычисления expected verification status (UnboundLocalError на replay/failure/cancellation);
+- тесты corruption использовали отсутствующий SQLiteStore.replace_event;
+- test fixture генерировал hypothesis/branch IDs не по контракту AgentCoordinator.
+
+Исправление: verdict извлекается до проверки status; negative tests обновляют serialized event row в SQLite транзакции; fixture использует AgentCoordinator._hypothesis_ids. Следующий шаг — дождаться полного CI Python 3.11–3.14. До зелёного CI этот hardening не считается проверенным.

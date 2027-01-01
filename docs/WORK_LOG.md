@@ -430,3 +430,12 @@
 - Verifier event обязан совпадать по verdict/status, deterministic hypothesis/branch IDs, workflow/plan/target execution и иметь отдельные step/agent identity относительно executor.
 - Добавлены отрицательные integration tests на status/identity drift и повторное использование executor identity.
 - CI предыдущего инкремента: #53206285978 success на Python 3.11–3.14. Новый инкремент ожидает собственного CI; не считать его проверенным до завершения.
+
+
+## 2027-01-01 — P0 verifier-history hardening CI failure and repair
+
+- CI #53206710727 завершился failure на Python 3.11–3.14 в unit tests; bootstrap/diagnostics/platform/TUI не запускались из-за fail-fast.
+- Root cause в reconciliation: expected verification status вычислялся до чтения verdict из durable event. Это ломало failed/inconclusive workflow recovery и replay завершённых workflow.
+- Два corruption-теста также вызывали несуществующий SQLiteStore.replace_event; тесты должны менять сериализованный event row напрямую внутри транзакции, поскольку они моделируют повреждённую durable history.
+- Fixture hypothesis/branch IDs приведены к реальному deterministic ID contract AgentCoordinator, вместо независимой UUID5-схемы.
+- Исправление внесено отдельным коммитом; результат следующего CI остаётся pending и не считается проверенным.

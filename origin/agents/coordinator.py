@@ -1171,6 +1171,7 @@ class AgentCoordinator:
                     verification.payload.get("verifier_execution_id"),
                     verification.payload.get("verification_id"),
                 )
+                verdict = verification.payload.get("verdict")
                 verifier_output_sha256 = verification.payload.get("verifier_output_sha256")
                 expected_hypothesis_id, expected_branch_id = self._hypothesis_ids(workflow_id, step_id)
                 expected_status = verdict if isinstance(verdict, str) else None
@@ -1192,7 +1193,6 @@ class AgentCoordinator:
                         "verdict status, hypothesis/branch identity or non-independent agent identity; "
                         "or malformed verifier identity; reconciliation stopped fail-closed."
                     )
-                verdict = verification.payload.get("verdict")
                 expected_event_type = ({
                     "passed": "agent.workflow_verification_completed",
                     "failed": "agent.workflow_verification_failed",

@@ -767,8 +767,8 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 "verifier_agent_version": "0.1.0", "verifier_execution_id": "verifier-execution",
                 "verification_id": "verification-fixture", "verdict": "passed",
                 "verification_status": "passed", "independent": True,
-                "hypothesis_id": str(uuid5(NAMESPACE_URL, f"origin:agent-coordinator:hypothesis:{workflow_id}:reason")),
-                "branch_id": str(uuid5(NAMESPACE_URL, f"origin:agent-coordinator:verification:{workflow_id}:reason")),
+                "hypothesis_id": self.planner.coordinator._hypothesis_ids(workflow_id, "reason")[0],
+                "branch_id": self.planner.coordinator._hypothesis_ids(workflow_id, "reason")[1],
                 "checked_output_sha256": output_sha256,
                 "verifier_output_sha256": "c" * 64,
                 "method_id": "fixture.method", "evidence": "fixture evidence",
@@ -805,7 +805,10 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         tampered["verification_status"] = "failed"
         from dataclasses import replace
         with self.store.transaction():
-            self.store.replace_event(replace(event, payload=tampered))
+            self.store._connection.execute(
+                "UPDATE events SET record_json = ? WHERE event_id = ?",
+                (replace(event, payload=tampered).to_json(), event.event_id),
+            )
         with self.assertRaisesRegex(AgentWorkflowError, "verdict status"):
             self.planner.coordinator._reconcile_workflow_hypotheses(workflow_id, on_event=None)
 
@@ -820,7 +823,10 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         tampered["verifier_agent_id"] = "math-specialist"
         from dataclasses import replace
         with self.store.transaction():
-            self.store.replace_event(replace(event, payload=tampered))
+            self.store._connection.execute(
+                "UPDATE events SET record_json = ? WHERE event_id = ?",
+                (replace(event, payload=tampered).to_json(), event.event_id),
+            )
         with self.assertRaisesRegex(AgentWorkflowError, "non-independent agent identity"):
             self.planner.coordinator._reconcile_workflow_hypotheses(workflow_id, on_event=None)
 
