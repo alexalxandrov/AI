@@ -360,6 +360,34 @@ class SkillManagerTests(unittest.TestCase):
         with self.assertRaises(SkillManagerError):
             self.manager.list_skills()
 
+
+    def test_multiple_versions_of_one_skill_id_coexist_and_require_exact_selection(self):
+        v2_content = skill_markdown(version="1.1.0")
+        v2_raw = v2_content.encode("utf-8")
+        v2_digest = hashlib.sha256(v2_raw).hexdigest()
+        v2_name = f"math-helper-{v2_digest[:12]}.md"
+        (self.root / "skills" / "inbox" / v2_name).write_bytes(v2_raw)
+        v2_record = {
+            **self.imported,
+            "version": "1.1.0",
+            "sha256": v2_digest,
+            "stored_path": f"skills/inbox/{v2_name}",
+            "status": "pending_review",
+            "transitions": [],
+        }
+        registry_path = self.root / "skills" / "registry.json"
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        registry.append(v2_record)
+        registry_path.write_text(json.dumps(registry, ensure_ascii=False), encoding="utf-8")
+
+        with self.assertRaisesRegex(SkillManagerError, "несколько версий"):
+            self.manager.show_skill("math-helper")
+        first = self.manager.analyze_skill("math-helper", "1.0.0")
+        second = self.manager.analyze_skill("math-helper", "1.1.0")
+        self.assertEqual(first["skill"]["version"], "1.0.0")
+        self.assertEqual(second["skill"]["version"], "1.1.0")
+        self.assertNotEqual(first["skill"]["sha256"], second["skill"]["sha256"])
+
     def test_reject_and_deprecate_transitions_are_enforced(self):
         rejected = self.manager.reject_skill(
             "math-helper", rejected_by="reviewer", reason="Недостаточно информации.",
