@@ -501,7 +501,8 @@ class AgentPlanner:
                 return replace(proposal, duplicate=True)
             if proposal.status is not AgentPlanStatus.PROPOSED or proposal.plan is None:
                 raise AgentPlannerError(f"Proposal cannot be approved from status {proposal.status.value}.")
-            if _digest(proposal.plan) != proposal.plan_sha256:
+            plan_data = _thaw(proposal.plan)
+            if _digest(plan_data) != proposal.plan_sha256:
                 raise AgentPlannerError("Proposal plan hash does not match its immutable contents.")
             provenance = ProvenanceRecord(
                 subject_type="agent_plan_approval",
@@ -569,10 +570,13 @@ class AgentPlanner:
                 raise AgentPlannerError(
                     f"Execution requires explicit approval; current status is {proposal.status.value}."
                 )
-            if proposal.plan is None or _digest(proposal.plan) != proposal.plan_sha256:
-                raise AgentPlannerError("Approved plan is missing or its hash has changed.")
+            if proposal.plan is None:
+                raise AgentPlannerError("Approved plan is missing.")
+            plan_data = _thaw(proposal.plan)
+            if _digest(plan_data) != proposal.plan_sha256:
+                raise AgentPlannerError("Approved plan hash has changed.")
             if proposal.status in {AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED}:
-                return self.coordinator.execute(proposal.plan, on_event=on_event)
+                return self.coordinator.execute(plan_data, on_event=on_event)
             existing = self.store.list_events(correlation_id=proposal_id)
             if not any(event.event_type == "agent.plan_execution_started" for event in existing):
                 self._publish(
@@ -582,7 +586,7 @@ class AgentPlanner:
                     on_event=on_event,
                 )
             try:
-                result = self.coordinator.execute(proposal.plan, on_event=on_event)
+                result = self.coordinator.execute(plan_data, on_event=on_event)
             except Exception as exc:
                 self._publish(
                     proposal_id, "agent.plan_failed", "execution-terminal",
