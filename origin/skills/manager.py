@@ -656,7 +656,7 @@ class SkillManager:
             provenance = ProvenanceRecord(
                 subject_type="skill",
                 subject_id=f"{metadata['id']}@{metadata['version']}",
-                origin_type=ProvenanceType.IMPORTED_ARTIFACT,
+                origin_type=ProvenanceType.IMPORTED_KNOWLEDGE,
                 source=f"user_markdown:{source_path.name}",
                 method="SkillManager.import_skill",
                 method_version=SKILL_FORMAT_VERSION,
