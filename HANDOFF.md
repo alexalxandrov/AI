@@ -45,5 +45,13 @@ Kali Linux — основная Linux-машина проекта. Фактич�
 - Зависимые узлы выполняются только после успешной независимой проверки предшественников; ошибка блокирует downstream.
 - Все результаты, проверки, provenance и события должны сохраняться через существующий SQLite/TaskRuntime/DurableEventBus, без параллельной подсистемы хранения.
 
-## Текущее состояние на 2027-01-01\n\nPR #2–#13 включены в main итоговым merge PR #13: a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e. Main push CI run 53136891587 — success. PR #13 matrix CI run 53119577771 — success, Python 3.11–3.14, 310 тестов на Python 3.14.\n\nТекущая разработка: PR #14 Reasoning Stream TUI v0, branch agent/gpt6/reasoning-stream-tui-v0, создана от актуального main. При продолжении проверь фактический HEAD и CI; изменения этой ветки не считать частью main до merge. Подробный контракт: docs/REASONING_STREAM_TUI_V0.md. Следующая задача после PR #14 — Agent Factory v0 (PR #15).\n\n## Готовое сообщение для продолжения
+## Текущее состояние на 2027-01-01
+
+PR #2–#13 включены в main через merge PR #13: `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`. Main push CI run `53136891587` — success. PR #13 matrix CI run `53119577771` — success, Python 3.11–3.14, 310 tests on Python 3.14.
+
+PR #14 Reasoning Stream TUI v0 затем слит в main: merge commit `a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323`. Финальный PR #14 matrix run `53138264567` — success на Python 3.11–3.14; 321 тест на Python 3.14. Изменения PR #14 входят в main.
+
+Текущая разработка: Agent Factory v0 в ветке `agent/gpt6/agent-factory-v0-main`, основанной на merge commit PR #14. Эта работа ещё не в main. Сначала проверь фактический HEAD и CI этой ветки/PR. Спецификация: `docs/AGENT_FACTORY_V0.md`. После Agent Factory следующим этапом записан Agent Runtime v0 — исполнение активных декларативных агентов поверх ReasoningEngine с contract/budget gates.
+
+## Готовое сообщение для продолжения
 «Продолжай ORIGIN по HANDOFF.md. Сначала изучи AGENTS.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md; проверь актуальный Git HEAD. Выполни одну приоритетную задачу, не повторяя уже сделанное. Обнови состояние, журнал, решения и тесты. Не заявляй о проверках, которые не запускал».
