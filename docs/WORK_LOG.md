@@ -189,3 +189,19 @@
 - create_candidate reparses typed AgentSpec objects to prevent public dataclass construction from bypassing validation.
 - Rollback pointer, lifecycle transitions, event journal and provenance now commit in one SQLite transaction; workspace snapshots and pointer are compensated on failure.
 - PR #15 remains open, unmerged and mergeable; no direct changes were made to main.
+
+
+## 2027-01-01 — Agent Runtime v0 implementation (PR #16 in progress)
+
+- Created `agent/gpt6/agent-runtime-v0` stacked on PR #15 docs head `c8ab167e5fafb7f3a1169bd8f3ec6116888dcc4d269f5cb8db2a543d19cbe337`. PR #15 remains open and unmerged; its implementation is CI-validated separately.
+- Added `origin/agents/runtime.py`: execute active Agent Spec through the existing ReasoningEngine, check active candidate/spec identity before and after execution, and reject stale active versions.
+- Added bounded explicit output bindings: each output field maps to a known node ID and a limited JSON key/index path; no expression evaluation or dynamic code.
+- Output values pass the active Agent Spec output contract and max_output_bytes. Output contract verification is explicitly structural (independent=false), separate from operation-level mathematical verifier records.
+- Added durable final VerificationRecord, ProvenanceRecord and EventRecord; provenance links active candidate provenance and all operation provenance, retaining input/request/output hashes.
+- Execution identity is deterministic over spec hash, normalized inputs/operations/output bindings/title. Existing completed agent result is replayed from durable events without a second execution.
+- If the ReasoningEngine task completed but Agent Runtime outcome journaling failed, retry reuses ReasoningEngine's idempotent completed task and writes the missing agent outcome; same-instance invocations are serialized.
+- Reasoning execution failures create NOT_RUN agent-output verification; output binding/contract failures create FAILED; successful output creates PASSED.
+- Added `main.py agents execute`, `docs/AGENT_RUNTIME_V0.md` and example input/operations/output-binding JSON files.
+- Added runtime and CLI tests for successful execution, provenance, idempotency, engine failure, binding/contract failure, retry after journal failure, active-version changes, concurrent invocations and CLI.
+- CI has not yet run for PR #16; do not claim this branch validated until final Python 3.11–3.14 matrix and full smoke checks pass.
+- Boundaries: no separate agent process/worker/scheduler, no cross-process leases, no automatic resume of interrupted RUNNING tasks, no parallel DAG and no candidate/Skill code execution.
