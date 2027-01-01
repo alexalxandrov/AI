@@ -85,6 +85,10 @@ python main.py agents execute-plan <proposal_id>
 Все переходы durable и привязаны к `proposal_id`; proposal и approval имеют provenance. Повтор одинакового запроса, approval и terminal execution идемпотентен.
 
 Основные события:
+- `agent.plan_scan_started`
+- `agent.plan_candidate_checked`
+- `agent.plan_agent_selected`
+- `agent.plan_dag_built`
 - `agent.plan_proposed`
 - `agent.plan_blocked`
 - `agent.plan_approved`
