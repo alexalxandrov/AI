@@ -915,6 +915,7 @@ class AgentFactory:
         target_candidate = self._load(artifact["candidate_id"])
         if target_candidate.status is not CandidateStatus.ROLLED_BACK:
             raise CandidateTransitionError("Rollback target candidate is not in rolled_back state.")
+        self._validate_references(spec)
         old_pointer = pointer
         history = [item for item in pointer.get("history", []) if item.get("version") != target_version]
         history.append({key: pointer.get(key) for key in ("version", "candidate_id", "spec_sha256")})
