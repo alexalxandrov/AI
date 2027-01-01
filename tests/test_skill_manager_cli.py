@@ -118,6 +118,25 @@ class SkillManagerCliTests(unittest.TestCase):
             self.assertEqual(report["version"], "2.0.0")
 
 
+
+    def test_cli_validate_reports_complete_skill_as_valid_without_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "complete-skill.md"
+            source.write_text(cli_markdown(), encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = origin_main.main([
+                    "--root", str(root), "skills", "validate", str(source),
+                ])
+            self.assertEqual(code, 0)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["missing_required_sections"], [])
+            self.assertEqual(report["skill_id"], "cli-math")
+            self.assertEqual(report["version"], "1.0.0")
+            self.assertTrue(report["untrusted_content"])
+            self.assertFalse(report["executed_content"])
+
     def test_cli_validate_reports_missing_required_sections_without_executing_content(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
