@@ -312,8 +312,14 @@ def import_skill(source: Path, root: Path = ROOT) -> dict[str, Any]:
         raise ValueError("Markdown-скилл должен быть в кодировке UTF-8.") from exc
     metadata, _ = parse_skill_markdown(content)
     registry = load_registry(root)
-    if any(item.get("id") == metadata["id"] for item in registry):
-        raise ValueError(f"Скилл с id={metadata['id']!r} уже зарегистрирован.")
+    if any(
+        item.get("id") == metadata["id"] and item.get("version") == metadata["version"]
+        for item in registry
+    ):
+        raise ValueError(
+            f"Skill {metadata['id']}@{metadata['version']} уже зарегистрирован; "
+            "новая версия должна иметь другой version."
+        )
 
     digest = hashlib.sha256(raw).hexdigest()
     stored_name = f"{metadata['id']}-{digest[:12]}.md"
