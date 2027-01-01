@@ -279,3 +279,19 @@
 - Added `docs/DESKTOP_OBSERVATION_V0.md`; updated README and PLATFORM_SUPPORT.
 - CI has not yet been run for this branch. No test pass is claimed.
 - Important limitations: X11 requires optional python-xlib; Wayland global window listing is unsupported and portal session is not requested; macOS window metadata may be degraded without Screen Recording and AX tree/pixel capture remain unimplemented. No Computer Control action support is included.
+
+
+## 2027-01-01 — Desktop Capability Reporting / Read-only Observation v0 (PR #20 in progress)
+
+- Created `agent/gpt6/desktop-observation-v0` from main head `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`. Main already contains PR #19 Skill audit hardening.
+- Added `origin/desktop/models.py`: typed DesktopEnvironment, CapabilityEntry/Report, WindowBounds, WindowRef, UIElementRef, DesktopSnapshot and explicit observation errors.
+- Added `origin/desktop/base.py`: XDG session-type-priority detection, passive os-release parser, common read-only adapter contract and capability report.
+- Added `origin/desktop/adapters.py`: optional python-xlib X11 window metadata, passive Wayland XDG Portal preflight, optional PyObjC Quartz window metadata and macOS TCC preflight. No package installs, Portal Request calls, TCC prompts, screenshots, input events, click/type or focus mutation.
+- X11 window listing is available only after a successful connection probe; without python-xlib or a live DISPLAY it is reported unsupported/temporarily_unavailable.
+- Wayland global window listing is explicitly unsupported in portable v0. ScreenCast/RemoteDesktop are permission_required only after passive portal service presence detection; no request is made.
+- macOS Quartz window metadata is degraded when Screen Recording cannot be confirmed; AX tree and pixel capture are not claimed as implemented.
+- All mutating capability entries (pointer click, keyboard, text entry, window focus) are disabled_by_policy. Adapter perform_action always raises without sending input.
+- Added CLI commands `python main.py desktop capabilities` and `python main.py desktop observe`.
+- Added 21 desktop adapter/model tests and 3 CLI tests with fake providers, so CI does not depend on host GUI or native permissions.
+- Added `docs/DESKTOP_OBSERVATION_V0.md`; updated README and PLATFORM_SUPPORT, plus project handoff and safety rules.
+- CI has not yet run for this branch; no pass is claimed.
