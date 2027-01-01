@@ -14,12 +14,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from origin.core.reasoning import ReasoningEngine, ReasoningError, CapabilityRegistry
+from origin.core.storage import SQLiteStore
+
 ROOT = Path(__file__).resolve().parent
 CONFIG_DEFAULTS: dict[str, Any] = {
     "schema_version": 3,
     "language": "ru",
     "ui": {"theme": "mono_white_on_black", "mode": "tui"},
-    "reasoning": {"enabled": False, "note": "Ядро рассуждений ещё не подключено."},
+    "reasoning": {"enabled": True, "note": "Последовательный проверяемый reasoning v0."},
     "computer_control": {
         "enabled": False,
         "mode": "observe",
@@ -375,9 +378,9 @@ def run_tui(root: Path = ROOT) -> int:
     print(_paint(color) + "ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ")
     print("=" * 58)
     print("Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном")
-    print("Состояние: bootstrap — ядро reasoning ещё не подключено")
+    print("Состояние: reasoning v0 — последовательное исполнение с независимой проверкой")
     print("Трассировка: отображаются только реальные события программы")
-    print("Команды: help, status, trace, skills, ask <задача>, clear, exit")
+    print("Команды: помощь, статус, trace, skills, выполнить <request.json>, возможности, clear, выход")
     print("-" * 58)
 
     while True:
