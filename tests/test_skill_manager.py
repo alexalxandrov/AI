@@ -155,6 +155,12 @@ class SkillManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(SkillManagerError, "не закрыт"):
             parse_skill_markdown(unclosed)
 
+        short_close = skill_markdown(extra_body=(
+            "## Notes", "````python", "``", "## Purpose", "Not a real heading inside the fence.",
+        ))
+        with self.assertRaisesRegex(SkillManagerError, "не закрыт"):
+            parse_skill_markdown(short_close)
+
     def test_analysis_compares_capability_registry_and_records_real_metadata(self):
         result = self.manager.analyze_skill("math-helper", actor="reviewer")
         analysis = result["analysis"]
