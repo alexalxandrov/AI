@@ -10,7 +10,7 @@ ORIGIN — независимая русскоязычная система ра
 4. `docs/DECISIONS.md` — решения пользователя и архитектурные ограничения.
 5. `docs/NEXT_TASK.md` — следующая задача.
 6. `docs/WORK_LOG.md` — журнал реальных изменений и проверок.
-7. Профильные документы, включая `docs/AGENT_WORKFLOW_V0.md`.
+7. `docs/AGENT_WORKFLOW_V0.md` — multi-agent workflow и verifier gate.
 
 ## Продуктовые приоритеты
 
@@ -33,29 +33,39 @@ ORIGIN — независимая русскоязычная система ра
 
 ## Текущий Git
 
-- Main HEAD: `b8861a3f3c336ca8440f2d88f06b240d988e25176dd20f7a64008e26704e1cc9`.
+- Main HEAD: `39439fa265a93d661a17526acdacfec216241f87ccf6a1b4b776a92dba7f9764`.
 - PR #23: продуктовые приоритеты — merged.
 - PR #24: поток жизненного цикла агента — merged.
 - PR #25: AgentCoordinator / multi-agent workflow v0 — merged.
-- PR #25 CI `53152601341` и post-merge main CI `53152735363`: success Python 3.11–3.14.
-- PR #21 desktop observation и PR #22 skill hardening остаются открытыми и не включены в main; проверяй их актуальность и CI отдельно.
+- PR #26: актуализация handoff/docs — merged.
+- PR #27: независимая rational verification capability — merged.
+- PR #28: независимый verifier gate — merged.
+- PR #28 PR/push/post-merge CI: Python 3.11–3.14 success.
+- PR #21 desktop observation и PR #22 skill hardening остаются открытыми и не включены в main; проверяй актуальность и CI отдельно.
 
 ## Текущее ядро агентов
 
 - Agent Factory создаёт декларативных кандидатов; тестирование, явное одобрение и активация обязательны.
 - AgentRuntime исполняет только активные версии через существующий ReasoningEngine.
-- AgentCoordinator запускает до 16 шагов workflow DAG последовательно, фиксирует agent pins, передаёт output через явные `$workflow_ref`, журналирует события и provenance.
-- Текущий output contract check не является независимой проверкой. Следующая задача — verifier role/contract и строгий verification gate.
+- AgentCoordinator запускает до 16 шагов workflow DAG последовательно, фиксирует agent pins, передаёт output через явные references, журналирует события и provenance.
+- Для обязательной независимой проверки executor ставит `requires_verification=true`, а отдельный verifier — `role=verifier` и `verifies=<step_id>`.
+- Верификатор должен иметь distinct agent identity/version/candidate и disjoint capabilities; downstream обязан зависеть от verifier.
+- Coordinator проверяет verdict, exact output SHA-256, evidence и method ID. Только passed считается подтверждением; failed/inconclusive блокируют workflow.
+- Первая независимая capability: `math.verify_rational` с Fraction oracle.
 - Workflow v0: `docs/AGENT_WORKFLOW_V0.md`.
+
+## Следующая задача
+
+Agent Planner & Explicit Approval Gate v0. Planner выбирает активных агентов по typed task/capabilities/contracts, строит bounded workflow, объясняет выбор и запрашивает явное разрешение. Исполнять можно только неизменённый approved plan hash. См. `docs/NEXT_TASK.md`.
+
+## Текущее состояние Computer Observation
+
+Пользовательская проверка на Kali XFCE/X11 подтвердила нативное подключение и получение 17 оконных записей, но выявила дефекты EWMH/focus/visibility/window metadata. Исправить их после P0 Agent Planner/approval. Все действия мышью/клавиатурой и мутации окон пока disabled_by_policy.
 
 ## Git workflow
 
 Работай в отдельной ветке `agent/<agent-id>/<task-slug>` от актуального main. Не делай прямые коммиты в main. Не сливай PR до полного CI на Python 3.11–3.14 и post-merge проверки. Сверяй diff, не перезаписывай изменения других веток. В конце обновляй PROJECT_STATE, NEXT_TASK, WORK_LOG и при необходимости DECISIONS.
 
-## Текущее состояние Computer Observation
-
-Пользовательская проверка на Kali XFCE/X11 подтвердила нативное подключение и получение 17 оконных записей, но выявила дефекты EWMH/focus/visibility/window metadata. Исправить их после P0 agent verification/routing. Все действия мышью/клавиатурой и мутации окон пока disabled_by_policy.
-
 ## Готовая инструкция следующему агенту
 
-«Продолжай ORIGIN строго по актуальному main. Сначала изучи AGENTS.md, PRIORITIES.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md. Реализуй следующую P0 задачу: независимая проверка результатов специализированными агентами. Используй существующие AgentFactory, AgentRuntime, AgentCoordinator, TaskRuntime, SQLite и DurableEventBus. Не создавай параллельные подсистемы и не заявляй независимую проверку без отдельного verifier identity и evidence. Добавь тесты, запусти полный CI, обнови документы и не сливай при красном CI».
+«Продолжай ORIGIN строго по актуальному main. Сначала изучи AGENTS.md, PRIORITIES.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md. Реализуй следующую P0 задачу: Agent Planner & Explicit Approval Gate v0. Используй существующие AgentFactory, AgentRuntime, AgentCoordinator, TaskRuntime, SQLite и DurableEventBus. План должен быть детерминированным, typed, bounded, explainable и immutable после approval. Не исполняй его до явного разрешения. Не создавай и не активируй агента без разрешения. Отображай реальные стадии на русском. Добавь тесты, запусти полный CI, обнови документы и не сливай при красном CI».

@@ -68,3 +68,10 @@ The first desktop integration stage exposes typed environment/capability reports
 
 ## DEC-019 — Agent Workflow v0 is sequential and version-pinned
 Статус: implementation decision in PR #25, aligned with DEC-013. AgentCoordinator принимает bounded declarative DAG до 16 шагов, сортирует зависимости детерминированно и исполняет последовательно. Перед началом фиксирует активные версии, candidate IDs и spec hashes. Межагентные handoffs используют явные references только от declared dependencies. Все события и provenance сохраняются через существующий SQLite/DurableEventBus. Output contract validation не считается independent verification; отдельный verifier gate требуется до признания результата независимо подтверждённым.
+
+
+## DEC-020 — Independent verifier gate is mandatory when requested
+Статус: implementation decision, PR #28. Executor steps могут выставить `requires_verification=true`; требуется отдельный verifier step с distinct agent identity/version/candidate и непересекающимися capabilities. Verifier обязан зависеть от target; downstream steps обязаны ждать verifier. Только `passed` с совпадающим output SHA-256 и непустым evidence разрешает workflow завершиться успешно. Failed/inconclusive/malformed evidence блокирует дальнейшее исполнение.
+
+## DEC-021 — Agent planning requires explicit user approval
+Статус: пользовательское требование из предыдущего обсуждения ORIGIN. Система должна сначала предложить действие/план и объяснить его, запросить разрешение, а затем выполнить только одобренный неизменённый план. Недостающий агент/capability можно предложить создать, но нельзя автоматически создавать, одобрять или активировать кандидата. Формальная реализация — следующая задача Agent Planner & Explicit Approval Gate v0.
