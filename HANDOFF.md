@@ -53,7 +53,9 @@ PR #15 Agent Factory v0 включён в main: merge commit db38910ee6d1bd29377
 
 PR #16 Agent Runtime v0 включён в main: merge commit ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98. PR CI run 53142459152: Python 3.11–3.14 success; 356 tests on Python 3.14. Main push runs 53142537819 and 53142576958 both passed; first run confirms 356 tests on Python 3.14.
 
-Текущая разработка — Safe Skill Analysis / Integration v0 в ветке agent/gpt6/skill-integration-v0, созданной непосредственно от main commit ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98. PR ещё не открыт, CI не запускался. Реализованы bounded Markdown parser, capability/policy analysis, declarative proposal/candidate, static tests, approval/activation/deprecation/rejection lifecycle, SQLite event/provenance and root CLI. Спецификация: docs/SAFE_SKILL_INTEGRATION_V0.md. Следующий шаг после PR #17: PR #18 — capability reporting и read-only Computer Control adapters для Kali X11, Kali Wayland и macOS.
+PR #17 Safe Skill Analysis / Integration v0 was merged to main at `af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09`; main push CI run `53145975026` succeeded.
+
+Current follow-up: branch `agent/gpt6/skill-audit-hardening-v0`, created directly from that main commit. It exports the required Skill section list, makes root `skills validate` report missing sections and inert-content metadata, rejects DEL/control characters, and adds durable_import tamper tests. PR not yet opened; CI pending. The earlier PR #18 branch was based on pre-merge main and is superseded; do not continue it.
 
 ## Готовое сообщение для продолжения
 «Продолжай ORIGIN по HANDOFF.md. Сначала изучи AGENTS.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md; проверь актуальный Git HEAD. Выполни одну приоритетную задачу, не повторяя уже сделанное. Обнови состояние, журнал, решения и тесты. Не заявляй о проверках, которые не запускал».
