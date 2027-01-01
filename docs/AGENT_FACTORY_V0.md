@@ -118,3 +118,8 @@ Skill можно включить только по точному `id`, `versio
 - Нет собственного agent process, scheduler, multi-agent delegation или persistent agent memory.
 - Нет нового event schema/migration; используются текущие EventRecord, ProvenanceRecord, SQLiteStore и DurableEventBus.
 - Нет LLM, pretrained weights, hidden model APIs, Gradient Descent, corpus training или imitation learning.
+
+
+## Recovery and concurrency
+
+Durable event records carry the full immutable candidate snapshot for each lifecycle state. SQLite event/provenance journal is authoritative; JSON workspace files are recoverable snapshots. On read, AgentFactory restores missing or stale candidate JSON from the latest durable candidate event. An orphan JSON file without a durable creation event is ignored and replaced on the next create attempt. A single writer process per project is assumed in v0; multi-process file locks/leases are not implemented.
