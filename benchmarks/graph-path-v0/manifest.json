@@ -618,13 +618,20 @@
       "input": {
         "nodes": [
           "a",
-          "b"
+          "b",
+          "c"
         ],
         "edges": [
           {
-            "edge_id": "e",
+            "edge_id": "e1",
             "source": "a",
             "target": "b",
+            "weight": null
+          },
+          {
+            "edge_id": "e2",
+            "source": "b",
+            "target": "c",
             "weight": null
           }
         ],
@@ -633,7 +640,7 @@
       "source": "a",
       "target": "b",
       "limits_override": {
-        "max_edges": 0
+        "max_edges": 1
       },
       "expected_error": "GraphSearchLimitError"
     },
