@@ -565,18 +565,12 @@ class SkillManager:
                 raise SkillConflictError("Skill provenance artifact hash/lineage mismatch.")
             ordered_provenance.append(provenance_item)
         event_transitions = [
-            event.payload["transition"]
+            dict(event.payload["transition"])
             for event in events
-            if isinstance(event.payload.get("transition"), dict)
+            if isinstance(event.payload.get("transition"), Mapping)
         ]
         if _canonical(event_transitions) != _canonical(transitions):
-            registry_last = _canonical(transitions[-1]) if transitions else "null"
-            event_last = _canonical(event_transitions[-1]) if event_transitions else "null"
-            raise SkillConflictError(
-                "Skill registry lifecycle transitions differ from the durable event journal "
-                f"(registry_count={len(transitions)}, event_count={len(event_transitions)}, "
-                f"registry_last={registry_last}, event_last={event_last})."
-            )
+            raise SkillConflictError("Skill registry lifecycle transitions differ from the durable event journal.")
         latest = events[-1].payload
         if latest.get("status") != record.get("status", "pending_review"):
             raise SkillConflictError("Skill registry status differs from its latest durable event.")
