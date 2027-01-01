@@ -42,6 +42,7 @@ _EVENT_LABELS = {
     "agent.plan_blocked": "ПЛАН ЗАБЛОКИРОВАН",
     "agent.plan_approved": "ПЛАН ОДОБРЕН",
     "agent.plan_rejected": "ПЛАН ОТКЛОНЁН",
+    "agent.plan_cancelled": "ПЛАН ОТМЕНЁН",
     "agent.plan_execution_started": "ПЛАН В РАБОТЕ",
     "agent.plan_completed": "ПЛАН ВЫПОЛНЕН",
     "agent.plan_failed": "ПЛАН ОШИБКА",
