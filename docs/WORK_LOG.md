@@ -135,3 +135,18 @@
 - Обновлены README, AGENTS, HANDOFF, PROJECT_STATE и NEXT_TASK. Следующий этап после CI — PR #14 Reasoning Stream TUI v0, затем PR #15 Agent Factory v0.
 - Initial CI run 53119421794 выявил единственную ошибку тестового ожидания: arithmetic output уже является Rational dict, без дополнительного ключа value. Исправлено в тесте; production solver/API не менялся.
 - Push run 53119460501 и PR run 53119464541 завершились success на Python 3.11–3.14; 310/310 tests подтверждены в Python 3.14 log; все четыре matrix jobs прошли setup, doctor, platform detection и TUI smoke test.
+
+
+## 2027-01-01 — Слияние reasoning baseline в main и PR #14
+
+- Пользователь прямо поручил сделать main самой новой. Проверено: stacked PR #2–#13 содержали 118 коммитов поверх исходного main; каждый PR был открыт и mergeable.
+- PR #13 переведён на base main и слит с expected head SHA `423d34ed2a0efb48c72f4f311c625189de02493fbde7c57b9d5614b62e9d469a`.
+- Merge commit: `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`. Сравнение подтвердило: main впереди reasoning integration branch на один merge commit, позади нет.
+- Main push CI run `53136891587` завершился success. PR #13 matrix run `53119577771` — success на Python 3.11–3.14, 310/310 тестов на Python 3.14.
+- GitHub автоматически распознал PR #2 как merged; PR #3–#12 закрыты как superseded, поскольку их commits уже вошли в main через PR #13.
+- Создана ветка `agent/gpt6/reasoning-stream-tui-v0` от актуального main.
+- Добавлены `origin/tui/reasoning_stream.py`, exports и tests: компактный русский event renderer, durable sequence/time, capability/version, input/result hashes, operation/verification status, DAG topological view, plain-text output, control-character sanitization, truncation and broken-pipe tolerance.
+- Reasoning event payload расширен явными capability_version, operation_status, verification_status and verifier для success/failure/blocked records.
+- main.py подключает общий renderer к CLI/TUI reason, выводит DAG после исполнения и использует общий durable trace view для `trace TASK_ID`; `--details` включает operation provenance.
+- Добавлена `docs/REASONING_STREAM_TUI_V0.md`; обновлены NEXT_TASK и PROJECT_STATE.
+- Код/документация на ветке пока ожидают CI; не заявлять PR #14 verified до полного matrix.
