@@ -104,6 +104,11 @@ class AgentFactoryTests(unittest.TestCase):
         with self.assertRaises(AgentFactoryError):
             self.factory.create_candidate(privileged)
 
+        invalid_constraint = spec()
+        invalid_constraint["input_contract"]["properties"]["expression"]["minimum"] = 1
+        with self.assertRaises(AgentFactoryError):
+            self.factory.create_candidate(invalid_constraint)
+
     def test_duplicate_json_keys_are_rejected(self):
         path = self.root / "duplicate.json"
         path.write_text('{"format_version":"1.0.0","format_version":"1.0.0"}', encoding="utf-8")
@@ -419,6 +424,12 @@ class AgentFactoryTests(unittest.TestCase):
             link.symlink_to(outside, target_is_directory=True)
             with self.assertRaises(AgentFactoryError):
                 self.factory._safe_path(link / "file.json")
+            inside_target = self.root / "agents" / "inside-target"
+            inside_target.mkdir(parents=True, exist_ok=True)
+            inside_link = self.root / "agents" / "candidates" / "inside-link"
+            inside_link.symlink_to(inside_target, target_is_directory=True)
+            with self.assertRaises(AgentFactoryError):
+                self.factory._safe_path(inside_link / "file.json")
         finally:
             import shutil
             shutil.rmtree(outside, ignore_errors=True)
