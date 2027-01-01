@@ -35,10 +35,9 @@
 ## Реализовано в main
 
 ### Последние изменения после PR #39
-- В разработке на ветке `agent/gpt6/p0-branch-evidence-stream-v1`: durable branch evidence API, материализация реальных truth-table assignments в child branches, provenance links и verifier-gated статусы. Изменения ещё не слиты и не протестированы CI.
 - PR #39 расширил четыре typed recipes: уравнения получили domain/declared-variable checks, propositional logic — satisfiable/tautology/entailment и counterexamples, Horn — goals/proof chains, graph — blocked nodes/max cost.
 - Push CI #53195290200, PR CI #53195510864 и post-merge main CI #53195706109 завершились success на Python 3.11–3.14.
-- Следующая реализация: реальные алгоритмические альтернативы, branch evidence, причины pruning и verifier-linked branch lifecycle.
+- Следующий P0 этап: восстановление workflow после STOP/failure, verifier disagreement, malformed evidence и жёсткие бюджеты.
 
 ### Reasoning и TUI
 - Типизированные задачи и DAG, TaskRuntime, SQLite persistence и DurableEventBus.
@@ -131,4 +130,4 @@ PR #40 добавил append-only evidence для каждой сохранён�
 - Русский TUI показывает reason в записи branch evidence.
 - Добавлены unit и Planner→executor→verifier integration tests для graph/Horn traces, tamper detection и trace bounds.
 
-На момент записи код и тесты подготовлены, но push CI не запускался; никакие проверки этого инкремента не объявляются пройденными. P0 не закрывать: остаются STOP-at-handoff/replay recovery, verifier disagreement, malformed evidence и budget exhaustion coverage.
+Первый commit `4833d606b454c0cecd6293d54eec72f3f732b63aa5388f3a4b1f533dd4f3aa0c` прошёл push CI #53202378445: все четыре Python jobs (3.11–3.14), unit tests, bootstrap, diagnostics, platform detection и TUI smoke завершились success. В текущем hardening-инкременте добавлены STOP после executor completion с inconclusive graph/Horn branches и replay без дубликатов evidence; reconciliation теперь fail-closed при malformed executor SHA, дублирующих verifier terminal events, несовпадающем checked hash, malformed verdict/evidence или отсутствии verifier provenance. Эти новые изменения ещё требуют CI; P0 не закрывать до покрытия остальных бюджетов и восстановления SQLite/DurableEventBus.

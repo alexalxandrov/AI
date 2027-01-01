@@ -412,3 +412,11 @@
 - Russian TUI translates graph/Horn decision and reason codes into readable Russian labels. NEXT_TASK.md, PROJECT_STATE.md and HANDOFF.md updated for the new P0 increment.
 - Status at this log entry: changes prepared as a branch tree; no branch CI run has started, and no test result for this increment is claimed.
 
+
+
+## 2027-01-01 — P0 hardening: STOP handoff and fail-closed reconciliation (CI pending)
+
+- Push CI #53202378445 для базового graph/Horn trace implementation завершился success на Python 3.11–3.14; прошли unit tests, bootstrap, diagnostics, platform detection и TUI smoke.
+- Добавлен integration test для STOP непосредственно после durable executor completion, до старта verifier: graph/Horn child branches должны остаться inconclusive; повторная reconciliation не создаёт дубликаты evidence.
+- Reconciliation теперь не пропускает malformed executor identity/output SHA-256, несколько terminal verifier events для одного target, несогласованный event type/verdict, несовпадающий checked_output_sha256, пустое/malformed verifier evidence/method ID и отсутствие independent verifier provenance — всё переводится в fail-closed AgentWorkflowError.
+- Новый hardening commit ещё не создан и CI для него не запускался; не заявлять эти тесты пройденными до Actions.

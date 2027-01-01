@@ -12,7 +12,9 @@
 
 Рабочая ветка: agent/gpt6/p0-graph-horn-branch-evidence-v1, создана от main выше.
 
-Подготовленная реализация (до CI verification):
+Реализация на commit `4833d606b454c0cecd6293d54eec72f3f732b63aa5388f3a4b1f533dd4f3aa0c` прошла push CI #53202378445 (success): Python 3.11–3.14, unit tests, bootstrap, diagnostics, platform detection и TUI smoke. Дополнительные изменения hardening ниже ожидают отдельного CI run.
+
+Реализовано:
 1. **Graph frontier trace**
    - Записывать только реальные queued, pruned и stale решения heap frontier.
    - Каждый trace record содержит sequence, candidate walk/edges/cost, optional incumbent walk/edges/cost и reason.
@@ -34,16 +36,16 @@
 
 До PR:
 - Проверить unit tests tests/test_graph_path.py, tests/test_deduction.py, tests/test_reasoning_recipes.py.
-- Проверить integration tests/test_agent_planner.py: отдельные executor/verifier identities, реальные graph/Horn child branches, supported/pruned lifecycle, evidence и provenance.
+- Проверить integration tests/test_agent_planner.py: отдельные executor/verifier identities, реальные graph/Horn child branches, supported/pruned lifecycle, evidence и provenance. Дополнительно проверить STOP после executor completion и replay reconciliation.
 - Добавить/проверить отрицательные случаи forged trace, malformed trace, trace overflow, verifier disagreement, STOP до verdict, replay после inconclusive и terminal-status mismatch.
 - Проверить, что все существующие deterministic outputs, metrics, exact paths, derivation order и recipe artifacts не регрессировали.
 - Не считать локально не запущенные тесты пройденными. После push при queued/in_progress GitHub Actions немедленно остановиться, передать ссылку и ждать пользователя.
 
 ### Остаток P0 после этого инкремента
 
-1. Проверить STOP на каждом handoff, в том числе executor завершён, branch evidence уже durable, verifier ещё не завершился.
-2. Проверить restart/replay: повторная доставка тех же событий не создаёт дубликатов evidence, новые contradictory terminal states fail-closed.
-3. Проверить verifier disagreement, malformed evidence и неправильный output SHA-256; никакой такой результат не может стать supported.
+1. Расширить STOP tests на все handoffs, включая прерывание reconciliation посередине записи durable evidence и рестарт SQLite.
+2. Проверить restart/replay: повторная доставка тех же событий не создаёт дубликатов evidence; contradictory terminal states fail-closed.
+3. Дополнить negative tests verifier disagreement, malformed graph/Horn trace payloads, missing provenance и неверные artifact/output SHA-256; никакой такой результат не может стать supported.
 4. Проверить жёсткие expansion/match/operation/byte budgets и корректное inconclusive при исчерпании лимитов.
 5. Протестировать workflow failure/cancellation и восстановление существующей SQLite/DurableEventBus истории.
 6. Продолжать расширять reasoning только по P0/P1 приоритетам. Computer Control остаётся P2.

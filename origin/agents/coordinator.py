@@ -1087,14 +1087,28 @@ class AgentCoordinator:
         on_event: Callable[[StreamEvent], None] | None,
     ) -> None:
         events = self.store.list_events(correlation_id=workflow_id)
-        verification_by_target = {
-            event.payload.get("target_step_id"): event
-            for event in events
-            if event.event_type in {
+        verification_events_by_target: dict[str, list[EventRecord]] = {}
+        for verification_event in events:
+            if verification_event.event_type not in {
                 "agent.workflow_verification_completed",
                 "agent.workflow_verification_failed",
                 "agent.workflow_verification_inconclusive",
-            }
+            }:
+                continue
+            target_id = verification_event.payload.get("target_step_id")
+            if not isinstance(target_id, str) or not target_id:
+                raise AgentWorkflowError(
+                    "Durable verifier event has no target step identity; reconciliation stopped fail-closed."
+                )
+            verification_events_by_target.setdefault(target_id, []).append(verification_event)
+        for target_id, target_events in verification_events_by_target.items():
+            if len(target_events) != 1:
+                raise AgentWorkflowError(
+                    f"Multiple terminal verifier events exist for {target_id}; contradictory history is not reconciled."
+                )
+        verification_by_target = {
+            target_id: target_events[0]
+            for target_id, target_events in verification_events_by_target.items()
         }
         for event in events:
             if event.event_type != "agent.workflow_step_completed":
@@ -1106,20 +1120,46 @@ class AgentCoordinator:
             execution_id = payload.get("execution_id")
             output_sha256 = payload.get("output_sha256")
             step_id = payload.get("step_id")
-            if not all(isinstance(item, str) and item for item in (
-                task_id, execution_id, output_sha256, step_id,
-            )):
-                continue
+            if (
+                not all(isinstance(item, str) and item for item in (
+                    task_id, execution_id, output_sha256, step_id,
+                ))
+                or not re.fullmatch(r"[0-9a-f]{64}", output_sha256 or "")
+            ):
+                raise AgentWorkflowError(
+                    "Completed executor history has malformed task/execution identity or output SHA-256; "
+                    "verification reconciliation stopped fail-closed."
+                )
             verification = verification_by_target.get(step_id)
             if verification is None:
                 verdict = "inconclusive"
                 reason = "Workflow завершился до получения независимого verdict; результат не подтверждён."
                 parents: tuple[str, ...] = ()
             else:
-                verdict = str(verification.payload.get("verdict", "inconclusive"))
-                reason = str(verification.payload.get("evidence") or (
-                    f"Независимый verifier вынес verdict: {verdict}."
-                ))
+                verdict = verification.payload.get("verdict")
+                expected_event_type = ({
+                    "passed": "agent.workflow_verification_completed",
+                    "failed": "agent.workflow_verification_failed",
+                    "inconclusive": "agent.workflow_verification_inconclusive",
+                }.get(verdict) if isinstance(verdict, str) else None)
+                if expected_event_type != verification.event_type:
+                    raise AgentWorkflowError(
+                        f"Verifier event for {step_id} has a malformed or contradictory verdict; "
+                        "reconciliation stopped fail-closed."
+                    )
+                if (
+                    verification.payload.get("checked_output_sha256") != output_sha256
+                    or verification.payload.get("independent") is not True
+                    or not isinstance(verification.payload.get("evidence"), str)
+                    or not verification.payload.get("evidence", "").strip()
+                    or not isinstance(verification.payload.get("method_id"), str)
+                    or not verification.payload.get("method_id", "").strip()
+                ):
+                    raise AgentWorkflowError(
+                        f"Verifier event for {step_id} has malformed evidence or a mismatched output hash; "
+                        "reconciliation stopped fail-closed."
+                    )
+                reason = verification.payload["evidence"]
                 target_subject_id = _stable_id("verification_subject", f"{workflow_id}:{step_id}")
                 parents = tuple(
                     item.provenance_id for item in self.store.list_provenance(
@@ -1127,6 +1167,11 @@ class AgentCoordinator:
                         subject_id=target_subject_id,
                     )
                 )
+                if not parents:
+                    raise AgentWorkflowError(
+                        f"Verifier event for {step_id} has no independent verifier provenance; "
+                        "reconciliation stopped fail-closed."
+                    )
             self._finalize_verification_hypothesis(
                 workflow_id, step_id, task_id, execution_id, output_sha256, verdict,
                 reason=reason, parent_provenance_ids=parents, on_event=on_event,

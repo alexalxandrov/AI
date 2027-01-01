@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from origin.agents.factory import AgentFactory, CandidateStatus
 from origin.agents.planner import AgentPlanStatus, AgentPlanner, AgentPlannerError
-from origin.agents.coordinator import AgentWorkflowStatus
+from origin.agents.coordinator import AgentWorkflowError, AgentWorkflowStatus
 from origin.core.storage import SQLiteStore
 from origin.core.hypotheses import HypothesisManager
 from origin.core.task_runtime import TaskRuntime
@@ -628,6 +628,101 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     }
                     self.assertEqual(matched_values, {True, False})
                     self.assertTrue(all(event.provenance_ids for event in evidence_events))
+
+    def test_stop_after_executor_completion_leaves_graph_and_horn_branches_inconclusive_and_replayable(self):
+        for task_type, inputs, executor_capability, verifier_capability in self.SCENARIOS:
+            if task_type not in {"graph_path", "horn_deduction"}:
+                continue
+            with self.subTest(task_type=task_type):
+                self.activate(recipe_agent_spec(
+                    f"{task_type}-stop-executor", executor_capability, task_type,
+                ))
+                self.activate(recipe_agent_spec(
+                    f"{task_type}-stop-verifier", verifier_capability, task_type, verifier=True,
+                ))
+                proposal = self.planner.propose({
+                    "request_id": f"stop-after-executor-{task_type}-001",
+                    "task_type": task_type,
+                    "title": f"STOP после исполнителя: {task_type}",
+                    "inputs": inputs,
+                })
+                self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+                self.planner.approve(proposal.proposal_id, approved_by="local_user")
+                workflow_id = proposal.plan["workflow_id"]
+                stopped = {"requested": False}
+
+                def stop_after_executor(stream_event):
+                    event = stream_event.event
+                    if (
+                        not stopped["requested"]
+                        and event.event_type == "agent.workflow_step_completed"
+                        and event.payload.get("role") == "executor"
+                    ):
+                        self.planner.stop_controller.request_stop(
+                            workflow_id, requested_by="test",
+                            reason="STOP at executor/verifier handoff.",
+                        )
+                        stopped["requested"] = True
+
+                result = self.planner.execute_approved(
+                    proposal.proposal_id, on_event=stop_after_executor,
+                )
+                self.assertTrue(stopped["requested"])
+                self.assertEqual(result.status, AgentWorkflowStatus.CANCELLED)
+                workflow_events = self.store.list_events(correlation_id=workflow_id)
+                self.assertFalse(any(
+                    event.event_type == "agent.workflow_step_started"
+                    and event.payload.get("role") == "verifier"
+                    for event in workflow_events
+                ))
+                executor_result = next(step for step in result.steps if step.step_id == "reason")
+                self.assertIsNotNone(executor_result.task_id)
+                manager = HypothesisManager(TaskRuntime(self.store))
+                prefix = "br_graph_" if task_type == "graph_path" else "br_horn_"
+                branches = [
+                    item for item in manager.list_branches(executor_result.task_id)
+                    if item.branch_id.startswith(prefix) and "_limit_" not in item.branch_id
+                ]
+                self.assertTrue(branches)
+                self.assertEqual({item.status for item in branches}, {"inconclusive"})
+                evidence_type = "graph_route_decision" if task_type == "graph_path" else "horn_rule_match"
+                evidence_before = [
+                    event for event in self.store.list_events(task_id=executor_result.task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") == evidence_type
+                ]
+                self.planner.coordinator._reconcile_workflow_hypotheses(
+                    workflow_id, on_event=None,
+                )
+                evidence_after = [
+                    event for event in self.store.list_events(task_id=executor_result.task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") == evidence_type
+                ]
+                self.assertEqual(len(evidence_after), len(evidence_before))
+                self.assertEqual(
+                    {item.status for item in manager.list_branches(executor_result.task_id)
+                     if item.branch_id.startswith(prefix) and "_limit_" not in item.branch_id},
+                    {"inconclusive"},
+                )
+
+    def test_verification_reconciliation_rejects_malformed_executor_hash(self):
+        task_id = "task-present"
+        workflow_id = "malformed-reconciliation-workflow"
+        self.planner.coordinator._publish(
+            workflow_id, "agent.workflow_step_completed", "executor",
+            "malformed executor completion",
+            {
+                "workflow_id": workflow_id, "step_id": "reason", "role": "executor",
+                "requires_verification": True, "task_id": task_id,
+                "execution_id": "execution-present", "output_sha256": "not-a-sha256",
+            },
+            task_id=task_id,
+        )
+        with self.assertRaisesRegex(AgentWorkflowError, "malformed task/execution identity or output SHA-256"):
+            self.planner.coordinator._reconcile_workflow_hypotheses(
+                workflow_id, on_event=None,
+            )
 
     def test_recipe_proposal_is_blocked_when_verifier_is_missing(self):
         task_type, inputs, executor_capability, verifier_capability = self.SCENARIOS[0]
