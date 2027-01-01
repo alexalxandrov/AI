@@ -67,7 +67,22 @@
 - Любой значимый результат должен иметь input/result hash, capability/version, verifier, provenance и durable trace.
 - Не подключать LLM, внешние API, чужие веса, shell execution или динамический исполняемый код в reasoning runtime.
 
-## Реальный reasoning stream\n\n- Общий renderer находится в origin/tui/reasoning_stream.py; он отображает только EventRecord, TaskGraph, OperationRecord, VerificationRecord и provenance из SQLite.\n- Не выводить скрытые мысли, не синтезировать прогресс и не приписывать отсутствующим записям статус.\n- Live callback синхронный в v0; non-TTY — plain text, long messages truncate, terminal control characters sanitize, broken pipe не должен прерывать вычисление.\n\n## Agent Factory и Skills\n\n- Agent specs — строго декларативный JSON; никакой код из candidate или Markdown не исполняется.\n- Candidate проходит draft → validation → tests → tested → явное human approval → active; blocked/rejected/rollback журналируются.\n- Capability ID/version должны быть зафиксированы; Skills допустимы только по active status, точной версии и проверенному SHA-256.\n- Capability scope и memory policy в Agent Factory v0 — метаданные, не runtime permissions и не memory implementation.\n- Candidate workspace и active artifacts разделены; active versions неизменяемые; активация и rollback выполняются только через AgentFactory.\n- Только фиксированные репозиторные regression suites; пользовательские benchmark paths, shell и произвольные тестовые команды запрещены.\n\n## Завершение работы
+## Реальный reasoning stream
+
+- Общий renderer находится в origin/tui/reasoning_stream.py; он отображает только EventRecord, TaskGraph, OperationRecord, VerificationRecord и provenance из SQLite.
+- Не выводить скрытые мысли, не синтезировать прогресс и не приписывать отсутствующим записям статус.
+- Live callback синхронный в v0; non-TTY — plain text, long messages truncate, terminal control characters sanitize, broken pipe не должен прерывать вычисление.
+
+## Agent Factory и Skills
+
+- Agent specs — строго декларативный JSON; никакой код из candidate или Markdown не исполняется.
+- Candidate проходит draft → validation → tests → tested → явное human approval → active; blocked/rejected/rollback журналируются.
+- Capability ID/version должны быть зафиксированы; Skills допустимы только по active status, точной версии и проверенному SHA-256.
+- Capability scope и memory policy в Agent Factory v0 — метаданные, не runtime permissions и не memory implementation.
+- Candidate workspace и active artifacts разделены; active versions неизменяемые; активация и rollback выполняются только через AgentFactory.
+- Только фиксированные репозиторные regression suites; пользовательские benchmark paths, shell и произвольные тестовые команды запрещены.
+
+## Завершение работы
 
 В отчёте указать: что сделано, что не сделано, файлы, команды тестов и результат, ветку/коммит/PR и оставшиеся риски. Следующему агенту не должно требоваться восстановление контекста из чата.
 
