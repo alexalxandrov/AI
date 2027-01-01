@@ -37,6 +37,15 @@
 
     python -m origin.math.graph_benchmark --manifest benchmarks/graph-path-v0/manifest.json
 
+Интегрированный reasoning v0: реестр из пяти механизмов, последовательный DAG executor, независимые verification gates, SQLite provenance и потоковые русские события:
+
+    python -m origin.core.reasoning_benchmark --manifest benchmarks/reasoning-integration-v0/manifest.json
+    python main.py capabilities
+    python main.py reason examples/reasoning-request.json
+    python main.py trace <task_id>
+
+В TUI: команда «возможности» показывает реестр, «выполнить examples/reasoning-request.json» запускает типизированный план, а «trace» показывает журнал событий.
+
 Форматы, грамматики, ограничения и статусы реализации описаны в docs/MATH_SYMBOLIC_BASELINE.md, docs/SIMPLE_EQUATIONS_V0.md и docs/PROPOSITIONAL_LOGIC_V0.md. Дедукция и графовый поиск добавляются отдельными проверяемыми этапами.
 
 ## Интерфейс
@@ -82,7 +91,7 @@ Kali Linux — основная Linux-среда разработки и пер�
 - CONSTITUTION.md — конституция.
 - REQUIREMENTS.md — технические требования.
 - ARCHITECTURE.md — архитектура.
-- MATH_SYMBOLIC_BASELINE.md, SIMPLE_EQUATIONS_V0.md, PROPOSITIONAL_LOGIC_V0.md EXPLICIT_RULE_DEDUCTION_V0.md и GRAPH_PATH_SEARCH_V0.md — математика, уравнения, логика, дедукция, графовый поиск, грамматики и benchmarks.
+- MATH_SYMBOLIC_BASELINE.md, SIMPLE_EQUATIONS_V0.md, PROPOSITIONAL_LOGIC_V0.md EXPLICIT_RULE_DEDUCTION_V0.md и GRAPH_PATH_SEARCH_V0.md и REASONING_INTEGRATION_V0.md — математика, уравнения, логика, дедукция, графовый поиск и интегрированный reasoning.
 - REASONING_PROTOCOL.md — протокол рассуждения.
 - TUI_SPEC.md — спецификация TUI.
 - ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.
