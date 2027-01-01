@@ -41,6 +41,7 @@ _OPTIONAL_METADATA = {"language", "compatibility", "requested_capabilities"}
 _ALLOWED_METADATA = _REQUIRED_METADATA | _OPTIONAL_METADATA
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
 _VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
+_CAPABILITY_ID_RE = re.compile(r"^[a-z][a-z0-9._-]{0,127}$")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _CODE_FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _LINK_RE = re.compile(r"!??\[[^\]]*\]\((https?://[^\s)]+)[^)]*\)", re.IGNORECASE)
@@ -276,11 +277,19 @@ def _parse_frontmatter(content: str) -> tuple[dict[str, Any], str]:
                 raise SkillManagerError("requested_capabilities должен быть JSON-массивом строк.") from exc
             if not isinstance(value, list) or len(value) > MAX_DECLARED_CAPABILITIES:
                 raise SkillManagerError("requested_capabilities должен содержать не более 32 элементов.")
-            if any(not isinstance(item, str) or not item.strip() for item in value):
-                raise SkillManagerError("Каждая requested_capabilities запись должна быть непустой строкой.")
-            if len(set(value)) != len(value):
+            normalized_capabilities: list[str] = []
+            for item in value:
+                if not isinstance(item, str):
+                    raise SkillManagerError("Каждая requested_capabilities запись должна быть строкой.")
+                capability_id = _safe_text(item, "requested_capabilities item", 128)
+                if not _CAPABILITY_ID_RE.fullmatch(capability_id):
+                    raise SkillManagerError(
+                        f"Некорректный capability ID в requested_capabilities: {capability_id!r}."
+                    )
+                normalized_capabilities.append(capability_id)
+            if len(set(normalized_capabilities)) != len(normalized_capabilities):
                 raise SkillManagerError("requested_capabilities содержит повторяющиеся значения.")
-            value = [item.strip() for item in value]
+            value = normalized_capabilities
         elif raw_value.startswith('"'):
             try:
                 value = json.loads(raw_value)
