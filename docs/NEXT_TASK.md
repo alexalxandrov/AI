@@ -1,44 +1,52 @@
 # Следующая задача ORIGIN
 
-## P0 — Agent Planner & Explicit Approval Gate v0
+## P0 — Independent STOP & Workflow Cancellation v0
 
-Цель: дать ORIGIN возможность на основании структурированной задачи подобрать специализированных агентов, составить проверяемый workflow, объяснить выбор и запросить явное разрешение пользователя до исполнения.
+### Зачем
+
+Agent Planner v0 уже требует явного approval до запуска, но после перехода workflow в running его нельзя безопасно прервать через Planner. Нужен независимый STOP-механизм, который не зависит от состояния reasoning, агента, TUI renderer или LLM.
 
 ### Исходная база
 
-- Main HEAD: `39439fa265a93d661a17526acdacfec216241f87ccf6a1b4b776a92dba7f9764`.
-- PR #23–#28 включены в main; PR/push/post-merge CI для PR #28 зелёные на Python 3.11–3.14.
-- Приоритеты: `docs/PRIORITIES.md`.
-- Workflow и verifier gate: `docs/AGENT_WORKFLOW_V0.md`.
+- Main HEAD: 39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0.
+- PR #23–#30 включены в main; PR/push/post-merge CI для PR #30 зелёные на Python 3.11–3.14.
+- Agent Planner и approval lifecycle: docs/AGENT_PLANNER_V0.md.
+- Multi-agent coordinator и verifier gate: docs/AGENT_WORKFLOW_V0.md.
+- Продуктовые приоритеты: docs/PRIORITIES.md.
 
 ### Требования
 
-1. Принимать типизированный task request: task type, objective, inputs, constraints, required capabilities и желаемый verification level.
-2. Просматривать только активных агентов и их immutable specs; учитывать capabilities, input/output contracts, budgets, autonomy level и policy.
-3. Детерминированно подбирать исполнителя и отдельного verifier. Не выбирать агента только по совпадению имени или описания.
-4. Строить bounded declarative workflow DAG, валидировать зависимости, контракты, version pins и независимый verifier gate до предложения пользователю.
-5. Если capability/agent отсутствует, объяснить пробел и предложить создание кандидата; не создавать, не одобрять и не активировать его без разрешения.
-6. Формировать понятное русскоязычное предложение: цель, какие агенты будут задействованы, почему выбраны, какие операции/данные затронуты, ограничения, ожидаемый результат и риски.
-7. Перед исполнением создать durable proposal со статусом `proposed`; запросить явное разрешение пользователя.
-8. Исполнять только неизменённый plan hash со статусом `approved`. Изменение плана после approval аннулирует approval.
-9. Поддержать `approved`, `rejected`, `running`, `completed`, `failed`, `cancelled`; все переходы — durable events и provenance.
-10. Повтор proposal/approval/execution идемпотентен; approval привязан к plan hash и actor.
-11. Отображать реальные стадии подбора, проверки контрактов, построения DAG, approval и выполнения в русском live stream. Не имитировать скрытый chain-of-thought.
-12. STOP/cancel должен оставаться независимым от planner и reasoning.
+1. Ввести независимый cancellation token / STOP state, который принадлежит host/runtime control plane, а не reasoning graph и не агенту.
+2. STOP должен быть доступен из CLI/TUI и не зависеть от успешности текущего агента, парсера, renderer или reasoning engine.
+3. AgentCoordinator проверяет STOP до начала workflow и между шагами; не запускает новые шаги после запроса остановки.
+4. AgentRuntime и capability boundary проверяют cancellation до и после каждой операции. Долгие capabilities постепенно получают cooperative cancellation API.
+5. Не пытаться насильно прерывать произвольный Python/native код, если capability не поддерживает безопасную отмену. В таком случае STOP фиксируется сразу, а workflow останавливается на ближайшей безопасной границе.
+6. Durable lifecycle: agent.workflow_stop_requested и agent.workflow_cancelled; итоговый статус не может быть succeeded, если STOP был принят до terminal commit.
+7. Сохранять уже завершённые outputs, event history и provenance; незавершённый шаг отмечать cancelled/interrupted, не выдавать частичный output за успешный.
+8. Идемпотентность STOP: повторный запрос не создаёт конфликтующих terminal events; после terminal status STOP не переписывает историю.
+9. AgentPlanner.cancel остаётся для proposed/approved до исполнения; для running workflow он должен делегировать независимому STOP control, а не пытаться менять состояние через reasoning.
+10. Русский live stream должен немедленно показывать STOP request, безопасную точку остановки и финальный статус.
+11. STOP должен работать даже при исключении/зависании обычного event callback; минимальный путь остановки не должен требовать callback.
+12. Не добавлять автоматический restart после STOP. Возобновление — отдельное явное решение пользователя.
 
 ### Ограничения
 
-- Никаких готовых LLM, чужих весов, distillation, Gradient Descent или обучения на корпусах.
-- В v0 planner работает только с типизированными задачами и детерминированными recipes/capability matching; свободный natural-language decomposition не имитировать.
-- Не запускать shell, компьютерное управление или внешние side effects без отдельной capability и approval.
-- Не повышать autonomy level агента автоматически.
-- Workflow execution остаётся в AgentCoordinator; planner не создаёт второй runtime.
+- Никаких готовых LLM, чужих pretrained weights, distillation, Gradient Descent или обучения на корпусах.
+- Никакого принудительного убийства произвольного кода или чужих процессов как штатного STOP.
+- Не обходить capability policy и permissions.
+- Не допускать, чтобы агент мог отменить или заблокировать внешний STOP.
+- Workflow orchestration остаётся в AgentCoordinator; второй runtime не создавать.
+- Сохранять main.py единой точкой запуска и русский TUI.
 
 ### Acceptance
 
-- Тесты выбора агента по capabilities/contracts, tie-break determinism, no-match, incompatible contract, distinct verifier, missing verifier, plan hash immutability, approval/rejection, replay/idempotency, cancel и STOP.
-- Невозможно выполнить proposal без explicit approval и совпадения plan hash.
-- Русский TUI показывает предложение и запрашивает approval до исполнения.
+- STOP до workflow start: ни один agent step не стартует.
+- STOP во время DAG: текущая безопасная операция завершается/отменяется по контракту; следующий шаг не стартует.
+- STOP одновременно с workflow completion: ровно один согласованный terminal status, без success после принятого STOP.
+- STOP при callback exception: cancellation всё равно фиксируется.
+- Повторный STOP и replay workflow идемпотентны.
+- Planner не может обойти STOP и не выдаёт cancelled workflow как succeeded.
+- Тесты для CLI/TUI, AgentRuntime, AgentCoordinator, DurableEventBus и SQLite.
 - Полный CI Python 3.11–3.14, bootstrap, doctor, platform detection и TUI smoke зелёные.
 
-После planner/approval — расширять независимую verifier coverage на equations, logic, Horn deduction и graph search. Computer Control остаётся P2.
+После STOP — расширять deterministic recipes и independent verifier coverage на equations, propositional logic, Horn deduction и graph search. Computer Control остаётся P2.
