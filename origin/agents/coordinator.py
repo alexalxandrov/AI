@@ -1178,6 +1178,67 @@ class AgentCoordinator:
             outputs=outputs, event_id=terminal_event.event_id,
         )
 
+    def _should_stop(self, workflow_id: str, cancellation: CancellationToken) -> bool:
+        if not cancellation.is_cancelled():
+            return False
+        if not self.stop_controller.is_stop_requested(workflow_id):
+            self.stop_controller.request_stop(
+                workflow_id,
+                requested_by=cancellation.requested_by,
+                reason=cancellation.reason,
+            )
+        return self.stop_controller.is_stop_requested(workflow_id)
+
+    def _finish_cancelled(
+        self,
+        workflow_id: str,
+        plan_sha256: str,
+        title: str,
+        step_results: list[AgentWorkflowStepResult],
+        outputs: Mapping[str, Mapping[str, Any]],
+        *,
+        reason: str,
+        on_event: Callable[[StreamEvent], None] | None,
+    ) -> AgentWorkflowResult:
+        with self.store.transaction():
+            prior = self.store.list_events(correlation_id=workflow_id)
+            terminal = next(
+                (event for event in reversed(prior) if event.event_type in {
+                    "agent.workflow_completed", "agent.workflow_failed", "agent.workflow_cancelled",
+                }),
+                None,
+            )
+            if terminal is not None:
+                return self._restore_terminal(workflow_id, plan_sha256, prior, terminal)
+            stop_request = self.stop_controller.get_stop_request(workflow_id)
+            terminal_event = self._publish(
+                workflow_id, "agent.workflow_cancelled", "cancelled",
+                f"Координатор: сценарий «{title}» отменён на безопасной границе.",
+                {
+                    "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                    "title": title, "status": "cancelled", "reason": reason,
+                    "requested_by": (
+                        stop_request.payload.get("requested_by") if stop_request is not None else "local_stop"
+                    ),
+                    "stop_request_event_id": stop_request.event_id if stop_request is not None else None,
+                    "completed_step_ids": [
+                        item.step_id for item in step_results if item.status == "succeeded"
+                    ],
+                    "cancelled_step_ids": [
+                        item.step_id for item in step_results if item.status == "cancelled"
+                    ],
+                    "partial_output_sha256": {
+                        key: _digest(value) for key, value in outputs.items()
+                    },
+                },
+                on_event=on_event,
+            )
+        return AgentWorkflowResult(
+            workflow_id=workflow_id, plan_sha256=plan_sha256,
+            status=AgentWorkflowStatus.CANCELLED, steps=tuple(step_results),
+            outputs=dict(outputs), event_id=terminal_event.event_id, error=reason,
+        )
+
     def _finish_failed(
         self,
         workflow_id: str,
