@@ -125,3 +125,10 @@ The SQLite event journal is authoritative for the audit sequence. File artifacts
 - The static test report is checked against the exact candidate and source hashes before approval and activation.
 - Every selected Skill is checked against its durable event and provenance history. Registry status and transition history must match the SQLite journal; only a legacy untouched `pending_review` import can exist without a SkillManager SQLite import record.
 - Registry reads are size-bounded (20 MB / 10,000 records), individual JSON artifacts are bounded to 4 MB, and Skill source is limited to 1 MB.
+
+
+## Additional hardening
+
+The root `main.py skills validate` command uses the strict Skill parser and reports missing required sections without executing the document. ASCII control characters are rejected from bounded metadata and lifecycle actor identifiers. A transactional import is marked with `durable_import: true`; registry marker values must be booleans, the matching `skill.imported` event must remain present, and orphaned import provenance without its event is rejected. Legacy inbox records are accepted only when they have no event/provenance history, are still `pending_review`, and have no lifecycle transitions.
+
+Lifecycle audit reads immutable nested EventRecord payloads through the Mapping interface, verifies event/provenance references in SQLite sequence order, and compares the exact registry transition sequence with the journal. A missing or altered event/provenance link fails closed.

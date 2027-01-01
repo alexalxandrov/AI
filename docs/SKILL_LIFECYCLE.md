@@ -111,3 +111,8 @@ CLI flow:
     python main.py skills activate my-skill --version 1.0.0 --activated-by "<operator>"
 
 Detailed schema, policy rules, report shape and limitations: `docs/SAFE_SKILL_INTEGRATION_V0.md`.
+
+
+## 12. Строгая CLI-валидация и durable import
+
+Команда `main.py skills validate` использует тот же bounded parser, что и импорт, и показывает отсутствующие обязательные секции. Поля метаданных и lifecycle actor отклоняют управляющие ASCII-символы. Импорт из Skill Manager маркируется `durable_import: true`; после него обязаны сохраняться соответствующие SQLite EventRecord и ProvenanceRecord. Legacy inbox допустим только без истории в SQLite и только в `pending_review` без переходов.
