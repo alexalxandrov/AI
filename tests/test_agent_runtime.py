@@ -127,6 +127,11 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(event.event_type, "agent.execution_completed")
         self.assertEqual(event.task_id, result.task_id)
         self.assertEqual(event.payload["output_sha256"], provenance[0].details["output_sha256"])
+        self.assertEqual(set(event.payload["node_id_map"]), {"sum"})
+        mapped_node = event.payload["node_id_map"]["sum"]
+        graph = self.store.list_task_graphs(result.task_id)[0]
+        self.assertEqual(graph.nodes[0].node_id, mapped_node)
+        self.assertNotEqual(mapped_node, "sum")
 
     def test_identical_agent_execution_is_idempotent_and_returns_durable_snapshot(self):
         first = self.runtime.execute(
@@ -180,6 +185,43 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(len(agent_events), 1)
         self.assertTrue(agent_events[0].payload["reasoning_duplicate"])
 
+
+
+    def test_multi_node_reference_plan_is_namespaced_without_breaking_dependency_bindings(self):
+        plan = [
+            {
+                "node_id": "first",
+                "capability": "math.evaluate",
+                "arguments": {"expression": "2+2"},
+            },
+            {
+                "node_id": "second",
+                "capability": "math.evaluate",
+                "depends_on": ["first"],
+                "arguments": {
+                    "expression": {"$ref": "first", "path": ["canonical"]},
+                },
+            },
+        ]
+        output_map = {
+            "numerator": {"$ref": "second", "path": ["numerator"]},
+            "denominator": {"$ref": "second", "path": ["denominator"]},
+        }
+        result = self.runtime.execute(
+            "arithmetic-helper", {}, plan, output_map,
+        )
+        self.assertEqual(result.status, AgentExecutionStatus.SUCCEEDED)
+        self.assertEqual(result.output, {"numerator": 4, "denominator": 1})
+        event = self.store.get_event(result.event_id)
+        node_map = event.payload["node_id_map"]
+        self.assertEqual(set(node_map), {"first", "second"})
+        graph = self.store.list_task_graphs(result.task_id)[0]
+        by_id = {node.node_id: node for node in graph.nodes}
+        self.assertEqual(by_id[node_map["second"]].dependencies, (node_map["first"],))
+        self.assertEqual(
+            self.store.get_task(result.task_id).status,
+            TaskStatus.SUCCEEDED,
+        )
 
     def test_execution_title_is_part_of_runtime_idempotency_identity(self):
         first = self.runtime.execute(
