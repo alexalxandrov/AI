@@ -117,4 +117,4 @@
 - Добавлен versioned benchmark format 1.0.0 / suite 0.1.0 с 20 кейсами; каждый кейс выполняется дважды.
 - Добавлены tests/test_graph_path.py, exports через origin.math и docs/GRAPH_PATH_SEARCH_V0.md.
 - Обновлены README, PROJECT_STATE и NEXT_TASK. Следующая задача — PR #13 Reasoning Integration v0; полный контракт и критерии приёмки записаны в NEXT_TASK.md.
-- CI для PR #12 ожидает запуска/завершения; тесты пока не объявляются пройденными.
+- Push CI run 53118460200 и PR CI run 53118461742 завершились success на Python 3.11–3.14; 301/301 тестов подтверждены по Python 3.14 log, все четыре jobs прошли setup, doctor, platform detection и TUI smoke test.
