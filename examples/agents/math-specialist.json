@@ -1,0 +1,57 @@
+{
+  "format_version": "1.0.0",
+  "agent_id": "math-specialist",
+  "name": "Точный вычислитель",
+  "version": "0.1.0",
+  "description": "Выполняет точную рациональную арифметику.",
+  "purpose": "Вычислять математические выражения с точным рациональным результатом.",
+  "autonomy_level": "A0",
+  "memory_policy": {
+    "mode": "none",
+    "max_bytes": 0,
+    "retention_seconds": 0
+  },
+  "capabilities": [
+    {
+      "capability_id": "math.evaluate",
+      "version": "0.1.0",
+      "scope": [
+        "typed_json_request"
+      ]
+    }
+  ],
+  "skill_refs": [],
+  "input_contract": {
+    "type": "object",
+    "required": [
+      "expression"
+    ],
+    "properties": {
+      "expression": {
+        "type": "string",
+        "maxLength": 4096
+      }
+    }
+  },
+  "output_contract": {
+    "type": "object",
+    "required": [
+      "numerator",
+      "denominator"
+    ],
+    "properties": {
+      "numerator": {
+        "type": "integer"
+      },
+      "denominator": {
+        "type": "integer",
+        "minimum": 1
+      }
+    }
+  },
+  "budgets": {
+    "max_operations": 2,
+    "max_input_bytes": 8192,
+    "max_output_bytes": 8192
+  }
+}
