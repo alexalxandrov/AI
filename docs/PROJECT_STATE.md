@@ -3,7 +3,7 @@
 Дата актуализации: 2027-01-01  
 Репозиторий: https://github.com/alexalxandrov/AI  
 Каноническая ветка: `main`  
-Проверенный HEAD: `39439fa265a93d661a17526acdacfec216241f87ccf6a1b4b776a92dba7f9764`
+Проверенный HEAD: `39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0`
 
 ## Последние интеграции
 
@@ -13,6 +13,8 @@
 - PR #26 — актуализация PROJECT_STATE/NEXT_TASK/WORK_LOG/DECISIONS/HANDOFF. Merge `ce5ba7cc4570eb4a6de0849ce9e1ac04385e0ed7b568f3fef1a91b3820fef9ee`; CI success.
 - PR #27 — независимая capability `math.verify_rational`. Merge `7467b81d51295386c36c96a9450d90ce6a4a9136809e56fb5566029313463519`; PR/push/post-merge CI success.
 - PR #28 — обязательный independent verifier gate в AgentCoordinator. Merge `39439fa265a93d661a17526acdacfec216241f87ccf6a1b4b776a92dba7f9764`; PR CI `53155890859`, push CI `53155888788`, post-merge main CI `53155969631`: все success на Python 3.11–3.14.
+- PR #29 — синхронизация состояния и handoff после verifier gate. Merge `06651a09b0374a17f688e3a43932feddac000b2d3ff2c00db0abdf4189a56ea6`; PR CI success.
+- PR #30 — Agent Planner & Explicit Approval Gate v0. Squash merge `39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0`; PR CI `53158005715`, push CI `53158003555`, post-merge main CI `53158080740`: success Python 3.11–3.14.
 
 ## Продуктовые приоритеты
 
@@ -43,9 +45,12 @@
 - Coordinator проверяет verdict `passed|failed|inconclusive`, точное совпадение checked output hash, evidence и method ID.
 - Independent VerificationRecord и provenance сохраняются durable; только `passed` открывает downstream и выставляет target `verification_independent=true`. Failed/inconclusive/malformed evidence останавливают workflow.
 - Capability `math.verify_rational` использует отдельный `fractions.Fraction` oracle для точной проверки рационального результата.
-- CLI: `python main.py agents coordinate workflow.json`.
-
-Формат и пример: [AGENT_WORKFLOW_V0.md](AGENT_WORKFLOW_V0.md).
+- Agent Planner v0: typed recipe math.evaluate, deterministic candidate selection by capability/contracts/autonomy, Russian live candidate-check stream, durable proposal/approval/rejection/cancellation lifecycle.
+- Proposal plan hash включает immutable agent_pins: candidate ID, version, spec SHA-256 и capability IDs. Pins проверяются при approval и перед запуском; AgentCoordinator повторно сверяет их до workflow_started.
+- Исполнение proposal возможно только после explicit approval, связанного с тем же plan hash. Missing agents дают recommendation, но автоматически не создаются и не активируются.
+- CLI: agents plan, show-plan, approve-plan, reject-plan, cancel-plan, execute-plan; прямой agents coordinate остаётся низкоуровневым явным запуском.
+- Эталонные спецификации: examples/agents/math-specialist.json, examples/agents/math-verifier.json; запрос: examples/tasks/math-evaluate.json.
+- Документация: [AGENT_WORKFLOW_V0.md](AGENT_WORKFLOW_V0.md), [AGENT_PLANNER_V0.md](AGENT_PLANNER_V0.md).
 
 ### Skills
 - Markdown Skills — недоверенные декларативные документы; authored content не исполняется.
@@ -78,4 +83,4 @@
 
 ## Следующая задача
 
-Agent Planner & Explicit Approval Gate v0. Требования в [NEXT_TASK.md](NEXT_TASK.md).
+Independent STOP & Workflow Cancellation v0. Требования в [NEXT_TASK.md](NEXT_TASK.md).
