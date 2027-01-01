@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import tempfile
@@ -20,7 +21,7 @@ from typing import Any, Mapping
 from uuid import uuid4
 
 from ..core.events import DurableEventBus
-from ..core.models import EventRecord
+from ..core.models import EventRecord, ProvenanceRecord, ProvenanceType
 from ..core.reasoning import CapabilityRegistry
 from ..core.storage import SQLiteStore
 
@@ -34,7 +35,8 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _CONTRACT_TYPES = {"object", "array", "string", "integer", "number", "boolean"}
 _SPEC_FIELDS = {
     "format_version", "agent_id", "name", "version", "description", "purpose",
-    "capabilities", "skill_refs", "input_contract", "output_contract", "budgets",
+    "autonomy_level", "memory_policy", "capabilities", "skill_refs",
+    "input_contract", "output_contract", "budgets",
 }
 _BUDGET_FIELDS = {"max_operations", "max_input_bytes", "max_output_bytes"}
 
@@ -88,6 +90,27 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON key: {key!r}.")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Non-finite JSON number {value!r} is not allowed.")
+
+
+def _loads_strict(value: str) -> Any:
+    return json.loads(
+        value,
+        object_pairs_hook=_reject_duplicate_pairs,
+        parse_constant=_reject_json_constant,
+    )
+
+
 def _freeze(value: Any) -> Any:
     if isinstance(value, dict):
         return MappingProxyType({key: _freeze(item) for key, item in value.items()})
@@ -139,7 +162,7 @@ def _validate_contract(contract: Any, field: str, *, depth: int = 0, budget: lis
         "maxLength", "maxItems", "minimum", "maximum",
     }
     item = _object(contract, field, allowed, {"type"})
-    if item["type"] not in _CONTRACT_TYPES:
+    if not isinstance(item["type"], str) or item["type"] not in _CONTRACT_TYPES:
         raise AgentFactoryError(f"{field}.type is unsupported.")
     if "description" in item:
         _text(item["description"], f"{field}.description", 500)
@@ -172,8 +195,11 @@ def _validate_contract(contract: Any, field: str, *, depth: int = 0, budget: lis
         if key in item and (isinstance(item[key], bool) or not isinstance(item[key], int) or not low <= item[key] <= high):
             raise AgentFactoryError(f"{field}.{key} is outside its allowed range.")
     for key in ("minimum", "maximum"):
-        if key in item and (isinstance(item[key], bool) or not isinstance(item[key], (int, float))):
-            raise AgentFactoryError(f"{field}.{key} must be numeric.")
+        if key in item and (
+            isinstance(item[key], bool) or not isinstance(item[key], (int, float))
+            or not math.isfinite(item[key])
+        ):
+            raise AgentFactoryError(f"{field}.{key} must be a finite number.")
     if "minimum" in item and "maximum" in item and item["minimum"] > item["maximum"]:
         raise AgentFactoryError(f"{field}.minimum cannot exceed maximum.")
     return item
@@ -183,9 +209,11 @@ def _validate_contract(contract: Any, field: str, *, depth: int = 0, budget: lis
 class CapabilityReference:
     capability_id: str
     version: str
+    scope: tuple[str, ...]
 
-    def to_dict(self) -> dict[str, str]:
-        return {"capability_id": self.capability_id, "version": self.version}
+    def to_dict(self) -> dict[str, Any]:
+        return {"capability_id": self.capability_id, "version": self.version,
+                "scope": list(self.scope)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +233,8 @@ class AgentSpec:
     version: str
     description: str
     purpose: str
+    autonomy_level: str
+    memory_policy: Mapping[str, Any]
     capabilities: tuple[CapabilityReference, ...]
     skill_refs: tuple[SkillReference, ...]
     input_contract: Mapping[str, Any]
@@ -220,6 +250,8 @@ class AgentSpec:
             "version": self.version,
             "description": self.description,
             "purpose": self.purpose,
+            "autonomy_level": self.autonomy_level,
+            "memory_policy": _thaw(self.memory_policy),
             "capabilities": [item.to_dict() for item in self.capabilities],
             "skill_refs": [item.to_dict() for item in self.skill_refs],
             "input_contract": _thaw(self.input_contract),
@@ -280,19 +312,49 @@ def _parse_spec(data: Any) -> AgentSpec:
     version = _text(item["version"], "version", 64)
     if not _VERSION_RE.fullmatch(version):
         raise AgentFactoryError("version must use semantic version syntax.")
+    autonomy_level = item["autonomy_level"]
+    if autonomy_level not in {"A0", "A1"}:
+        raise AgentFactoryError("Agent Factory v0 supports only autonomy levels A0 and A1.")
+    memory_policy = _object(
+        item["memory_policy"], "memory_policy",
+        {"mode", "max_bytes", "retention_seconds"},
+        {"mode", "max_bytes", "retention_seconds"},
+    )
+    if memory_policy["mode"] not in {"none", "task_scoped", "ephemeral"}:
+        raise AgentFactoryError("memory_policy.mode must be none, task_scoped or ephemeral.")
+    checked_memory: dict[str, Any] = {"mode": memory_policy["mode"]}
+    for key, minimum, maximum in (
+        ("max_bytes", 0, 65_536), ("retention_seconds", 0, 604_800),
+    ):
+        value = memory_policy[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+            raise AgentFactoryError(f"memory_policy.{key} must be between {minimum} and {maximum}.")
+        checked_memory[key] = value
+    if checked_memory["mode"] == "none" and (checked_memory["max_bytes"] or checked_memory["retention_seconds"]):
+        raise AgentFactoryError("memory_policy mode=none requires zero size and retention.")
     raw_capabilities = item["capabilities"]
     if not isinstance(raw_capabilities, list) or not 1 <= len(raw_capabilities) <= 16:
         raise AgentFactoryError("capabilities must contain 1–16 immutable references.")
     capabilities: list[CapabilityReference] = []
     seen_capabilities: set[str] = set()
     for index, raw in enumerate(raw_capabilities):
-        ref = _object(raw, f"capabilities[{index}]", {"capability_id", "version"}, {"capability_id", "version"})
+        ref = _object(
+            raw, f"capabilities[{index}]",
+            {"capability_id", "version", "scope"},
+            {"capability_id", "version", "scope"},
+        )
         capability_id = _text(ref["capability_id"], f"capabilities[{index}].capability_id", 128)
         capability_version = _text(ref["version"], f"capabilities[{index}].version", 64)
+        raw_scope = ref["scope"]
+        if not isinstance(raw_scope, list) or not 1 <= len(raw_scope) <= 16:
+            raise AgentFactoryError("Each capability scope must contain 1–16 explicit entries.")
+        scope = tuple(_text(value, f"capabilities[{index}].scope item", 128) for value in raw_scope)
+        if len(set(scope)) != len(scope):
+            raise AgentFactoryError("Capability scope entries must be unique.")
         if not _VERSION_RE.fullmatch(capability_version) or capability_id in seen_capabilities:
             raise AgentFactoryError("Capability references must have valid versions and unique IDs.")
         seen_capabilities.add(capability_id)
-        capabilities.append(CapabilityReference(capability_id, capability_version))
+        capabilities.append(CapabilityReference(capability_id, capability_version, scope))
     raw_skills = item["skill_refs"]
     if not isinstance(raw_skills, list) or len(raw_skills) > 16:
         raise AgentFactoryError("skill_refs must contain at most 16 immutable references.")
@@ -328,7 +390,9 @@ def _parse_spec(data: Any) -> AgentSpec:
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     return AgentSpec(
         agent_id=agent_id, name=name, version=version, description=description,
-        purpose=purpose, capabilities=tuple(capabilities), skill_refs=tuple(skills),
+        purpose=purpose, autonomy_level=autonomy_level,
+        memory_policy=MappingProxyType(checked_memory),
+        capabilities=tuple(capabilities), skill_refs=tuple(skills),
         input_contract=_freeze(input_contract), output_contract=_freeze(output_contract),
         budgets=MappingProxyType(checked_budgets), spec_sha256=digest,
     )
@@ -343,15 +407,15 @@ def load_agent_spec(path: str | Path) -> AgentSpec:
     if len(raw) > MAX_AGENT_SPEC_BYTES:
         raise AgentFactoryError(f"Agent spec exceeds {MAX_AGENT_SPEC_BYTES} bytes.")
     try:
-        data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        data = _loads_strict(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise AgentFactoryError(f"Agent spec must be valid UTF-8 JSON: {exc}") from exc
     return _parse_spec(data)
 
 
 def _load_spec_from_data(data: Mapping[str, Any]) -> AgentSpec:
     try:
-        clone = json.loads(_canonical(dict(data)))
+        clone = _loads_strict(_canonical(dict(data)))
     except (TypeError, ValueError) as exc:
         raise AgentFactoryError(f"Agent spec must contain JSON values only: {exc}") from exc
     if len(_canonical(clone).encode("utf-8")) > MAX_AGENT_SPEC_BYTES:
