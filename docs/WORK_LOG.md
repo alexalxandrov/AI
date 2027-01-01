@@ -439,3 +439,12 @@
 - Два corruption-теста также вызывали несуществующий SQLiteStore.replace_event; тесты должны менять сериализованный event row напрямую внутри транзакции, поскольку они моделируют повреждённую durable history.
 - Fixture hypothesis/branch IDs приведены к реальному deterministic ID contract AgentCoordinator, вместо независимой UUID5-схемы.
 - Исправление внесено отдельным коммитом; результат следующего CI остаётся pending и не считается проверенным.
+
+
+## 2027-01-01 — P0 SQLite reopen/replay verification (implementation pending CI)
+
+- Успешный CI #53207179686 подтвердил предыдущий hardening-коммит 427576bd400b80f63a281327c62751b2ce03b1d17dc89376898c6cd2c42f3412 на Python 3.11–3.14: unit tests, bootstrap, diagnostics, platform detection и TUI smoke.
+- Следующий acceptance increment добавляет file-backed integration test для graph/Horn: успешный Planner→executor→independent verifier workflow, закрытие SQLite, открытие той же БД новым Store/Factory/Planner, integrity/FK checks и двойная reconciliation.
+- Проверяются неизменность набора durable evidence IDs, отсутствие дубликатов evidence и сохранение branch terminal statuses после restart/replay.
+- Добавлен negative test: contradictory terminal verifier events для одного executor target должны fail-closed.
+- Эти новые тесты ещё не запускались в CI; статус — implementation pending CI.

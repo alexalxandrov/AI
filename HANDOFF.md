@@ -74,7 +74,7 @@ CancellationToken и StopController работают вне reasoning/agent call
 
 ## Следующая задача
 
-P0 — Graph/Horn Algorithmic Branch Evidence v1: durable truth-table branches are merged in PR #40. Branch `agent/gpt6/p0-graph-horn-branch-evidence-v1` commit `4833d606...` passed push CI #53202378445 on Python 3.11–3.14 with unit tests/bootstrap/diagnostics/platform/TUI checks. A follow-up hardening change adds STOP-at-executor/verifier handoff coverage and strict fail-closed reconciliation; this follow-up still requires CI. Continue from docs/NEXT_TASK.md; do not describe the follow-up as verified until Actions pass.
+P0 — Graph/Horn Algorithmic Branch Evidence v1: durable truth-table branches are merged in PR #40. Branch `agent/gpt6/p0-graph-horn-branch-evidence-v1` commit `427576bd400b80f63a281327c62751b2ce03b1d17dc89376898c6cd2c42f3412` passed CI #53207179686 on Python 3.11–3.14, including unit tests/bootstrap/diagnostics/platform/TUI checks. A subsequent SQLite restart/replay and contradictory-verifier-history test increment is in progress and requires its own CI. Continue from docs/NEXT_TASK.md; do not describe that increment as verified until Actions pass.
 
 ## Текущее состояние Computer Observation
 

@@ -73,3 +73,16 @@ CI #53206710727 выявил:
 - test fixture генерировал hypothesis/branch IDs не по контракту AgentCoordinator.
 
 Исправление: verdict извлекается до проверки status; negative tests обновляют serialized event row в SQLite транзакции; fixture использует AgentCoordinator._hypothesis_ids. Следующий шаг — дождаться полного CI Python 3.11–3.14. До зелёного CI этот hardening не считается проверенным.
+
+
+### Следующий P0 increment — SQLite restart/replay (2027-01-01)
+
+Предыдущий hardening commit 427576bd400b80f63a281327c62751b2ce03b1d17dc89376898c6cd2c42f3412 прошёл CI #53207179686 на Python 3.11–3.14 со всеми обязательными checks.
+
+Добавлены в следующем инкременте (CI pending):
+- file-backed graph/Horn workflow, SQLite close/reopen с новым Store/Factory/Planner;
+- integrity_check и foreign_key_check после restart;
+- двойная reconciliation после restart без новых evidence IDs/дубликатов и без изменения branch statuses;
+- fail-closed test на contradictory terminal verifier events.
+
+После зелёного CI продолжить оставшиеся acceptance criteria: fault injection при частичной reconciliation, missing verifier provenance, malformed graph/Horn trace payloads и artifact hashes, budgets/limit exhaustion, failure/cancellation recovery. Не закрывать P0 до полного покрытия.

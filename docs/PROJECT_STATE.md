@@ -131,3 +131,12 @@ PR #40 добавил append-only evidence для каждой сохранён�
 - Добавлены unit и Planner→executor→verifier integration tests для graph/Horn traces, tamper detection и trace bounds.
 
 Первый commit `4833d606b454c0cecd6293d54eec72f3f732b63aa5388f3a4b1f533dd4f3aa0c` прошёл push CI #53202378445: все четыре Python jobs (3.11–3.14), unit tests, bootstrap, diagnostics, platform detection и TUI smoke завершились success. В текущем hardening-инкременте добавлены STOP после executor completion с inconclusive graph/Horn branches и replay без дубликатов evidence; reconciliation теперь fail-closed при malformed executor SHA, дублирующих verifier terminal events, несовпадающем checked hash, malformed verdict/evidence или отсутствии verifier provenance. Эти новые изменения ещё требуют CI; P0 не закрывать до покрытия остальных бюджетов и восстановления SQLite/DurableEventBus.
+
+
+## Текущий P0 инкремент — durable graph/Horn recovery
+
+- Рабочая ветка: agent/gpt6/p0-graph-horn-branch-evidence-v1.
+- Commit 427576bd400b80f63a281327c62751b2ce03b1d17dc89376898c6cd2c42f3412 прошёл CI #53207179686: Python 3.11–3.14, unit tests, bootstrap, diagnostics, runtime platform detection и TUI smoke — success.
+- Исправлен порядок чтения durable verifier verdict перед проверкой verification_status; negative fixtures используют SQLite event row API и штатные deterministic hypothesis/branch IDs.
+- Следующий инкремент добавляет SQLite close/reopen/reconciliation для graph/Horn evidence и fail-closed contradictory terminal verifier history; до отдельного CI эти изменения не считаются проверенными.
+- Оставшиеся P0 проверки: fault injection посреди reconciliation, missing provenance, malformed trace/artifact hashes, budgets/limit exhaustion, failure/cancellation recovery.
