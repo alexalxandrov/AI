@@ -166,6 +166,14 @@ def _validate_contract(contract: Any, field: str, *, depth: int = 0, budget: lis
         raise AgentFactoryError(f"{field}.type is unsupported.")
     if "description" in item:
         _text(item["description"], f"{field}.description", 500)
+    if "required" in item and item["type"] != "object":
+        raise AgentFactoryError(f"{field}.required is valid only for object contracts.")
+    if "maxLength" in item and item["type"] != "string":
+        raise AgentFactoryError(f"{field}.maxLength is valid only for string contracts.")
+    if "maxItems" in item and item["type"] != "array":
+        raise AgentFactoryError(f"{field}.maxItems is valid only for array contracts.")
+    if any(key in item for key in ("minimum", "maximum")) and item["type"] not in {"integer", "number"}:
+        raise AgentFactoryError(f"{field}.minimum/maximum are valid only for numeric contracts.")
     if "required" in item:
         required = item["required"]
         if not isinstance(required, list) or len(required) > 64 or any(
