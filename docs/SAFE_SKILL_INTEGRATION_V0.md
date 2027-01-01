@@ -114,3 +114,14 @@ The SQLite event journal is authoritative for the audit sequence. File artifacts
 - No execution of code fences, examples or Skill-authored tests.
 - No free-form natural-language reasoning claim. The result is a structured parse/report/proposal.
 - No automatic insertion of Skill body text into an Agent Runtime invocation. Agent Factory may pin an active Skill as a versioned artifact; a later integration layer must define a bounded declarative use contract.
+
+
+## Audit integrity and immutable snapshots
+
+- Import writes the inbox file, registry record, SQLite `skill.imported` EventRecord and `IMPORTED_KNOWLEDGE` ProvenanceRecord as one compensating transaction. Failure to append the durable journal restores the registry and removes a newly created inbox file.
+- Durable Skill event correlation IDs and provenance subject IDs are deterministic bounded hashes of the exact `id@version`, so maximum-length valid IDs and versions still fit core identifier limits.
+- The analysis report has its own SHA-256. Proposal stores the analysis hash; the candidate stores analysis/proposal/source hashes.
+- Before a proposal is accepted, the analysis snapshot is rehashed and compared with the source. Before candidate build/test/approval/activation, the proposal file and registry snapshot are re-read and cross-checked. Candidate file, registry snapshot and deterministic candidate ID are revalidated.
+- The static test report is checked against the exact candidate and source hashes before approval and activation.
+- Every selected Skill is checked against its durable event and provenance history. Registry status and transition history must match the SQLite journal; only a legacy untouched `pending_review` import can exist without a SkillManager SQLite import record.
+- Registry reads are size-bounded (20 MB / 10,000 records), individual JSON artifacts are bounded to 4 MB, and Skill source is limited to 1 MB.
