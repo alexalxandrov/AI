@@ -1,4 +1,4 @@
-"""Declarative Agent Factory v0 public API."""
+"""Agent subsystem public API."""
 from .factory import (
     AGENT_SPEC_FORMAT_VERSION,
     AgentCandidate,
@@ -15,6 +15,13 @@ from .factory import (
     load_agent_spec,
     run_regression_suite,
 )
+from .runtime import (
+    AGENT_RUNTIME_VERSION,
+    AgentExecutionError,
+    AgentExecutionResult,
+    AgentExecutionStatus,
+    AgentRuntime,
+)
 
 __all__ = [
     "AGENT_SPEC_FORMAT_VERSION", "AgentCandidate", "AgentFactory",
@@ -22,4 +29,6 @@ __all__ = [
     "CandidateNotFoundError", "CandidateStatus", "CandidateTransition",
     "CandidateTransitionError", "CapabilityReference", "SkillReference",
     "load_agent_spec", "run_regression_suite",
+    "AGENT_RUNTIME_VERSION", "AgentExecutionError", "AgentExecutionResult",
+    "AgentExecutionStatus", "AgentRuntime",
 ]
