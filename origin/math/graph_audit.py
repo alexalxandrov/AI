@@ -12,7 +12,7 @@ from origin.core.models import (
     ProvenanceType, VerificationRecord, VerificationStatus,
 )
 
-from .graph import Graph, GraphSearchLimits, PathResult, search_path
+from .graph import Graph, GraphRouteDecision, GraphSearchLimits, PathResult, search_path
 
 
 class GraphSearchAuditError(RuntimeError):
@@ -55,6 +55,109 @@ def _reference_shortest(graph: Graph, source: str, target: str) -> tuple[int, tu
         if not changed:
             break
     return best.get(target)
+
+
+def _route_path_cost(
+    graph: Graph, source: str, path: tuple[str, ...], edge_ids: tuple[str, ...]
+) -> int | None:
+    if not path or path[0] != source or len(path) != len(edge_ids) + 1:
+        return None
+    if any(node not in graph.nodes for node in path):
+        return None
+    edges = {edge.edge_id: edge for edge in graph.edges}
+    total = 0
+    for index, edge_id in enumerate(edge_ids):
+        edge = edges.get(edge_id)
+        if edge is None:
+            return None
+        left, right = path[index], path[index + 1]
+        valid = edge.source == left and edge.target == right
+        if not graph.directed:
+            valid = valid or (edge.source == right and edge.target == left)
+        if not valid:
+            return None
+        total += 1 if edge.weight is None else edge.weight
+    return total
+
+
+def _verify_route_trace(result: PathResult) -> bool:
+    """Check every recorded frontier decision as a bounded local certificate."""
+    trace = result.route_trace
+    if (
+        len(trace) > 128
+        or result.route_trace_total_count != len(trace) + result.route_trace_omitted_count
+        or result.route_trace_total_count < 0
+        or result.route_trace_omitted_count < 0
+    ):
+        return False
+    trace_bytes = 0
+    for index, item in enumerate(trace, start=1):
+        if not isinstance(item, GraphRouteDecision) or item.sequence != index:
+            return False
+        if item.decision not in {"queued", "pruned", "stale"}:
+            return False
+        if item.candidate_cost < 0 or not item.to_node:
+            return False
+        encoded_size = len(json.dumps(
+            item.to_dict(), ensure_ascii=True, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8"))
+        trace_bytes += encoded_size
+        if encoded_size > 4096 or trace_bytes > 65_536:
+            return False
+        candidate_cost = _route_path_cost(
+            result.graph, result.source, item.candidate_path, item.candidate_edge_ids,
+        )
+        if candidate_cost is None or candidate_cost != item.candidate_cost:
+            return False
+        if item.candidate_path[-1] != item.to_node:
+            return False
+
+        if item.decision == "stale":
+            if item.from_node is not None or item.edge_id is not None:
+                return False
+        else:
+            if (
+                item.from_node is None or item.edge_id is None
+                or len(item.candidate_path) < 2
+                or item.candidate_path[-2] != item.from_node
+                or item.candidate_edge_ids[-1] != item.edge_id
+            ):
+                return False
+
+        incumbent = None
+        if item.incumbent_cost is None:
+            if item.incumbent_path or item.incumbent_edge_ids:
+                return False
+        else:
+            incumbent_cost = _route_path_cost(
+                result.graph, result.source, item.incumbent_path, item.incumbent_edge_ids,
+            )
+            if (
+                incumbent_cost is None
+                or incumbent_cost != item.incumbent_cost
+                or item.incumbent_path[-1] != item.to_node
+            ):
+                return False
+            incumbent = (
+                item.incumbent_cost, item.incumbent_path, item.incumbent_edge_ids,
+            )
+
+        candidate = (
+            item.candidate_cost, item.candidate_path, item.candidate_edge_ids,
+        )
+        if item.decision == "queued":
+            if incumbent is None:
+                if item.reason != "no_finalized_route":
+                    return False
+            elif not candidate < incumbent or item.reason != "candidate_better_than_finalized":
+                return False
+        elif item.decision == "pruned":
+            if incumbent is None or candidate < incumbent or item.reason != "finalized_route_not_worse":
+                return False
+        else:
+            if incumbent is None or incumbent > candidate or item.reason != "frontier_entry_superseded":
+                return False
+    return True
 
 
 def verify_path_result(result: PathResult) -> dict[str, object]:
@@ -102,20 +205,25 @@ def verify_path_result(result: PathResult) -> dict[str, object]:
             and result.edge_ids == oracle[2]
         )
         oracle_cost, oracle_path = oracle[0], oracle[1]
+    trace_valid = _verify_route_trace(result)
     metrics_ok = (
         result.metrics.node_count == len(graph.nodes)
         and result.metrics.edge_count == len(graph.edges)
         and result.metrics.visited_count <= len(graph.nodes)
         and result.metrics.expanded_count <= len(graph.nodes)
         and result.metrics.algorithm == ("dijkstra" if graph.weighted else "bfs")
+        and result.route_trace_total_count == len(result.route_trace) + result.route_trace_omitted_count
     )
     return {
-        "passed": bool(optimality_passed and metrics_ok),
+        "passed": bool(optimality_passed and metrics_ok and trace_valid),
         "path_valid": bool(result.found and actual_cost == result.total_cost) if result.found else oracle is None,
         "optimality_passed": bool(optimality_passed),
         "oracle_cost": oracle_cost,
         "oracle_path": list(oracle_path),
         "metrics_consistent": metrics_ok,
+        "trace_valid": trace_valid,
+        "trace_recorded_count": len(result.route_trace),
+        "trace_omitted_count": result.route_trace_omitted_count,
     }
 
 

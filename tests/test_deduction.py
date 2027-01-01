@@ -125,6 +125,56 @@ class ForwardChainingTests(unittest.TestCase):
         self.assertEqual(len(step.premise_fact_ids), 2)
         self.assertEqual(step.conclusion_fact_id, fact_identifier(Atom("eligible", ("alice",))))
 
+    def test_match_trace_records_real_matches_and_mismatch_reasons(self):
+        result = deduce(
+            [
+                Atom("parent", ("alice", "bob")),
+                Atom("parent", ("carol", "dana")),
+                Atom("likes", ("alice",)),
+            ],
+            [
+                Rule(
+                    "r_eligible",
+                    (Atom("parent", ("?x", "bob")), Atom("likes", ("?x",))),
+                    Atom("eligible", ("?x",)),
+                )
+            ],
+        )
+        reasons = {item.reason for item in result.rule_match_trace}
+        self.assertIn("matched", reasons)
+        self.assertIn("predicate_mismatch", reasons)
+        self.assertIn("constant_mismatch", reasons)
+        self.assertTrue(any(item.matched for item in result.rule_match_trace))
+        self.assertTrue(any(not item.matched for item in result.rule_match_trace))
+        report = verify_deduction_result(result)
+        self.assertTrue(report["passed"])
+        self.assertTrue(report["trace_valid"])
+
+    def test_match_trace_verifier_rejects_forged_decision(self):
+        result = deduce(
+            [Atom("seed", ("a",))],
+            [Rule("r_seed", (Atom("wanted", ("?x",)),), Atom("found", ("?x",)))],
+        )
+        self.assertEqual(result.rule_match_trace[0].reason, "predicate_mismatch")
+        forged_first = replace(result.rule_match_trace[0], reason="matched", matched=True)
+        forged = replace(result, rule_match_trace=(forged_first,) + result.rule_match_trace[1:])
+        report = verify_deduction_result(forged)
+        self.assertFalse(report["passed"])
+        self.assertFalse(report["trace_valid"])
+
+    def test_match_trace_is_bounded_and_reports_omitted_attempts(self):
+        facts = [Atom("seed", (f"value_{index:03d}",)) for index in range(150)]
+        result = deduce(
+            facts,
+            [Rule("r_no_match", (Atom("wanted", ("?x",)),), Atom("found", ("?x",)))],
+        )
+        self.assertEqual(len(result.rule_match_trace), 128)
+        self.assertEqual(result.rule_match_trace_total_count, 150)
+        self.assertEqual(result.rule_match_trace_omitted_count, 22)
+        report = verify_deduction_result(result)
+        self.assertTrue(report["passed"])
+        self.assertTrue(report["trace_valid"])
+
     def test_same_fact_may_satisfy_multiple_rule_premises(self):
         result = deduce(
             [Atom("parent", ("alice", "bob"))],

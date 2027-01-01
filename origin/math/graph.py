@@ -122,6 +122,51 @@ class GraphSearchMetrics:
 
 
 @dataclass(frozen=True, slots=True)
+class GraphRouteDecision:
+    """One real frontier insertion, dominated candidate, or stale heap pop."""
+
+    sequence: int
+    decision: str
+    from_node: str | None
+    to_node: str
+    edge_id: str | None
+    candidate_cost: int
+    candidate_path: tuple[str, ...]
+    candidate_edge_ids: tuple[str, ...]
+    incumbent_cost: int | None
+    incumbent_path: tuple[str, ...]
+    incumbent_edge_ids: tuple[str, ...]
+    reason: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "candidate_path", tuple(self.candidate_path))
+        object.__setattr__(self, "candidate_edge_ids", tuple(self.candidate_edge_ids))
+        object.__setattr__(self, "incumbent_path", tuple(self.incumbent_path))
+        object.__setattr__(self, "incumbent_edge_ids", tuple(self.incumbent_edge_ids))
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "sequence": self.sequence,
+            "decision": self.decision,
+            "from_node": self.from_node,
+            "to_node": self.to_node,
+            "edge_id": self.edge_id,
+            "candidate_cost": self.candidate_cost,
+            "candidate_path": list(self.candidate_path),
+            "candidate_edge_ids": list(self.candidate_edge_ids),
+            "incumbent_cost": self.incumbent_cost,
+            "incumbent_path": list(self.incumbent_path),
+            "incumbent_edge_ids": list(self.incumbent_edge_ids),
+            "reason": self.reason,
+        }
+
+
+_MAX_ROUTE_TRACE_RECORDS = 128
+_MAX_ROUTE_TRACE_RECORD_BYTES = 4096
+_MAX_ROUTE_TRACE_TOTAL_BYTES = 65_536
+
+
+@dataclass(frozen=True, slots=True)
 class PathResult:
     graph: Graph
     source: str
@@ -131,10 +176,24 @@ class PathResult:
     edge_ids: tuple[str, ...]
     total_cost: int | None
     metrics: GraphSearchMetrics
+    route_trace: tuple[GraphRouteDecision, ...] = ()
+    route_trace_omitted_count: int = 0
+    route_trace_total_count: int = 0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "path", tuple(self.path))
         object.__setattr__(self, "edge_ids", tuple(self.edge_ids))
+        object.__setattr__(self, "route_trace", tuple(self.route_trace))
+        if any(not isinstance(item, GraphRouteDecision) for item in self.route_trace):
+            raise GraphSearchSyntaxError("route_trace must contain GraphRouteDecision records.")
+        for name in ("route_trace_omitted_count", "route_trace_total_count"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise GraphSearchSyntaxError(f"{name} must be a non-negative integer.")
+        if self.route_trace_total_count != len(self.route_trace) + self.route_trace_omitted_count:
+            raise GraphSearchSyntaxError("route trace total must equal recorded plus omitted decisions.")
+        if any(item.sequence != index for index, item in enumerate(self.route_trace, start=1)):
+            raise GraphSearchSyntaxError("recorded route trace must be a contiguous prefix.")
         if self.found:
             if not self.path or self.path[0] != self.source or self.path[-1] != self.target:
                 raise GraphSearchSyntaxError("found path must connect source to target.")
@@ -148,6 +207,9 @@ class PathResult:
             "source": self.source, "target": self.target, "found": self.found,
             "path": list(self.path), "edge_ids": list(self.edge_ids),
             "total_cost": self.total_cost, "metrics": self.metrics.to_dict(),
+            "route_trace": [item.to_dict() for item in self.route_trace],
+            "route_trace_omitted_count": self.route_trace_omitted_count,
+            "route_trace_total_count": self.route_trace_total_count,
         }
 
 
@@ -195,11 +257,66 @@ def search_path(
     visited: set[str] = set()
     expanded = 0
     relaxations = 0
+    route_trace: list[GraphRouteDecision] = []
+    route_trace_omitted_count = 0
+    route_trace_total_count = 0
+    route_trace_bytes = 0
+    route_trace_closed = False
+
+    def record_route_decision(
+        decision: str,
+        *,
+        from_node: str | None,
+        to_node: str,
+        edge_id: str | None,
+        candidate: tuple[int, tuple[str, ...], tuple[str, ...]],
+        incumbent: tuple[int, tuple[str, ...], tuple[str, ...]] | None,
+        reason: str,
+    ) -> None:
+        nonlocal route_trace_omitted_count, route_trace_total_count, route_trace_bytes, route_trace_closed
+        route_trace_total_count += 1
+        item = GraphRouteDecision(
+            sequence=route_trace_total_count,
+            decision=decision,
+            from_node=from_node,
+            to_node=to_node,
+            edge_id=edge_id,
+            candidate_cost=candidate[0],
+            candidate_path=candidate[1],
+            candidate_edge_ids=candidate[2],
+            incumbent_cost=incumbent[0] if incumbent is not None else None,
+            incumbent_path=incumbent[1] if incumbent is not None else (),
+            incumbent_edge_ids=incumbent[2] if incumbent is not None else (),
+            reason=reason,
+        )
+        encoded = json.dumps(item.to_dict(), ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+        encoded_bytes = len(encoded.encode("utf-8"))
+        if (
+            route_trace_closed
+            or len(route_trace) >= _MAX_ROUTE_TRACE_RECORDS
+            or encoded_bytes > _MAX_ROUTE_TRACE_RECORD_BYTES
+            or route_trace_bytes + encoded_bytes > _MAX_ROUTE_TRACE_TOTAL_BYTES
+        ):
+            route_trace_omitted_count += 1
+            route_trace_closed = True
+        else:
+            route_trace.append(item)
+            route_trace_bytes += encoded_bytes
+
     while frontier:
         cost, path, edge_ids, node = heapq.heappop(frontier)
         key = (cost, path, edge_ids)
         previous = best.get(node)
         if previous is not None and previous <= key:
+            record_route_decision(
+                "stale",
+                from_node=None,
+                to_node=node,
+                edge_id=None,
+                candidate=key,
+                incumbent=previous,
+                reason="frontier_entry_superseded",
+            )
             continue
         best[node] = key
         visited.add(node)
@@ -208,6 +325,7 @@ def search_path(
                 graph, source, target, True, path, edge_ids, cost,
                 GraphSearchMetrics(len(graph.nodes), len(graph.edges), len(visited),
                                    expanded, relaxations, algorithm),
+                tuple(route_trace), route_trace_omitted_count, route_trace_total_count,
             )
         expanded += 1
         if expanded > active.max_expansions:
@@ -216,17 +334,37 @@ def search_path(
             candidate = (cost + edge_cost, path + (neighbor,), edge_ids + (edge_id,))
             current = best.get(neighbor)
             if current is None or candidate < current:
+                record_route_decision(
+                    "queued",
+                    from_node=node,
+                    to_node=neighbor,
+                    edge_id=edge_id,
+                    candidate=candidate,
+                    incumbent=current,
+                    reason="no_finalized_route" if current is None else "candidate_better_than_finalized",
+                )
                 heapq.heappush(frontier, (*candidate, neighbor))
                 relaxations += 1
+            else:
+                record_route_decision(
+                    "pruned",
+                    from_node=node,
+                    to_node=neighbor,
+                    edge_id=edge_id,
+                    candidate=candidate,
+                    incumbent=current,
+                    reason="finalized_route_not_worse",
+                )
     return PathResult(
         graph, source, target, False, (), (), None,
         GraphSearchMetrics(len(graph.nodes), len(graph.edges), len(visited),
                            expanded, relaxations, algorithm),
+        tuple(route_trace), route_trace_omitted_count, route_trace_total_count,
     )
 
 
 __all__ = [
     "Edge", "Graph", "GraphSearchError", "GraphSearchLimitError",
     "GraphSearchMetrics", "GraphSearchSyntaxError", "GraphSearchLimits",
-    "PathResult", "search_path",
+    "GraphRouteDecision", "PathResult", "search_path",
 ]

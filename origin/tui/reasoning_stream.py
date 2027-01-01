@@ -89,6 +89,26 @@ _STATUS_LABELS = {
     "open": "ОТКРЫТА",
 }
 
+_TRACE_DECISION_LABELS = {
+    "queued": "ДОБАВЛЕН В ОЧЕРЕДЬ",
+    "pruned": "ОТСЕЧЕНО",
+    "stale": "УСТАРЕВШАЯ ЗАПИСЬ ФРОНТИРА",
+    "matched": "СОПОСТАВЛЕНИЕ УСПЕШНО",
+    "no_match": "НЕТ СОПОСТАВЛЕНИЯ",
+}
+
+_TRACE_REASON_LABELS = {
+    "no_finalized_route": "подтверждённого маршрута к узлу ещё нет",
+    "candidate_better_than_finalized": "кандидат лучше текущего маршрута",
+    "finalized_route_not_worse": "уже найден маршрут не хуже кандидата",
+    "frontier_entry_superseded": "запись фронтира устарела после улучшения маршрута",
+    "predicate_mismatch": "не совпадает предикат",
+    "arity_mismatch": "не совпадает число аргументов",
+    "constant_mismatch": "не совпадает константа",
+    "variable_conflict": "конфликт уже заданной переменной",
+    "matched": "посылка совпала с фактом",
+}
+
 
 def _clean(value: Any) -> str:
     """Remove control characters so event text cannot inject terminal commands."""
@@ -231,7 +251,13 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
             evidence_decision = evidence.get("decision")
             parts.append(f"evidence={_clean(evidence_label)}")
             if evidence_decision:
-                parts.append(f"решение_ветви={_STATUS_LABELS.get(str(evidence_decision), _clean(evidence_decision))}")
+                parts.append(
+                    f"решение_ветви={_TRACE_DECISION_LABELS.get(str(evidence_decision), _STATUS_LABELS.get(str(evidence_decision), _clean(evidence_decision)))}"
+                )
+            evidence_reason = evidence.get("reason")
+            if evidence_reason:
+                reason_label = _TRACE_REASON_LABELS.get(str(evidence_reason), _clean(evidence_reason))
+                parts.append(f"причина={_truncate(reason_label, 64)}")
         else:
             parts.append(f"evidence={_truncate(_clean(evidence), 48)}")
     evidence_id = payload.get("evidence_id")

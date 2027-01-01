@@ -399,3 +399,16 @@
 - Русский TUI получил событие `reasoning.branch_evidence_recorded` и отображение evidence kind/decision/ID.
 - Добавлены тесты idempotency/provenance HypothesisManager и integration test для Planner→executor→verifier с контрпримером.
 - Статус на момент записи: код и тесты подготовлены, GitHub Actions ещё не запускались; результаты тестов не заявляются. Следующий шаг — PR CI, анализ всех failures и только после успеха проверка merge.
+
+
+## 2027-01-01 — P0: Graph/Horn algorithmic branch evidence v1 (implementation prepared; CI pending)
+
+- Создана ветка agent/gpt6/p0-graph-horn-branch-evidence-v1 от main 1e2f4eb8ad07a820422f2def753a769544f6f601ef88623abd7233ce40227b35; PR #40 и post-merge CI #53199675664 подтверждены успешно до начала этой работы.
+- Graph search records real frontier queued, pruned and stale decisions with bounded candidate/incumbent path certificates. The independent graph auditor recalculates edge costs and verifies each local route comparison.
+- Horn forward chaining records every actual premise/fact matching attempt, including bindings and mismatch reason. A separate reference unifier replays deterministic rounds and validates exact trace prefix and omitted count.
+- AgentCoordinator maps real graph/Horn trace rows to durable child branches, stores executor provenance and adds verifier provenance to final transitions. Passed results map accepted/matched alternatives to supported and discarded/no-match alternatives to pruned; failed/inconclusive workflows do not confirm them. Trace overflows use one explicit inconclusive branch.
+- Both trace families are bounded to 128 records, 4 KiB per record and 64 KiB total; counters retain the real total and the number omitted.
+- Added unit and integration tests for queue/prune/stale records, Horn match/no-match reasons, independent tamper rejection, trace overflow and planner/executor/verifier branch lifecycle.
+- Russian TUI translates graph/Horn decision and reason codes into readable Russian labels. NEXT_TASK.md, PROJECT_STATE.md and HANDOFF.md updated for the new P0 increment.
+- Status at this log entry: changes prepared as a branch tree; no branch CI run has started, and no test result for this increment is claimed.
+

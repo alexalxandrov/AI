@@ -208,6 +208,12 @@ class ReasoningRecipeTests(unittest.TestCase):
         goal = result.outputs["reason"]["goal_queries"][0]
         self.assertTrue(goal["entailed"])
         self.assertEqual([step["rule_id"] for step in goal["proof_chain"]], ["r1"])
+        self.assertGreater(len(result.outputs["reason"]["rule_match_trace"]), 0)
+        self.assertEqual(
+            result.outputs["reason"]["rule_match_trace_total_count"],
+            len(result.outputs["reason"]["rule_match_trace"])
+            + result.outputs["reason"]["rule_match_trace_omitted_count"],
+        )
 
     def test_graph_blocked_node_and_cost_limit_are_reported(self):
         inputs = {
@@ -229,6 +235,11 @@ class ReasoningRecipeTests(unittest.TestCase):
         self.assertEqual(artifact["constraint_check"]["status"], "cost_limit_exceeded")
         self.assertFalse(artifact["constraint_check"]["satisfied"])
         self.assertEqual(artifact["constraint_check"]["minimum_cost_before_max_cost"], 6)
+        self.assertGreater(len(artifact["route_trace"]), 0)
+        self.assertEqual(
+            artifact["route_trace_total_count"],
+            len(artifact["route_trace"]) + artifact["route_trace_omitted_count"],
+        )
 
     def test_recipe_requires_explicit_typed_fields(self):
         with self.assertRaises(ReasoningRecipeError):

@@ -33,7 +33,7 @@ ORIGIN — независимая русскоязычная система ра
 
 ## Текущий Git
 
-- Main HEAD до текущей P0 ветки: `49196cf05e5cd37e3d77fef75ac81b2750a918526db4f8e914c259abf86fa3f3` (PR #39; post-merge CI #53195706109 success).
+- Текущий проверенный main HEAD: `1e2f4eb8ad07a820422f2def753a769544f6f601ef88623abd7233ce40227b35`; PR #40 merged, post-merge CI #53199675664 success Python 3.11–3.14.
 - PR #23: продуктовые приоритеты — merged.
 - PR #24: поток жизненного цикла агента — merged.
 - PR #25: AgentCoordinator / multi-agent workflow v0 — merged.
@@ -46,7 +46,8 @@ ORIGIN — независимая русскоязычная система ра
 - PR #35: deterministic typed reasoning recipe compiler and executor/verifier DAG support — merged in `7f679c3a73f1246dfd91dbf5d393b728dcb22e4db026986aa1437c083a912e04`.
 - PR #36: durable hypotheses/branches and Russian renderer — merged in `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
 - PR #37: integrated durable hypotheses with AgentCoordinator and independent verifier — merged.
-- PR #39: expanded all four typed reasoning recipes; merged as `49196cf05e5cd37e3d77fef75ac81b2750a918526db4f8e914c259abf86fa3f3`; post-merge run #53195706109 success on Python 3.11–3.14.
+- PR #39: expanded all four typed reasoning recipes; merged as `49196cf05e5cd37e3d77fef75ac81b2750a918526db4f8e914c259abf86fa3f3`; post-merge CI #53195706109 success.
+- PR #40: durable truth-table assignment branches/evidence; squash-merged as `1e2f4eb8ad07a820422f2def753a769544f6f601ef88623abd7233ce40227b35`; post-merge CI #53199675664 success Python 3.11–3.14.
 - PR #28 PR/push/post-merge CI: Python 3.11–3.14 success.
 - PR #21 desktop observation закрыт как superseded: актуальный main уже содержит `origin.desktop` read-only adapters, capability reporting, CLI и tests; старая ветка конфликтовала с более новым API и её CI `53148389805` завершился failure.
 - PR #22 Skill audit hardening закрыт как superseded: strict `skills validate`, `REQUIRED_SKILL_SECTIONS` и control-character/DEL validation уже находятся в main; старая ветка и её CI `53146828397` с неуспешной матрицей не переносились поверх актуальной реализации.
@@ -73,8 +74,7 @@ CancellationToken и StopController работают вне reasoning/agent call
 
 ## Следующая задача
 
-P0 — Algorithmic Branch Evidence v1: durable truth-table assignment branches and verifier-linked evidence are implemented in the current work branch; next expose bounded graph-route candidate/pruning decisions and Horn rule-match alternatives, then wire them into HypothesisManager with independent-verifier status transitions. См. `docs/NEXT_TASK.md`.
-Current work branch: `agent/gpt6/p0-branch-evidence-stream-v1` from `49196cf05e5cd37e3d77fef75ac81b2750a918526db4f8e914c259abf86fa3f3`; branch evidence implementation/tests are prepared but CI has not run yet. Do not describe it as merged or verified.
+P0 — Graph/Horn Algorithmic Branch Evidence v1: durable truth-table branches are already merged in PR #40. The current branch agent/gpt6/p0-graph-horn-branch-evidence-v1 adds bounded real graph frontier and Horn rule-match traces, independent trace verification and durable verifier-linked child branches. Implementation and tests are prepared; branch CI has not run yet. Continue from docs/NEXT_TASK.md; do not describe this increment as verified until Actions pass.
 
 ## Текущее состояние Computer Observation
 
@@ -82,8 +82,8 @@ Current work branch: `agent/gpt6/p0-branch-evidence-stream-v1` from `49196cf05e5
 
 ## Git workflow
 
-Работай в отдельной ветке `agent/<agent-id>/<task-slug>` от актуального main. Не делай прямые коммиты в main. Не сливай PR до полного CI на Python 3.11–3.14 и post-merge проверки. Сверяй diff, не перезаписывай изменения других веток. В конце обновляй PROJECT_STATE, NEXT_TASK, WORK_LOG и при необходимости DECISIONS.
+Работай в отдельной ветке `agent/<agent-id>/<task-slug>` от актуального main. Не делай прямые коммиты в main и не force push. Если GitHub Actions jobs queued/in_progress, немедленно остановись, передай ссылку и жди пользователя. Создавай PR после успешного полного CI на Python 3.11–3.14 и остальных обязательных checks. Не сливай собственный PR без явного указания пользователя или принятой проектной политики. Обновляй PROJECT_STATE, NEXT_TASK, WORK_LOG и при необходимости HANDOFF.
 
 ## Готовая инструкция следующему агенту
 
-«Продолжай ORIGIN строго по актуальному main. Сначала изучи AGENTS.md, PRIORITIES.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md, WORK_LOG.md, AGENT_WORKFLOW_V0.md, AGENT_PLANNER_V0.md и INDEPENDENT_STOP_V0.md. Следующая P0 задача — Deterministic Reasoning Recipes & Independent Verifier Coverage v0 для equations, propositional logic, Horn deduction и graph search. Используй существующие AgentFactory, AgentRuntime, AgentCoordinator, TaskRuntime, SQLite и DurableEventBus; не создавай второй planner/runtime. Планируй typed bounded workflows с immutable agent pins и explicit approval. Для каждого recipe создай независимую проверку; only passed открывает downstream. Показывай реальные операции, hypotheses/branches как явные typed objects и live stream на русском. STOP не обходить. Не используй готовые LLM, чужие веса, distillation, Gradient Descent или обучение на корпусах. Добавь тесты, запусти полный CI, обнови документы и не сливай при красном CI».
+«Продолжай ORIGIN со свежей ветки от текущего main. Сначала читай AGENTS.md и HANDOFF.md целиком, затем PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md, последние WORK_LOG.md и необходимые спецификации. Текущий инкремент graph/Horn branch evidence подготовлен, но требует полного CI и отрицательных тестов: STOP до verifier, verifier disagreement, malformed evidence, replay/recovery и лимиты. Сохраняй реальные алгоритмические события; не создавай синтетические гипотезы. Используй существующие AgentCoordinator, HypothesisManager, TaskRuntime, SQLite и DurableEventBus; verifier provenance обязателен. Соблюдай немедленный STOP при queued/in_progress Actions. Не сливай PR без явного согласия пользователя или утверждённой политики».

@@ -203,6 +203,48 @@ class DerivationStep:
 
 
 @dataclass(frozen=True, slots=True)
+class RuleMatchTrace:
+    """One actual attempt to unify a Horn premise with a known fact."""
+
+    sequence: int
+    round_number: int
+    rule_id: str
+    premise_index: int
+    pattern: Atom
+    candidate_fact_id: str
+    candidate_atom: Atom
+    bindings_before: tuple[tuple[str, str], ...]
+    matched: bool
+    bindings_after: tuple[tuple[str, str], ...] | None
+    reason: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "bindings_before", tuple(sorted(tuple(item) for item in self.bindings_before)))
+        if self.bindings_after is not None:
+            object.__setattr__(self, "bindings_after", tuple(sorted(tuple(item) for item in self.bindings_after)))
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "sequence": self.sequence,
+            "round_number": self.round_number,
+            "rule_id": self.rule_id,
+            "premise_index": self.premise_index,
+            "pattern": self.pattern.to_dict(),
+            "candidate_fact_id": self.candidate_fact_id,
+            "candidate_atom": self.candidate_atom.to_dict(),
+            "bindings_before": dict(self.bindings_before),
+            "matched": self.matched,
+            "bindings_after": dict(self.bindings_after) if self.bindings_after is not None else None,
+            "reason": self.reason,
+        }
+
+
+_MAX_RULE_MATCH_TRACE_RECORDS = 128
+_MAX_RULE_MATCH_TRACE_RECORD_BYTES = 4096
+_MAX_RULE_MATCH_TRACE_TOTAL_BYTES = 65_536
+
+
+@dataclass(frozen=True, slots=True)
 class DeductionMetrics:
     initial_fact_count: int
     rule_count: int
@@ -237,6 +279,22 @@ class DeductionResult:
     facts: tuple[FactRecord, ...]
     derivations: tuple[DerivationStep, ...]
     metrics: DeductionMetrics
+    rule_match_trace: tuple[RuleMatchTrace, ...] = ()
+    rule_match_trace_omitted_count: int = 0
+    rule_match_trace_total_count: int = 0
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "rule_match_trace", tuple(self.rule_match_trace))
+        if any(not isinstance(item, RuleMatchTrace) for item in self.rule_match_trace):
+            raise DeductionSyntaxError("rule_match_trace must contain RuleMatchTrace records.")
+        for name in ("rule_match_trace_omitted_count", "rule_match_trace_total_count"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise DeductionSyntaxError(f"{name} must be a non-negative integer.")
+        if self.rule_match_trace_total_count != len(self.rule_match_trace) + self.rule_match_trace_omitted_count:
+            raise DeductionSyntaxError("rule match trace total must equal recorded plus omitted attempts.")
+        if any(item.sequence != index for index, item in enumerate(self.rule_match_trace, start=1)):
+            raise DeductionSyntaxError("recorded rule match trace must be a contiguous prefix.")
 
     def contains(self, atom: Atom) -> bool:
         if not isinstance(atom, Atom) or not atom.is_ground:
@@ -261,6 +319,9 @@ class DeductionResult:
             "facts": [item.to_dict() for item in self.facts],
             "derivations": [item.to_dict() for item in self.derivations],
             "metrics": self.metrics.to_dict(),
+            "rule_match_trace": [item.to_dict() for item in self.rule_match_trace],
+            "rule_match_trace_omitted_count": self.rule_match_trace_omitted_count,
+            "rule_match_trace_total_count": self.rule_match_trace_total_count,
         }
 
 
@@ -347,11 +408,13 @@ class _Budget:
     applications: int = 0
 
 
-def _unify(
+def _unify_with_reason(
     pattern: Atom, fact: Atom, bindings: Mapping[str, str]
-) -> dict[str, str] | None:
-    if pattern.predicate != fact.predicate or len(pattern.arguments) != len(fact.arguments):
-        return None
+) -> tuple[dict[str, str] | None, str]:
+    if pattern.predicate != fact.predicate:
+        return None, "predicate_mismatch"
+    if len(pattern.arguments) != len(fact.arguments):
+        return None, "arity_mismatch"
     result = dict(bindings)
     for expected, actual in zip(pattern.arguments, fact.arguments, strict=True):
         if _VARIABLE.fullmatch(expected):
@@ -359,10 +422,65 @@ def _unify(
             if bound is None:
                 result[expected] = actual
             elif bound != actual:
-                return None
+                return None, "variable_conflict"
         elif expected != actual:
-            return None
-    return result
+            return None, "constant_mismatch"
+    return result, "matched"
+
+
+def _unify(
+    pattern: Atom, fact: Atom, bindings: Mapping[str, str]
+) -> dict[str, str] | None:
+    return _unify_with_reason(pattern, fact, bindings)[0]
+
+
+@dataclass(slots=True)
+class _RuleMatchTraceCollector:
+    records: list[RuleMatchTrace] = field(default_factory=list)
+    total_count: int = 0
+    omitted_count: int = 0
+    encoded_bytes: int = 0
+    closed: bool = False
+
+    def record(
+        self,
+        *,
+        round_number: int,
+        rule: Rule,
+        premise_index: int,
+        pattern: Atom,
+        candidate: FactRecord,
+        bindings_before: Mapping[str, str],
+        updated: Mapping[str, str] | None,
+        reason: str,
+    ) -> None:
+        self.total_count += 1
+        item = RuleMatchTrace(
+            sequence=self.total_count,
+            round_number=round_number,
+            rule_id=rule.rule_id,
+            premise_index=premise_index,
+            pattern=pattern,
+            candidate_fact_id=candidate.fact_id,
+            candidate_atom=candidate.atom,
+            bindings_before=tuple(bindings_before.items()),
+            matched=updated is not None,
+            bindings_after=tuple(updated.items()) if updated is not None else None,
+            reason=reason,
+        )
+        encoded = json.dumps(item.to_dict(), ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+        item_bytes = len(encoded.encode("utf-8"))
+        if (
+            self.closed
+            or len(self.records) >= _MAX_RULE_MATCH_TRACE_RECORDS
+            or item_bytes > _MAX_RULE_MATCH_TRACE_RECORD_BYTES
+            or self.encoded_bytes + item_bytes > _MAX_RULE_MATCH_TRACE_TOTAL_BYTES
+        ):
+            self.omitted_count += 1
+            self.closed = True
+        else:
+            self.records.append(item)
+            self.encoded_bytes += item_bytes
 
 
 def _matches(
@@ -370,6 +488,8 @@ def _matches(
     known: Sequence[FactRecord],
     budget: _Budget,
     limits: DeductionLimits,
+    trace: _RuleMatchTraceCollector,
+    round_number: int,
 ) -> Iterator[tuple[dict[str, str], tuple[str, ...]]]:
     def visit(
         index: int,
@@ -391,7 +511,18 @@ def _matches(
                 raise DeductionLimitError(
                     f"rule match attempts exceed limit {limits.max_rule_matches}."
                 )
-            updated = _unify(pattern, candidate.atom, bindings)
+            before = dict(bindings)
+            updated, reason = _unify_with_reason(pattern, candidate.atom, bindings)
+            trace.record(
+                round_number=round_number,
+                rule=rule,
+                premise_index=index,
+                pattern=pattern,
+                candidate=candidate,
+                bindings_before=before,
+                updated=updated,
+                reason=reason,
+            )
             if updated is not None:
                 yield from visit(
                     index + 1,
@@ -416,6 +547,7 @@ def deduce(
     ]
     known_by_atom = {record.atom: record for record in records}
     budget = _Budget()
+    trace = _RuleMatchTraceCollector()
     derivations: list[DerivationStep] = []
     rounds = 0
 
@@ -431,7 +563,9 @@ def deduce(
         proposed: dict[str, tuple[Atom, Rule, dict[str, str], tuple[str, ...]]] = {}
 
         for rule in ordered_rules:
-            for bindings, premise_ids in _matches(rule, snapshot, budget, active_limits):
+            for bindings, premise_ids in _matches(
+                rule, snapshot, budget, active_limits, trace, rounds,
+            ):
                 conclusion = rule.conclusion.substitute(bindings)
                 if not conclusion.is_ground:
                     raise DeductionSyntaxError("rule produced a non-ground conclusion.")
@@ -496,6 +630,9 @@ def deduce(
         facts=tuple(records),
         derivations=tuple(derivations),
         metrics=metrics,
+        rule_match_trace=tuple(trace.records),
+        rule_match_trace_omitted_count=trace.omitted_count,
+        rule_match_trace_total_count=trace.total_count,
     )
 
 
@@ -509,6 +646,7 @@ __all__ = [
     "DeductionLimits",
     "DerivationStep",
     "FactRecord",
+    "RuleMatchTrace",
     "Rule",
     "deduce",
     "fact_identifier",

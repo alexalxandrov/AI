@@ -3,7 +3,7 @@
 Дата актуализации: 2027-01-01  
 Репозиторий: https://github.com/alexalxandrov/AI  
 Каноническая ветка: `main`  
-Проверенный HEAD перед текущей веткой разработки: `49196cf05e5cd37e3d77fef75ac81b2750a918526db4f8e914c259abf86fa3f3`
+Текущий проверенный HEAD main: `1e2f4eb8ad07a820422f2def753a769544f6f601ef88623abd7233ce40227b35` (PR #40 merged; post-merge CI #53199675664 success).
 
 ## Последние интеграции
 
@@ -18,7 +18,9 @@
 - PR #32 — Independent STOP & Workflow Cancellation v0. Squash merge `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`; PR CI `53161362632`, push CI `53161357760`, post-merge main CI `53161505987`: success Python 3.11–3.14.
 - PR #35 — Deterministic Reasoning Recipes & Independent Verifier Coverage v0. Merge commit `7f679c3a73f1246dfd91dbf5d393b728dcb22e4db026986aa1437c083a912e04`; added typed recipe compiler and executor/verifier workflow support.
 - PR #36 — Durable hypotheses and Russian reasoning branches. Merge commit `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`; CI #53171299724 passed Python 3.11–3.14 with 465 tests per interpreter and bootstrap/doctor/platform/TUI smoke.
-- PR #37 — Durable hypotheses ↔ AgentCoordinator / independent verifier integration. Merge commit and current verified main HEAD `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`; post-merge main CI #53189129843 completed successfully.
+- PR #37 — Durable hypotheses ↔ AgentCoordinator / independent verifier integration. Merge commit `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`; post-merge main CI #53189129843 completed successfully.
+- PR #39 — typed reasoning recipe expansion; merge commit `49196cf05e5cd37e3d77fef75ac81b2750a918526db4f8e914c259abf86fa3f3`; post-merge CI #53195706109 success Python 3.11–3.14.
+- PR #40 — durable propositional truth-table assignment branches and append-only evidence; squash merge `1e2f4eb8ad07a820422f2def753a769544f6f601ef88623abd7233ce40227b35`; post-merge CI #53199675664 success Python 3.11–3.14.
 
 ## Продуктовые приоритеты
 
@@ -96,7 +98,7 @@
 
 ## Следующая задача
 
-Расширение deterministic reasoning recipes и independent verifier coverage для equations, propositional logic, Horn deduction и graph search. Требования в [NEXT_TASK.md](NEXT_TASK.md).
+Следующий P0 этап после durable truth-table branches — реальные candidate/pruning traces для графового frontier и Horn rule matching, их bounded persistence через HypothesisManager и verifier-linked lifecycle. Текущий рабочий инкремент ведётся в отдельной ветке; статус реализации и проверки указан в [NEXT_TASK.md](NEXT_TASK.md).
 
 
 ## P0 интеграция гипотез с AgentCoordinator (PR #37, merged)
@@ -111,4 +113,22 @@ PR #36 добавил durable `HypothesisManager`, типизированные 
 
 Не объявлять P0 завершённым: остаются настоящие алгоритмические точки ветвления, branch-level evidence/pruning reasons, расширение recipes (domain restrictions, counterexamples, Horn goals/proof chains, graph bounds), bounded/inconclusive cases и STOP/verifier-disagreement tests.
 
-Текущий проверенный HEAD main: `1d50beae2cd0981350a8b5646356f09887951f775da8c9aa0524bbb09eef44ce`.
+Текущий проверенный HEAD main: `1e2f4eb8ad07a820422f2def753a769544f6f601ef88623abd7233ce40227b35`.
+
+
+## P0 — durable truth-table branch evidence (PR #40, merged)
+
+PR #40 добавил append-only evidence для каждой сохранённой строки реальной truth table, deterministic branch IDs, provenance executor-а, replay-safe статусы и явную inconclusive ветвь для превышения лимита. Независимый verifier определяет supported/rejected; failed/inconclusive не подтверждают ветви. Main: 1e2f4eb8ad07a820422f2def753a769544f6f601ef88623abd7233ce40227b35. Post-merge workflow #53199675664 завершился success на Python 3.11–3.14.
+
+## Текущий P0 рабочий инкремент — graph/Horn branch evidence
+
+Рабочая ветка: agent/gpt6/p0-graph-horn-branch-evidence-v1, создана от актуального main 1e2f4eb8....
+
+В ветке подготовлены, но ещё не проверены CI:
+- Graph solver: bounded trace реальных queued, pruned, stale решений фронтира с кандидатом, incumbent, стоимостью, рёбрами и причиной; независимый аудитор проверяет валидность маршрутов и локальные сравнения.
+- Horn solver: bounded trace каждого реального сопоставления premise/fact, включая bindings и классификацию несовпадения; независимый verifier воспроизводит раунды отдельным reference matcher и сверяет точный trace prefix/omitted count.
+- AgentCoordinator: durable child branches с provenance executor-а; итоговые статусы связаны с provenance независимого verifier. Неуспешная/неопределённая проверка переводит ветви в inconclusive; при ограничении трассы создаётся отдельная inconclusive-ветвь.
+- Русский TUI показывает reason в записи branch evidence.
+- Добавлены unit и Planner→executor→verifier integration tests для graph/Horn traces, tamper detection и trace bounds.
+
+На момент записи код и тесты подготовлены, но push CI не запускался; никакие проверки этого инкремента не объявляются пройденными. P0 не закрывать: остаются STOP-at-handoff/replay recovery, verifier disagreement, malformed evidence и budget exhaustion coverage.

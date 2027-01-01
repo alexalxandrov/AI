@@ -570,6 +570,250 @@ class AgentCoordinator:
         return hypothesis_id, branch_id
 
 
+    def _sync_nontruth_table_branches(
+        self,
+        workflow_id: str,
+        step_id: str,
+        task_id: str,
+        step_event: EventRecord,
+        artifact: Mapping[str, Any],
+        *,
+        verdict: str,
+        on_event: Callable[[StreamEvent], None] | None,
+    ) -> None:
+        """Persist only real bounded graph-frontier and Horn matcher decisions."""
+        trace_specs = (
+            ("route_trace", "route_trace_total_count", "route_trace_omitted_count",
+             "graph", "br_graph_", "graph_route_decision"),
+            ("rule_match_trace", "rule_match_trace_total_count", "rule_match_trace_omitted_count",
+             "horn", "br_horn_", "horn_rule_match"),
+        )
+        active = [spec for spec in trace_specs if spec[0] in artifact]
+        if not active:
+            return
+        if len(active) != 1:
+            raise AgentWorkflowError("Algorithmic artifact contains multiple incompatible branch traces.")
+        trace_key, total_key, omitted_key, family, prefix, evidence_kind = active[0]
+        rows = artifact.get(trace_key)
+        total = artifact.get(total_key)
+        omitted = artifact.get(omitted_key)
+        if (
+            not isinstance(rows, (list, tuple))
+            or isinstance(total, bool) or not isinstance(total, int) or total < 0
+            or isinstance(omitted, bool) or not isinstance(omitted, int) or omitted < 0
+            or len(rows) > 128
+            or total != len(rows) + omitted
+        ):
+            raise AgentWorkflowError(
+                f"{family} branch trace is malformed or exceeds its bounded contract; workflow stopped fail-closed."
+            )
+
+        hypothesis_id, root_branch_id = self._hypothesis_ids(workflow_id, step_id)
+        manager = HypothesisManager(TaskRuntime(self.store), on_event=on_event)
+        hypothesis = next((
+            item for item in manager.list_hypotheses(task_id)
+            if item.hypothesis_id == hypothesis_id
+        ), None)
+        root_branch = next((
+            item for item in manager.list_branches(task_id)
+            if item.branch_id == root_branch_id
+        ), None)
+        if hypothesis is None or root_branch is None:
+            raise AgentWorkflowError(f"{family} trace requires the durable verification hypothesis.")
+
+        execution_id = step_event.payload.get("execution_id")
+        artifact_hash = step_event.payload.get("output_sha256")
+        if (
+            not isinstance(execution_id, str) or not execution_id
+            or not isinstance(artifact_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", artifact_hash)
+        ):
+            raise AgentWorkflowError(f"{family} branch evidence is missing executor identity or output hash.")
+        execution_parents = [
+            item.provenance_id for item in self.store.list_provenance(
+                subject_type="agent_execution", subject_id=execution_id,
+            )
+        ]
+        if not execution_parents:
+            raise AgentWorkflowError(f"{family} branch evidence has no executor provenance; workflow stopped fail-closed.")
+        parents = list(execution_parents)
+        for operation in self.store.list_operations(task_id=task_id):
+            parents.extend(operation.provenance_ids)
+        parents = list(dict.fromkeys(parents))[-32:]
+        verifier_parents: list[str] = []
+        if verdict in {"passed", "failed", "inconclusive"}:
+            verification_subject_id = _stable_id(
+                "verification_subject", f"{workflow_id}:{step_id}",
+            )
+            verifier_parents = [
+                item.provenance_id for item in self.store.list_provenance(
+                    subject_type="agent_workflow_verification",
+                    subject_id=verification_subject_id,
+                )
+            ]
+        verification_event_exists = any(
+            event.event_type in {
+                "agent.workflow_verification_completed",
+                "agent.workflow_verification_failed",
+                "agent.workflow_verification_inconclusive",
+            }
+            and event.payload.get("target_step_id") == step_id
+            for event in self.store.list_events(correlation_id=workflow_id)
+        )
+        if (
+            (verdict in {"passed", "failed"} or verification_event_exists)
+            and not verifier_parents
+        ):
+            raise AgentWorkflowError(
+                f"{family} branch evidence has no independent verifier provenance; workflow stopped fail-closed."
+            )
+        status_parents = tuple(dict.fromkeys((*parents, *verifier_parents)))[-32:]
+        branches = {item.branch_id: item for item in manager.list_branches(task_id)}
+
+        for index, row in enumerate(rows, start=1):
+            if not isinstance(row, Mapping):
+                raise AgentWorkflowError(f"{family} trace row is not an object; workflow stopped fail-closed.")
+            record = _clone_json(row)
+            sequence = record.get("sequence")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence != index:
+                raise AgentWorkflowError(f"{family} trace sequence is not a contiguous prefix; workflow stopped fail-closed.")
+
+            if family == "graph":
+                decision = record.get("decision")
+                if decision == "queued":
+                    branch_target = "supported"
+                elif decision in {"pruned", "stale"}:
+                    branch_target = "pruned"
+                else:
+                    raise AgentWorkflowError("Unknown graph route decision; workflow stopped fail-closed.")
+                from_node = record.get("from_node")
+                to_node = record.get("to_node")
+                condition = f"Кандидат маршрута {from_node or 'фронтир'} → {to_node}; cost={record.get('candidate_cost')}."
+                title = f"Графовый поиск · решение #{sequence}"
+                evidence_decision = str(decision)
+            else:
+                matched = record.get("matched")
+                if not isinstance(matched, bool):
+                    raise AgentWorkflowError("Horn trace matched flag is malformed; workflow stopped fail-closed.")
+                branch_target = "supported" if matched else "pruned"
+                rule_id = record.get("rule_id")
+                premise_index = record.get("premise_index")
+                fact_id = record.get("candidate_fact_id")
+                condition = f"Правило {rule_id}, посылка #{premise_index}, факт {str(fact_id)[:24]}."
+                title = f"Horn · сопоставление #{sequence}"
+                evidence_decision = "matched" if matched else "no_match"
+
+            branch_id = prefix + hashlib.sha256(
+                f"{workflow_id}:{step_id}:{trace_key}:{sequence}".encode("utf-8")
+            ).hexdigest()[:32]
+            branch = branches.get(branch_id)
+            if branch is None:
+                branch = manager.fork_branch(
+                    task_id, hypothesis_id,
+                    title=title,
+                    condition=condition,
+                    parent_branch_id=root_branch_id,
+                    branch_id=branch_id,
+                    parent_provenance_ids=tuple(parents),
+                )
+                branches[branch_id] = branch
+            if branch.status == "open":
+                branch = manager.transition_branch(
+                    task_id, branch_id, "running",
+                    reason="Алгоритм выполнил конкретное решение; ожидается независимая проверка полного артефакта.",
+                )
+            manager.record_branch_evidence(
+                task_id, branch_id,
+                {
+                    "kind": evidence_kind,
+                    "decision": evidence_decision,
+                    "reason": str(record.get("reason", "Причина не указана"))[:512],
+                    "sequence": sequence,
+                    "trace_record": record,
+                    "artifact_sha256": artifact_hash,
+                },
+                parent_provenance_ids=tuple(parents),
+            )
+            current = next(
+                item for item in manager.list_branches(task_id)
+                if item.branch_id == branch_id
+            )
+            target = (
+                branch_target if verdict == "passed"
+                else "inconclusive" if verdict in {"failed", "inconclusive"}
+                else "running"
+            )
+            if target == "running" or current.status == target:
+                continue
+            if current.status in {"supported", "rejected", "pruned", "blocked", "cancelled", "superseded"}:
+                raise AgentWorkflowError(
+                    f"Trace branch {branch_id} has terminal status {current.status}, but verifier requires {target}."
+                )
+            if current.status == "inconclusive" and target == "supported":
+                manager.transition_branch(
+                    task_id, branch_id, "running",
+                    reason="Повторная сверка получила независимое подтверждение; допускается восстановление из inconclusive.",
+                    parent_provenance_ids=status_parents,
+                )
+            manager.transition_branch(
+                task_id, branch_id, target,
+                reason=(
+                    "Независимый verifier подтвердил конкретное алгоритмическое решение."
+                    if verdict == "passed"
+                    else "Полный артефакт не получил verdict passed; ветвь не подтверждается."
+                ),
+                parent_provenance_ids=status_parents,
+            )
+
+        if omitted:
+            limit_id = prefix + "limit_" + hashlib.sha256(
+                f"{workflow_id}:{step_id}:{trace_key}:{total}".encode("utf-8")
+            ).hexdigest()[:24]
+            limit_branch = next(
+                (item for item in manager.list_branches(task_id) if item.branch_id == limit_id),
+                None,
+            )
+            if limit_branch is None:
+                limit_branch = manager.fork_branch(
+                    task_id, hypothesis_id,
+                    title=f"{'Граф' if family == 'graph' else 'Horn'} · лимит трассировки",
+                    condition=f"Решений всего {total}; сохранено {len(rows)}, не записано {omitted}.",
+                    parent_branch_id=root_branch_id,
+                    branch_id=limit_id,
+                    parent_provenance_ids=tuple(parents),
+                )
+            if limit_branch.status == "open":
+                limit_branch = manager.transition_branch(
+                    task_id, limit_id, "running",
+                    reason="Достигнут лимит durable-записей трассы; пропущенные решения не представлены как проверенные.",
+                )
+            manager.record_branch_evidence(
+                task_id, limit_id,
+                {
+                    "kind": "branch_trace_limit",
+                    "decision": "inconclusive",
+                    "reason": "ограничение объёма durable-трассы",
+                    "trace_kind": family,
+                    "total_decisions": total,
+                    "recorded_decisions": len(rows),
+                    "omitted_decisions": omitted,
+                    "artifact_sha256": artifact_hash,
+                },
+                parent_provenance_ids=tuple(parents),
+            )
+            current_limit = next(
+                item for item in manager.list_branches(task_id)
+                if item.branch_id == limit_id
+            )
+            if verdict in {"passed", "failed", "inconclusive"} and current_limit.status == "running":
+                manager.transition_branch(
+                    task_id, limit_id, "inconclusive",
+                    reason="Часть реальных решений не представлена отдельными ветвями из-за установленного лимита.",
+                    parent_provenance_ids=status_parents,
+                )
+            elif current_limit.status not in {"running", "inconclusive"}:
+                raise AgentWorkflowError("Trace-limit branch has an inconsistent terminal status.")
+
     def _sync_algorithmic_branches(
         self,
         workflow_id: str,
@@ -579,7 +823,7 @@ class AgentCoordinator:
         verdict: str,
         on_event: Callable[[StreamEvent], None] | None,
     ) -> None:
-        """Persist actual truth-table alternatives; never synthesize other branch types."""
+        """Persist algorithm-produced alternatives; never synthesize branch points."""
         if not task_id:
             return
         step_event = next((
@@ -592,7 +836,13 @@ class AgentCoordinator:
             return
         output = step_event.payload.get("output")
         artifact = output.get("result") if isinstance(output, Mapping) else None
-        if not isinstance(artifact, Mapping) or "truth_table" not in artifact:
+        if not isinstance(artifact, Mapping):
+            return
+        if "truth_table" not in artifact:
+            self._sync_nontruth_table_branches(
+                workflow_id, step_id, task_id, step_event, artifact,
+                verdict=verdict, on_event=on_event,
+            )
             return
         rows = artifact.get("truth_table")
         formula = artifact.get("formula")

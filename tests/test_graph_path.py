@@ -70,6 +70,53 @@ class GraphSearchTests(unittest.TestCase):
         self.assertEqual(result.total_cost, 6)
         self.assertEqual(result.metrics.algorithm, "dijkstra")
 
+    def test_route_trace_records_queued_pruned_and_stale_decisions(self):
+        graph = Graph(
+            ("s", "a", "b", "t"),
+            (
+                Edge("sa", "s", "a", 5),
+                Edge("sb", "s", "b", 1),
+                Edge("ba", "b", "a", 1),
+                Edge("bs", "b", "s", 0),
+                Edge("at", "a", "t", 10),
+            ),
+        )
+        result = search_path(graph, "s", "t")
+        decisions = {item.decision for item in result.route_trace}
+        self.assertEqual(result.path, ("s", "b", "a", "t"))
+        self.assertTrue({"queued", "pruned", "stale"}.issubset(decisions))
+        self.assertEqual(
+            result.route_trace_total_count,
+            len(result.route_trace) + result.route_trace_omitted_count,
+        )
+        self.assertTrue(verify_path_result(result)["passed"])
+
+    def test_route_trace_is_bounded_and_reports_omitted_decisions(self):
+        leaves = tuple(f"leaf_{index:03d}" for index in range(150))
+        graph = Graph(
+            ("s", "t", *leaves),
+            tuple(Edge(f"edge_{index:03d}", "s", leaf, 1) for index, leaf in enumerate(leaves)),
+        )
+        result = search_path(graph, "s", "t")
+        self.assertFalse(result.found)
+        self.assertEqual(len(result.route_trace), 128)
+        self.assertEqual(result.route_trace_total_count, 150)
+        self.assertEqual(result.route_trace_omitted_count, 22)
+        report = verify_path_result(result)
+        self.assertTrue(report["passed"])
+        self.assertTrue(report["trace_valid"])
+
+    def test_route_trace_verifier_rejects_forged_candidate_cost(self):
+        result = search_path(
+            Graph(("s", "a", "t"), (Edge("sa", "s", "a", 1), Edge("at", "a", "t", 1))),
+            "s", "t",
+        )
+        first = replace(result.route_trace[0], candidate_cost=99)
+        forged = replace(result, route_trace=(first,) + result.route_trace[1:])
+        report = verify_path_result(forged)
+        self.assertFalse(report["passed"])
+        self.assertFalse(report["trace_valid"])
+
     def test_parallel_edges_choose_cheapest_then_edge_id(self):
         graph = Graph(("a", "b"), (Edge("z", "a", "b", 1), Edge("a", "a", "b", 1)))
         result = search_path(graph, "a", "b")

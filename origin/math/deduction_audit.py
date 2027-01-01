@@ -51,25 +51,31 @@ def _reference_fact_id(atom: Atom) -> str:
     return "fact_" + hashlib.sha256(raw).hexdigest()
 
 
-def _reference_match(
+def _reference_match_with_reason(
     pattern: Atom, candidate: Atom, current: dict[str, str]
-) -> dict[str, str] | None:
-    """Small reference unifier, intentionally separate from production _unify."""
+) -> tuple[dict[str, str] | None, str]:
+    """Independent reference unifier with an explicit mismatch classification."""
     if pattern.predicate != candidate.predicate:
-        return None
+        return None, "predicate_mismatch"
     if len(pattern.arguments) != len(candidate.arguments):
-        return None
+        return None, "arity_mismatch"
     next_bindings = dict(current)
     for pattern_term, actual_term in zip(pattern.arguments, candidate.arguments, strict=True):
         is_variable = pattern_term.startswith("?")
         if is_variable:
             previous = next_bindings.get(pattern_term)
             if previous is not None and previous != actual_term:
-                return None
+                return None, "variable_conflict"
             next_bindings[pattern_term] = actual_term
         elif pattern_term != actual_term:
-            return None
-    return next_bindings
+            return None, "constant_mismatch"
+    return next_bindings, "matched"
+
+
+def _reference_match(
+    pattern: Atom, candidate: Atom, current: dict[str, str]
+) -> dict[str, str] | None:
+    return _reference_match_with_reason(pattern, candidate, current)[0]
 
 
 def _reference_apply(atom: Atom, bindings: dict[str, str]) -> Atom:
@@ -82,6 +88,101 @@ def _reference_apply(atom: Atom, bindings: dict[str, str]) -> Atom:
         else:
             grounded.append(term)
     return Atom(atom.predicate, tuple(grounded))
+
+
+def _reference_replay_match_trace(
+    initial: tuple[Atom, ...],
+    rules: tuple[Rule, ...],
+    limits: DeductionLimits,
+) -> tuple[list[dict[str, object]], int, int]:
+    """Rebuild the deterministic matching rounds with the independent reference unifier."""
+    ordered_rules = tuple(sorted(rules, key=lambda item: item.rule_id))
+    records = [FactRecord(_reference_fact_id(atom), atom, "input") for atom in initial]
+    known_atoms = {item.atom for item in records}
+    expected: list[dict[str, object]] = []
+    total_attempts = 0
+    omitted_attempts = 0
+    capture_closed = False
+    expected_bytes = 0
+    applications = 0
+    derived_count = 0
+    rounds = 0
+
+    def capture(payload: dict[str, object]) -> None:
+        nonlocal omitted_attempts, capture_closed, expected_bytes
+        encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+        item_bytes = len(encoded.encode("utf-8"))
+        if (
+            capture_closed
+            or len(expected) >= 128
+            or item_bytes > 4096
+            or expected_bytes + item_bytes > 65_536
+        ):
+            omitted_attempts += 1
+            capture_closed = True
+        else:
+            expected.append(payload)
+            expected_bytes += item_bytes
+
+    while ordered_rules:
+        if rounds >= limits.max_rounds:
+            raise DeductionLimitError("reference trace replay exceeded the round limit.")
+        rounds += 1
+        snapshot = tuple(sorted(records, key=lambda item: item.atom.canonical()))
+        proposed: dict[str, Atom] = {}
+
+        for rule in ordered_rules:
+            def visit(index: int, bindings: dict[str, str]) -> None:
+                nonlocal applications, total_attempts
+                if index == len(rule.premises):
+                    applications += 1
+                    if applications > limits.max_rule_applications:
+                        raise DeductionLimitError("reference trace replay exceeded rule application limit.")
+                    conclusion = _reference_apply(rule.conclusion, bindings)
+                    if conclusion not in known_atoms:
+                        proposed.setdefault(conclusion.canonical(), conclusion)
+                    return
+
+                wanted = rule.premises[index]
+                for candidate in snapshot:
+                    total_attempts += 1
+                    if total_attempts > limits.max_rule_matches:
+                        raise DeductionLimitError("reference trace replay exceeded rule match limit.")
+                    before = dict(bindings)
+                    updated, reason = _reference_match_with_reason(wanted, candidate.atom, before)
+                    capture({
+                        "sequence": total_attempts,
+                        "round_number": rounds,
+                        "rule_id": rule.rule_id,
+                        "premise_index": index,
+                        "pattern": wanted.to_dict(),
+                        "candidate_fact_id": candidate.fact_id,
+                        "candidate_atom": candidate.atom.to_dict(),
+                        "bindings_before": dict(sorted(before.items())),
+                        "matched": updated is not None,
+                        "bindings_after": dict(sorted(updated.items())) if updated is not None else None,
+                        "reason": reason,
+                    })
+                    if updated is not None:
+                        visit(index + 1, updated)
+
+            visit(0, {})
+
+        if not proposed:
+            break
+        if len(records) + len(proposed) > limits.max_facts:
+            raise DeductionLimitError("reference trace replay exceeded fact limit.")
+        derived_count += len(proposed)
+        if derived_count > limits.max_derivations:
+            raise DeductionLimitError("reference trace replay exceeded derivation limit.")
+        for canonical in sorted(proposed):
+            atom = proposed[canonical]
+            records.append(FactRecord(
+                _reference_fact_id(atom), atom, "derived", f"reference_{derived_count:06d}",
+            ))
+            known_atoms.add(atom)
+
+    return expected, total_attempts, omitted_attempts
 
 
 def _reference_rule_bindings(
@@ -260,6 +361,17 @@ def verify_deduction_result(
             if conclusion not in known_atoms:
                 missing_conclusions.append(conclusion.canonical())
 
+    expected_trace, trace_total, trace_omitted = _reference_replay_match_trace(
+        initial, rules, active_limits,
+    )
+    actual_trace = [item.to_dict() for item in result.rule_match_trace]
+    trace_valid = (
+        actual_trace == expected_trace
+        and result.rule_match_trace_total_count == trace_total
+        and result.rule_match_trace_omitted_count == trace_omitted
+        and trace_total == result.metrics.rule_match_attempts
+    )
+
     metrics_ok = (
         result.metrics.initial_fact_count == len(initial)
         and result.metrics.rule_count == len(rules)
@@ -271,10 +383,13 @@ def verify_deduction_result(
         and result.metrics.rounds <= active_limits.max_rounds
         and result.metrics.rule_match_attempts <= active_limits.max_rule_matches
         and result.metrics.successful_rule_applications <= active_limits.max_rule_applications
+        and result.rule_match_trace_total_count == result.metrics.rule_match_attempts
+        and result.rule_match_trace_total_count
+            == len(result.rule_match_trace) + result.rule_match_trace_omitted_count
     )
 
     return {
-        "passed": not missing_conclusions and metrics_ok,
+        "passed": not missing_conclusions and metrics_ok and trace_valid,
         "step_count": len(steps),
         "fact_count": len(records),
         "closure_match_attempts": closure_budget[0],
@@ -282,6 +397,10 @@ def verify_deduction_result(
         "missing_conclusions": missing_conclusions,
         "metrics_consistent": metrics_ok,
         "verified_rule_steps": len(steps),
+        "trace_valid": trace_valid,
+        "trace_recorded_count": len(result.rule_match_trace),
+        "trace_total_count": trace_total,
+        "trace_omitted_count": trace_omitted,
     }
 
 

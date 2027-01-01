@@ -162,6 +162,32 @@ class AgentPlannerTests(unittest.TestCase):
             for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
         ))
 
+    def test_algorithmic_branch_evidence_reasons_are_rendered_in_russian(self):
+        event = type("Event", (), {
+            "event_type": "reasoning.branch_evidence_recorded",
+            "occurred_at": None,
+            "payload": {
+                "evidence": {
+                    "kind": "graph_route_decision",
+                    "decision": "queued",
+                    "reason": "no_finalized_route",
+                },
+                "evidence_id": "evidence-identifier",
+            },
+        })()
+        rendered = format_event(1, event)
+        self.assertIn("ДОБАВЛЕН В ОЧЕРЕДЬ", rendered)
+        self.assertIn("подтверждённого маршрута", rendered)
+
+        event.payload["evidence"] = {
+            "kind": "horn_rule_match",
+            "decision": "no_match",
+            "reason": "constant_mismatch",
+        }
+        rendered = format_event(2, event)
+        self.assertIn("НЕТ СОПОСТАВЛЕНИЯ", rendered)
+        self.assertIn("не совпадает константа", rendered)
+
     def test_agent_selection_tie_break_is_deterministic(self):
         self._activate(executor_spec("a-math-specialist"))
         proposal = self.planner.propose(self.request(request_id="deterministic-selection-001"))
@@ -435,7 +461,11 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         ("equation", {"equation": "2*x+3=7"}, "math.solve_equation", "math.verify_equation"),
         ("propositional_logic", {"formula": "p -> q", "question": "tautology"}, "logic.propositional", "logic.verify_propositional"),
         ("horn_deduction", {
-            "facts": [{"predicate": "parent", "arguments": ["ann", "bob"]}],
+            "facts": [
+                {"predicate": "parent", "arguments": ["ann", "bob"]},
+                {"predicate": "parent", "arguments": ["carol", "dana"]},
+                {"predicate": "unrelated", "arguments": ["eve"]},
+            ],
             "rules": [{
                 "rule_id": "r1",
                 "premises": [{"predicate": "parent", "arguments": ["?x", "?y"]}],
@@ -444,14 +474,17 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         }, "logic.horn_deduction", "logic.verify_horn"),
         ("graph_path", {
             "graph": {
-                "nodes": ["a", "b", "c"],
+                "nodes": ["a", "b", "c", "d"],
                 "edges": [
-                    {"edge_id": "ab", "source": "a", "target": "b"},
-                    {"edge_id": "bc", "source": "b", "target": "c"},
+                    {"edge_id": "ab", "source": "a", "target": "b", "weight": 5},
+                    {"edge_id": "ac", "source": "a", "target": "c", "weight": 1},
+                    {"edge_id": "ca", "source": "c", "target": "a", "weight": 0},
+                    {"edge_id": "cb", "source": "c", "target": "b", "weight": 1},
+                    {"edge_id": "bd", "source": "b", "target": "d", "weight": 100},
                 ],
                 "directed": True,
             },
-            "source": "a", "target": "c",
+            "source": "a", "target": "d",
         }, "graph.shortest_path", "graph.verify_shortest_path"),
     ]
 
@@ -547,6 +580,54 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                         item.subject_type == "reasoning_branch_evidence"
                         for item in trace.provenance
                     ))
+                elif task_type == "graph_path":
+                    task_id = executor_result.task_id
+                    manager = HypothesisManager(TaskRuntime(self.store))
+                    graph_branches = [
+                        item for item in manager.list_branches(task_id)
+                        if item.branch_id.startswith("br_graph_")
+                        and "_limit_" not in item.branch_id
+                    ]
+                    self.assertGreaterEqual(len(graph_branches), 3)
+                    self.assertIn("supported", {item.status for item in graph_branches})
+                    self.assertIn("pruned", {item.status for item in graph_branches})
+                    evidence_events = [
+                        event for event in self.store.list_events(task_id=task_id)
+                        if event.event_type == "reasoning.branch_evidence_recorded"
+                        and event.payload["evidence"].get("kind") == "graph_route_decision"
+                    ]
+                    self.assertEqual(len(evidence_events), len(graph_branches))
+                    recorded_decisions = {
+                        event.payload["evidence"]["trace_record"]["decision"]
+                        for event in evidence_events
+                    }
+                    self.assertTrue({"queued", "pruned", "stale"}.issubset(recorded_decisions))
+                    self.assertTrue(all(
+                        event.provenance_ids for event in evidence_events
+                    ))
+                elif task_type == "horn_deduction":
+                    task_id = executor_result.task_id
+                    manager = HypothesisManager(TaskRuntime(self.store))
+                    horn_branches = [
+                        item for item in manager.list_branches(task_id)
+                        if item.branch_id.startswith("br_horn_")
+                        and "_limit_" not in item.branch_id
+                    ]
+                    self.assertGreater(len(horn_branches), 0)
+                    self.assertIn("supported", {item.status for item in horn_branches})
+                    self.assertIn("pruned", {item.status for item in horn_branches})
+                    evidence_events = [
+                        event for event in self.store.list_events(task_id=task_id)
+                        if event.event_type == "reasoning.branch_evidence_recorded"
+                        and event.payload["evidence"].get("kind") == "horn_rule_match"
+                    ]
+                    self.assertEqual(len(evidence_events), len(horn_branches))
+                    matched_values = {
+                        event.payload["evidence"]["trace_record"]["matched"]
+                        for event in evidence_events
+                    }
+                    self.assertEqual(matched_values, {True, False})
+                    self.assertTrue(all(event.provenance_ids for event in evidence_events))
 
     def test_recipe_proposal_is_blocked_when_verifier_is_missing(self):
         task_type, inputs, executor_capability, verifier_capability = self.SCENARIOS[0]
