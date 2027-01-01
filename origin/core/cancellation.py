@@ -11,7 +11,7 @@ from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
 from .events import DurableEventBus
-from .models import EventRecord
+from .models import EventRecord, ProvenanceRecord, ProvenanceType
 from .storage import SQLiteStore
 
 
@@ -171,6 +171,21 @@ class StopController:
                 return StopRequestResult(
                     workflow_id, False, False, None, terminal.event_type,
                 )
+            provenance_id = str(uuid5(
+                NAMESPACE_URL, f"origin:stop-controller:provenance:{workflow_id}",
+            ))
+            provenance = ProvenanceRecord(
+                subject_type="workflow_stop_request",
+                subject_id=workflow_id,
+                origin_type=ProvenanceType.USER_INPUT,
+                source=f"stop_request:{actor}",
+                provenance_id=provenance_id,
+                method="StopController.request_stop",
+                method_version="0.1.0",
+                details={"requested_by": actor, "reason": detail},
+                created_at=_now(),
+            )
+            self.store.save_provenance(provenance)
             event = EventRecord(
                 component="stop_controller",
                 event_type="agent.workflow_stop_requested",
@@ -184,6 +199,7 @@ class StopController:
                     "reason": detail,
                     "status": "stop_requested",
                 },
+                provenance_ids=(provenance_id,),
             )
             self.events.publish(event)
             return StopRequestResult(workflow_id, True, False, event.event_id)
