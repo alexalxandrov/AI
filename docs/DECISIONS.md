@@ -47,3 +47,10 @@
 
 ## DEC-015 — Первая математическая и символическая benchmark-база
 Статус: утверждено пользователем 2026-12-31. Первичная измеримая база ORIGIN включает точную арифметику и рациональные числа, разбор математических выражений, простые уравнения, пропозициональную логику, дедукцию по явным правилам и поиск пути в графах. Эти задачи служат проверяемой baseline до разработки Neural Engine и параллельного reasoning.
+
+
+## DEC-016 — Markdown Skills are untrusted declarative input
+Статус: implementation decision in PR #17, aligned with the existing no-arbitrary-code and safe-scope constraints. Markdown Skills are parsed only through a bounded front-matter/heading grammar. Their content, links, code fences, examples, tests, templates and imports are never executed or fetched. Static policy conflicts and unsupported capability requests block candidate creation; exact capability references do not imply new permissions.
+
+## DEC-017 — Skill versions are immutable and pinned by exact identity
+Статус: implementation decision in PR #17. A Skill identity is the tuple (id, version, SHA-256). Different versions of the same id may coexist; duplicate id/version pairs are rejected. AgentFactory resolves references by exact id/version and independently checks source SHA-256. Activation copies source bytes into a version-specific active directory; updates do not overwrite an existing active artifact.
