@@ -162,7 +162,7 @@ class AgentCoordinatorTests(unittest.TestCase):
         self.assertEqual(second.outputs, first.outputs)
         self.assertEqual(after, before)
 
-    def test_unknown_agent_stops_workflow_and_downstream_steps_never_start(self):
+    def test_invalid_step_input_stops_workflow_and_downstream_steps_never_start(self):
         plan = self.plan()
         plan["workflow_id"] = "failed-workflow"
         plan["steps"] = [
@@ -172,8 +172,8 @@ class AgentCoordinatorTests(unittest.TestCase):
                 "output_bindings": output_bindings(),
             },
             {
-                "step_id": "bad", "agent_id": "missing-agent", "depends_on": ["compute"],
-                "inputs": {"expression": "3+4"}, "operations": operations(),
+                "step_id": "bad", "agent_id": "arithmetic-helper", "depends_on": ["compute"],
+                "inputs": {"expression": 123}, "operations": operations(),
                 "output_bindings": output_bindings(),
             },
             {
