@@ -768,17 +768,23 @@ class AgentCoordinator:
                         f"Verifier {verifier_step['step_id']!r} must use a distinct agent and disjoint capability set."
                     )
             _validate_expected_agent_pins(normalized.get("agent_pins", {}), agent_pins)
-            self._publish(
-                workflow_id, "agent.workflow_started", "start",
-                f"Координатор: начат сценарий «{normalized['title']}».",
-                {
-                    "workflow_id": workflow_id, "plan_sha256": plan_sha256,
-                    "title": normalized["title"], "step_count": len(ordered_steps),
-                    "agent_pins": agent_pins,
-                    "status": "running",
-                },
-                on_event=on_event,
-            )
+            with self.store.transaction():
+                if self._should_stop(workflow_id, token):
+                    return self._finish_cancelled(
+                        workflow_id, plan_sha256, title, [], {},
+                        reason=token.reason, on_event=on_event,
+                    )
+                self._publish(
+                    workflow_id, "agent.workflow_started", "start",
+                    f"Координатор: начат сценарий «{normalized['title']}».",
+                    {
+                        "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                        "title": normalized["title"], "step_count": len(ordered_steps),
+                        "agent_pins": agent_pins,
+                        "status": "running",
+                    },
+                    on_event=on_event,
+                )
         else:
             agent_pins = started_record.payload.get("agent_pins")
             if not isinstance(agent_pins, Mapping):
