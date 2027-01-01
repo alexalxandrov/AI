@@ -110,6 +110,8 @@ CLI flow:
     python main.py skills approve my-skill --version 1.0.0 --approved-by "<reviewer>" --note "Проверено"
     python main.py skills activate my-skill --version 1.0.0 --activated-by "<operator>"
 
+Strict CLI section contract is shared through `origin.skills.REQUIRED_SKILL_SECTIONS`; `skills validate` emits a structured report and exits nonzero when any mandatory section is missing. Metadata/lifecycle strings reject ASCII control characters including DEL.
+
 Detailed schema, policy rules, report shape and limitations: `docs/SAFE_SKILL_INTEGRATION_V0.md`.
 
 
