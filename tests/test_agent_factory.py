@@ -372,6 +372,34 @@ class AgentFactoryTests(unittest.TestCase):
             ).hexdigest()[:24],
         ), ())
 
+
+    def test_candidate_journal_recovers_deleted_or_stale_workspace_snapshot(self):
+        candidate = self.factory.create_candidate(spec())
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            tested = self.factory.validate_candidate(candidate.candidate_id)
+        path = self.factory._candidate_path(candidate.candidate_id)
+        path.unlink()
+        restored = self.factory.get_candidate(candidate.candidate_id)
+        self.assertEqual(restored.status, CandidateStatus.TESTED)
+        self.assertTrue(path.is_file())
+
+        path.write_text(json.dumps({**restored.to_dict(), "status": "draft"}), encoding="utf-8")
+        repaired = self.factory.get_candidate(candidate.candidate_id)
+        self.assertEqual(repaired.status, CandidateStatus.TESTED)
+        self.assertEqual(self.factory.list_candidates(), (repaired,))
+
+    def test_workspace_file_without_durable_creation_event_is_not_a_candidate(self):
+        candidate = self.factory.create_candidate(spec())
+        path = self.factory._candidate_path(candidate.candidate_id)
+        path.unlink()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(candidate.to_dict()), encoding="utf-8")
+        with self.assertRaises(Exception):
+            self.factory.get_candidate(candidate.candidate_id)
+        recreated = self.factory.create_candidate(spec())
+        self.assertEqual(recreated.candidate_id, candidate.candidate_id)
+        self.assertEqual(recreated.status, CandidateStatus.DRAFT)
+
     def test_candidate_storage_rejects_symlink_escape(self):
         outside = self.root.parent / (self.root.name + "-outside")
         outside.mkdir()
