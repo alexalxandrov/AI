@@ -285,7 +285,7 @@ class AgentPlannerTests(unittest.TestCase):
             )
             self.assertEqual(proposal.status, AgentPlanStatus.BLOCKED)
             self.assertIn("math.evaluate", proposal.missing_capabilities)
-            self.assertTrue(any("input contract" in item["reason"].lower() for item in proposal.rejections))
+            self.assertTrue(any("missing required fields" in item["reason"].lower() for item in proposal.rejections))
 
     def test_rejected_plan_cannot_be_approved_or_executed(self):
         proposal = self.planner.propose(self.request())
