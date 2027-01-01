@@ -864,7 +864,7 @@ class AgentCoordinator:
                 step_results.append(failed)
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
-                    outputs, failed, on_event=on_event,
+                    outputs, failed, on_event=on_event, cancellation=token,
                 )
 
             pin = agent_pins.get(step["agent_id"])
@@ -891,7 +891,7 @@ class AgentCoordinator:
                 step_results.append(failed)
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
-                    outputs, failed, on_event=on_event,
+                    outputs, failed, on_event=on_event, cancellation=token,
                 )
 
             try:
@@ -913,7 +913,7 @@ class AgentCoordinator:
                 step_results.append(failed)
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
-                    outputs, failed, on_event=on_event,
+                    outputs, failed, on_event=on_event, cancellation=token,
                 )
             input_sha256 = _digest(resolved_inputs)
             if not any(
@@ -936,12 +936,32 @@ class AgentCoordinator:
                     on_event=on_event,
                 )
 
+            if self._should_stop(workflow_id, token):
+                cancelled_step = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="cancelled",
+                    execution_id=None, task_id=None, output=None, output_sha256=None,
+                    verification_status="not_run", role=step["role"],
+                    verifies=step["verifies"], depends_on=tuple(step["depends_on"]),
+                    error=token.reason,
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_cancelled", f"step-cancelled:{step_id}",
+                    f"Подзадача {step_id} отменена до запуска.",
+                    {"workflow_id": workflow_id, **cancelled_step.to_dict()},
+                    on_event=on_event,
+                )
+                step_results.append(cancelled_step)
+                return self._finish_cancelled(
+                    workflow_id, plan_sha256, normalized["title"], step_results, outputs,
+                    reason=token.reason, on_event=on_event,
+                )
+
             try:
                 result = self.runtime.execute(
                     step["agent_id"], resolved_inputs, step["operations"],
                     step["output_bindings"],
                     title=f"{normalized['title']} / {step_id}",
-                    on_event=on_event,
+                    on_event=on_event, cancellation=token,
                 )
             except (AgentFactoryError, AgentExecutionError, ValueError, TypeError) as exc:
                 failed = AgentWorkflowStepResult(
@@ -963,7 +983,7 @@ class AgentCoordinator:
                 step_results.append(failed)
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
-                    outputs, failed, on_event=on_event,
+                    outputs, failed, on_event=on_event, cancellation=token,
                 )
 
             if result.status is not AgentExecutionStatus.SUCCEEDED or result.output is None:
@@ -988,7 +1008,7 @@ class AgentCoordinator:
                 step_results.append(failed)
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
-                    outputs, failed, on_event=on_event,
+                    outputs, failed, on_event=on_event, cancellation=token,
                 )
 
             if result.agent_version != pin["version"] or result.candidate_id != pin["candidate_id"]:
@@ -1010,7 +1030,7 @@ class AgentCoordinator:
                 step_results.append(failed)
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
-                    outputs, failed, on_event=on_event,
+                    outputs, failed, on_event=on_event, cancellation=token,
                 )
 
             output = dict(result.output)
@@ -1034,7 +1054,7 @@ class AgentCoordinator:
                 step_results.append(failed)
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
-                    outputs, failed, on_event=on_event,
+                    outputs, failed, on_event=on_event, cancellation=token,
                 )
 
             if step["role"] == "verifier":
@@ -1094,7 +1114,7 @@ class AgentCoordinator:
                     step_results.append(failed)
                     return self._finish_failed(
                         workflow_id, plan_sha256, normalized["title"], step_results,
-                        outputs, failed, on_event=on_event,
+                        outputs, failed, on_event=on_event, cancellation=token,
                     )
 
             execution_provenance = self.store.list_provenance(
@@ -1173,7 +1193,7 @@ class AgentCoordinator:
             step_results.append(failed)
             return self._finish_failed(
                 workflow_id, plan_sha256, normalized["title"], step_results,
-                outputs, failed, on_event=on_event,
+                outputs, failed, on_event=on_event, cancellation=token,
             )
 
         terminal_event = self._publish(
