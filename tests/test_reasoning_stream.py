@@ -166,7 +166,8 @@ class ReasoningStreamTests(unittest.TestCase):
         rendered = "\n".join(render_graph(graph))
         self.assertIn("[ОЧЕРЕДЬ]", rendered)
         self.assertIn("проверка: НЕТ ЗАПИСИ", rendered)
-\n    def test_trace_provenance_is_opt_in(self):
+
+    def test_trace_provenance_is_opt_in(self):
         task = SimpleNamespace(task_id="task-x", status=SimpleNamespace(value="succeeded"), task_type="reasoning.v0")
         trace = SimpleNamespace(task=task, events=(), graphs=())
         provenance = SimpleNamespace(
