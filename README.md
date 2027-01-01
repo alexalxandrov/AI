@@ -48,6 +48,22 @@
 
 Форматы, грамматики, ограничения и статусы реализации описаны в docs/MATH_SYMBOLIC_BASELINE.md, docs/SIMPLE_EQUATIONS_V0.md и docs/PROPOSITIONAL_LOGIC_V0.md. Дедукция и графовый поиск добавляются отдельными проверяемыми этапами.
 
+## Agent Factory v0
+
+Agent Factory builds immutable declarative agent candidates from existing verified capabilities. It does not generate or execute candidate code. Candidate lifecycle: draft → validation → tests → tested → explicit approval → active; rejected/blocked states and rollback are durable. Every lifecycle event has provenance.
+
+    python main.py agents create examples/agent-spec.json
+    python main.py agents validate <candidate_id>
+    python main.py agents approve <candidate_id> --approved-by "<reviewer>" --note "Проверено"
+    python main.py agents activate <candidate_id> --activated-by "<operator>"
+    python main.py agents list
+    python main.py agents prepare arithmetic-helper inputs.json operations.json
+    python main.py reason request.json
+    python main.py agents check-output arithmetic-helper output.json
+    python main.py agents rollback arithmetic-helper --target-version 0.1.0 --rolled-back-by "<operator>"
+
+The six fixed regression suites cover exact math, equations, propositional logic, Horn deduction, graph search and integrated reasoning. Agent input/output contracts and operation budgets are enforced when preparing a typed request. Skill references require an active registry entry with matching version and SHA-256. Declared capability scopes are audit metadata only; they do not grant OS permissions. Memory policy is declarative only. See docs/AGENT_FACTORY_V0.md.
+
 ## Интерфейс
 
 Первый интерфейс — русский TUI: белый текст на чёрном фоне. Планируемые режимы: Stream, Graph, Task, Verify, Provenance, Desktop, Skills и Agents.
