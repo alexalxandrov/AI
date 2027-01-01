@@ -1,0 +1,673 @@
+{
+  "benchmark_id": "origin.graph_path_search.v0",
+  "format_version": "1.0.0",
+  "suite_version": "0.1.0",
+  "resource_limits": {
+    "max_nodes": 4096,
+    "max_edges": 16384,
+    "max_expansions": 65536
+  },
+  "cases": [
+    {
+      "case_id": "bfs-shortest-directed",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "edges": [
+          {
+            "edge_id": "ab",
+            "source": "a",
+            "target": "b",
+            "weight": null
+          },
+          {
+            "edge_id": "bd",
+            "source": "b",
+            "target": "d",
+            "weight": null
+          },
+          {
+            "edge_id": "ac",
+            "source": "a",
+            "target": "c",
+            "weight": null
+          },
+          {
+            "edge_id": "cd",
+            "source": "c",
+            "target": "d",
+            "weight": null
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "d",
+      "expected": {
+        "found": true,
+        "path": [
+          "a",
+          "b",
+          "d"
+        ],
+        "total_cost": 2
+      }
+    },
+    {
+      "case_id": "bfs-unweighted-undirected",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b",
+          "c"
+        ],
+        "edges": [
+          {
+            "edge_id": "ab",
+            "source": "a",
+            "target": "b",
+            "weight": null
+          },
+          {
+            "edge_id": "bc",
+            "source": "b",
+            "target": "c",
+            "weight": null
+          }
+        ],
+        "directed": false
+      },
+      "source": "c",
+      "target": "a",
+      "expected": {
+        "found": true,
+        "path": [
+          "c",
+          "b",
+          "a"
+        ],
+        "total_cost": 2
+      }
+    },
+    {
+      "case_id": "dijkstra-cheaper-longer-route",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "s",
+          "a",
+          "b",
+          "t"
+        ],
+        "edges": [
+          {
+            "edge_id": "sa",
+            "source": "s",
+            "target": "a",
+            "weight": 9
+          },
+          {
+            "edge_id": "st",
+            "source": "s",
+            "target": "t",
+            "weight": 20
+          },
+          {
+            "edge_id": "sb",
+            "source": "s",
+            "target": "b",
+            "weight": 2
+          },
+          {
+            "edge_id": "ba",
+            "source": "b",
+            "target": "a",
+            "weight": 2
+          },
+          {
+            "edge_id": "at",
+            "source": "a",
+            "target": "t",
+            "weight": 2
+          }
+        ],
+        "directed": true
+      },
+      "source": "s",
+      "target": "t",
+      "expected": {
+        "found": true,
+        "path": [
+          "s",
+          "b",
+          "a",
+          "t"
+        ],
+        "total_cost": 6
+      }
+    },
+    {
+      "case_id": "weighted-equal-cost-lexical-tie",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "s",
+          "a",
+          "b",
+          "t"
+        ],
+        "edges": [
+          {
+            "edge_id": "sa",
+            "source": "s",
+            "target": "a",
+            "weight": 1
+          },
+          {
+            "edge_id": "at",
+            "source": "a",
+            "target": "t",
+            "weight": 1
+          },
+          {
+            "edge_id": "sb",
+            "source": "s",
+            "target": "b",
+            "weight": 1
+          },
+          {
+            "edge_id": "bt",
+            "source": "b",
+            "target": "t",
+            "weight": 1
+          }
+        ],
+        "directed": true
+      },
+      "source": "s",
+      "target": "t",
+      "expected": {
+        "found": true,
+        "path": [
+          "s",
+          "a",
+          "t"
+        ],
+        "total_cost": 2
+      }
+    },
+    {
+      "case_id": "parallel-edges-choose-lowest",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b"
+        ],
+        "edges": [
+          {
+            "edge_id": "z",
+            "source": "a",
+            "target": "b",
+            "weight": 8
+          },
+          {
+            "edge_id": "a",
+            "source": "a",
+            "target": "b",
+            "weight": 3
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "b",
+      "expected": {
+        "found": true,
+        "path": [
+          "a",
+          "b"
+        ],
+        "total_cost": 3
+      }
+    },
+    {
+      "case_id": "zero-weight-edge",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b",
+          "c"
+        ],
+        "edges": [
+          {
+            "edge_id": "ab",
+            "source": "a",
+            "target": "b",
+            "weight": 0
+          },
+          {
+            "edge_id": "bc",
+            "source": "b",
+            "target": "c",
+            "weight": 2
+          },
+          {
+            "edge_id": "ac",
+            "source": "a",
+            "target": "c",
+            "weight": 5
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "c",
+      "expected": {
+        "found": true,
+        "path": [
+          "a",
+          "b",
+          "c"
+        ],
+        "total_cost": 2
+      }
+    },
+    {
+      "case_id": "unreachable-directed",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b",
+          "c"
+        ],
+        "edges": [
+          {
+            "edge_id": "ab",
+            "source": "a",
+            "target": "b",
+            "weight": null
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "c",
+      "expected": {
+        "found": false
+      }
+    },
+    {
+      "case_id": "source-equals-target",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b"
+        ],
+        "edges": [
+          {
+            "edge_id": "ab",
+            "source": "a",
+            "target": "b",
+            "weight": null
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "a",
+      "expected": {
+        "found": true,
+        "path": [
+          "a"
+        ],
+        "total_cost": 0
+      }
+    },
+    {
+      "case_id": "cycle-no-infinite-loop",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "edges": [
+          {
+            "edge_id": "ab",
+            "source": "a",
+            "target": "b",
+            "weight": 1
+          },
+          {
+            "edge_id": "bc",
+            "source": "b",
+            "target": "c",
+            "weight": 1
+          },
+          {
+            "edge_id": "ca",
+            "source": "c",
+            "target": "a",
+            "weight": 1
+          },
+          {
+            "edge_id": "cd",
+            "source": "c",
+            "target": "d",
+            "weight": 1
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "d",
+      "expected": {
+        "found": true,
+        "path": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "total_cost": 3
+      }
+    },
+    {
+      "case_id": "undirected-weighted",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b",
+          "c"
+        ],
+        "edges": [
+          {
+            "edge_id": "ab",
+            "source": "a",
+            "target": "b",
+            "weight": 4
+          },
+          {
+            "edge_id": "bc",
+            "source": "b",
+            "target": "c",
+            "weight": 1
+          },
+          {
+            "edge_id": "ac",
+            "source": "a",
+            "target": "c",
+            "weight": 9
+          }
+        ],
+        "directed": false
+      },
+      "source": "c",
+      "target": "a",
+      "expected": {
+        "found": true,
+        "path": [
+          "c",
+          "b",
+          "a"
+        ],
+        "total_cost": 5
+      }
+    },
+    {
+      "case_id": "weighted-unreachable",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b",
+          "c"
+        ],
+        "edges": [
+          {
+            "edge_id": "ab",
+            "source": "a",
+            "target": "b",
+            "weight": 0
+          }
+        ],
+        "directed": true
+      },
+      "source": "c",
+      "target": "a",
+      "expected": {
+        "found": false
+      }
+    },
+    {
+      "case_id": "tie-edge-id",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "a",
+          "b"
+        ],
+        "edges": [
+          {
+            "edge_id": "z_edge",
+            "source": "a",
+            "target": "b",
+            "weight": 1
+          },
+          {
+            "edge_id": "a_edge",
+            "source": "a",
+            "target": "b",
+            "weight": 1
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "b",
+      "expected": {
+        "found": true,
+        "path": [
+          "a",
+          "b"
+        ],
+        "total_cost": 1
+      }
+    },
+    {
+      "case_id": "empty-graph-single-node",
+      "kind": "path",
+      "input": {
+        "nodes": [
+          "solo"
+        ],
+        "edges": [],
+        "directed": true
+      },
+      "source": "solo",
+      "target": "solo",
+      "expected": {
+        "found": true,
+        "path": [
+          "solo"
+        ],
+        "total_cost": 0
+      }
+    },
+    {
+      "case_id": "invalid-duplicate-node",
+      "kind": "invalid_graph",
+      "input": {
+        "nodes": [
+          "a",
+          "a"
+        ],
+        "edges": [],
+        "directed": true
+      },
+      "source": "a",
+      "target": "a",
+      "expected_error": "GraphSearchSyntaxError"
+    },
+    {
+      "case_id": "invalid-unknown-endpoint",
+      "kind": "invalid_graph",
+      "input": {
+        "nodes": [
+          "a"
+        ],
+        "edges": [
+          {
+            "edge_id": "e",
+            "source": "a",
+            "target": "b",
+            "weight": null
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "a",
+      "expected_error": "GraphSearchSyntaxError"
+    },
+    {
+      "case_id": "invalid-mixed-weights",
+      "kind": "invalid_graph",
+      "input": {
+        "nodes": [
+          "a",
+          "b",
+          "c"
+        ],
+        "edges": [
+          {
+            "edge_id": "e1",
+            "source": "a",
+            "target": "b",
+            "weight": null
+          },
+          {
+            "edge_id": "e2",
+            "source": "b",
+            "target": "c",
+            "weight": 2
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "c",
+      "expected_error": "GraphSearchSyntaxError"
+    },
+    {
+      "case_id": "invalid-negative-weight",
+      "kind": "invalid_graph",
+      "input": {
+        "nodes": [
+          "a",
+          "b"
+        ],
+        "edges": [
+          {
+            "edge_id": "e",
+            "source": "a",
+            "target": "b",
+            "weight": -1
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "b",
+      "expected_error": "GraphSearchSyntaxError"
+    },
+    {
+      "case_id": "limit-node-count",
+      "kind": "resource_graph",
+      "input": {
+        "nodes": [
+          "a",
+          "b"
+        ],
+        "edges": [],
+        "directed": true
+      },
+      "source": "a",
+      "target": "b",
+      "limits_override": {
+        "max_nodes": 1
+      },
+      "expected_error": "GraphSearchLimitError"
+    },
+    {
+      "case_id": "limit-edge-count",
+      "kind": "resource_graph",
+      "input": {
+        "nodes": [
+          "a",
+          "b"
+        ],
+        "edges": [
+          {
+            "edge_id": "e",
+            "source": "a",
+            "target": "b",
+            "weight": null
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "b",
+      "limits_override": {
+        "max_edges": 0
+      },
+      "expected_error": "GraphSearchLimitError"
+    },
+    {
+      "case_id": "limit-expansions",
+      "kind": "resource_graph",
+      "input": {
+        "nodes": [
+          "a",
+          "b",
+          "c"
+        ],
+        "edges": [
+          {
+            "edge_id": "ab",
+            "source": "a",
+            "target": "b",
+            "weight": null
+          },
+          {
+            "edge_id": "bc",
+            "source": "b",
+            "target": "c",
+            "weight": null
+          }
+        ],
+        "directed": true
+      },
+      "source": "a",
+      "target": "c",
+      "limits_override": {
+        "max_expansions": 1
+      },
+      "expected_error": "GraphSearchLimitError"
+    }
+  ]
+}
