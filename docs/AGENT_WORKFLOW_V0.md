@@ -28,6 +28,11 @@ python main.py agents coordinate workflow.json
 - `operations` — типизированные операции, разрешённые спецификацией агента.
 - `output_bindings` — декларативное сопоставление результата операций с output contract агента.
 - `depends_on` — необязательный список непосредственных зависимостей.
+- `role` — `executor` (по умолчанию) или `verifier`.
+- `requires_verification` — для executor шага включает обязательный независимый verifier gate (по умолчанию false).
+- `verifies` — для verifier шага указывает ID executor шага, который проверяется.
+
+Если executor задаёт `requires_verification: true`, план обязан содержать ровно один verifier step с `verifies` на этот executor. Верификатор обязан зависеть от целевого шага, иметь другой agent identity и непересекающийся набор capabilities. Любой downstream шаг, использующий обязательный target, обязан зависеть и от verifier step. Один только output contract check AgentRuntime не считается независимой проверкой.
 
 ### Передача результата
 
@@ -41,6 +46,20 @@ python main.py agents coordinate workflow.json
 ```
 
 Ссылка допустима только на шаг, явно указанный в `depends_on`. `path` проходит по ключам объектов и индексам массивов. Ссылки разрешаются только после успешного завершения зависимости. Отсутствующий путь, неизвестная зависимость или цикл блокируют workflow.
+
+Для метаданных завершённого шага доступен зарезервированный путь `["$meta", "output_sha256"]` (также доступны `agent_id`, `agent_version`, `candidate_id`, `spec_sha256`, `execution_id`, `task_id` и `capability_ids`). Например, verifier передаёт в собственную capability точный hash проверяемого результата.
+
+### Независимая проверка
+
+Verifier output обязан содержать:
+- `verdict`: `passed`, `failed` или `inconclusive`;
+- `checked_output_sha256`: hash target output, совпадающий с durable metadata;
+- `evidence`: непустое объяснение/доказательство;
+- `method_id`: идентификатор независимого метода.
+
+Координатор сохраняет отдельную `VerificationRecord` с `independent=true`, verifier identity/version, checked artifact hash, verdict, evidence и provenance. `verification_independent=true` появляется у target только после `passed`. `failed`, `inconclusive`, неверный hash или отсутствие evidence блокируют workflow и downstream шаги.
+
+Первая независимая capability: `math.verify_rational` — отдельный `fractions.Fraction` oracle для сверки заявленного numerator/denominator с выражением.
 
 ## Порядок и ограничения
 
@@ -73,27 +92,38 @@ python main.py agents coordinate workflow.json
     {
       "step_id": "verify",
       "agent_id": "math-verifier",
+      "role": "verifier",
+      "verifies": "solve",
       "depends_on": ["solve"],
       "inputs": {
-        "candidate": {
-          "$workflow_ref": "solve",
-          "path": ["value"]
-        }
+        "expression": "2+2",
+        "numerator": {"$workflow_ref": "solve", "path": ["numerator"]},
+        "denominator": {"$workflow_ref": "solve", "path": ["denominator"]},
+        "output_sha256": {"$workflow_ref": "solve", "path": ["$meta", "output_sha256"]}
       },
       "operations": [
         {
-          "node_id": "check",
-          "capability": "logic.propositional",
-          "arguments": {"formula": "P -> P"}
+          "node_id": "verify_rational",
+          "capability": "math.verify_rational",
+          "arguments": {
+            "expression": {"$input": "expression"},
+            "numerator": {"$input": "numerator"},
+            "denominator": {"$input": "denominator"},
+            "output_sha256": {"$input": "output_sha256"}
+          }
         }
       ],
       "output_bindings": {
-        "valid": {"$ref": "check", "path": ["valid"]}
+        "verdict": {"$ref": "verify_rational", "path": ["verdict"]},
+        "checked_output_sha256": {"$ref": "verify_rational", "path": ["checked_output_sha256"]},
+        "evidence": {"$ref": "verify_rational", "path": ["evidence"]},
+        "method_id": {"$ref": "verify_rational", "path": ["method_id"]}
       }
     },
     {
       "step_id": "solve",
       "agent_id": "math-specialist",
+      "requires_verification": true,
       "inputs": {"expression": "2+2"},
       "operations": [
         {
@@ -103,7 +133,8 @@ python main.py agents coordinate workflow.json
         }
       ],
       "output_bindings": {
-        "value": {"$ref": "calculate", "path": ["canonical"]}
+        "numerator": {"$ref": "calculate", "path": ["numerator"]},
+        "denominator": {"$ref": "calculate", "path": ["denominator"]}
       }
     }
   ]
