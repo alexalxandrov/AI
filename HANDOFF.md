@@ -51,7 +51,7 @@ PR #2–#13 включены в main через merge PR #13: `a30c33a8a5077e61d
 
 PR #14 Reasoning Stream TUI v0 затем слит в main: merge commit `a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323`. Финальный PR #14 matrix run `53138264567` — success на Python 3.11–3.14; 321 тест на Python 3.14. Изменения PR #14 входят в main.
 
-Текущая разработка: Agent Factory v0 в ветке `agent/gpt6/agent-factory-v0-main`, основанной на merge commit PR #14. Эта работа ещё не в main. Сначала проверь фактический HEAD и CI этой ветки/PR. Спецификация: `docs/AGENT_FACTORY_V0.md`. После Agent Factory следующим этапом записан Agent Runtime v0 — исполнение активных декларативных агентов поверх ReasoningEngine с contract/budget gates.
+Agent Factory v0 (PR #15) реализован в ветке `agent/gpt6/agent-factory-v0-main`, основанной на merge commit PR #14. Финальный code HEAD `3292112ae51c3fbae19f5ff8c5f351925534db553ae0465bab887c632a148af9`; CI run `53140669982` passed Python 3.11–3.14, 344 tests on Python 3.14 and setup/doctor/platform/TUI smoke across all jobs. PR #15 is open and not merged; changes are not in main. Specification: `docs/AGENT_FACTORY_V0.md`. Next: Agent Runtime v0 (PR #16) — execute active declarative agents via ReasoningEngine with contract/budget gates.
 
 ## Готовое сообщение для продолжения
 «Продолжай ORIGIN по HANDOFF.md. Сначала изучи AGENTS.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md; проверь актуальный Git HEAD. Выполни одну приоритетную задачу, не повторяя уже сделанное. Обнови состояние, журнал, решения и тесты. Не заявляй о проверках, которые не запускал».
