@@ -60,6 +60,23 @@ from .logic import (
     parse_formula,
     solve_propositional_logic,
 )
+from .graph import (
+    Edge,
+    Graph,
+    GraphSearchError,
+    GraphSearchLimitError,
+    GraphSearchLimits,
+    GraphSearchMetrics,
+    GraphSearchSyntaxError,
+    PathResult,
+    search_path,
+)
+from .graph_audit import (
+    AuditedPath,
+    GraphSearchAuditError,
+    search_path_audited,
+    verify_path_result,
+)
 from .logic_audit import (
     AuditedLogicResult,
     LogicAuditError,
@@ -82,6 +99,16 @@ from .rational import Rational, RationalError
 
 __all__ = [
     "Atom",
+    "AuditedPath",
+    "Edge",
+    "Graph",
+    "GraphSearchAuditError",
+    "GraphSearchError",
+    "GraphSearchLimitError",
+    "GraphSearchLimits",
+    "GraphSearchMetrics",
+    "GraphSearchSyntaxError",
+    "PathResult",
     "AuditedDeduction",
     "AuditedEquationSolution",
     "AuditedEvaluation",
@@ -143,6 +170,9 @@ __all__ = [
     "parse_expression",
     "parse_formula",
     "parse_linear_equation",
+    "search_path",
+    "search_path_audited",
+    "verify_path_result",
     "solve_equation_audited",
     "solve_linear_equation",
     "solve_logic_audited",
