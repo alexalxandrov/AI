@@ -448,3 +448,11 @@
 - Проверяются неизменность набора durable evidence IDs, отсутствие дубликатов evidence и сохранение branch terminal statuses после restart/replay.
 - Добавлен negative test: contradictory terminal verifier events для одного executor target должны fail-closed.
 - Эти новые тесты ещё не запускались в CI; статус — implementation pending CI.
+
+
+## 2027-01-01 — P0 partial reconciliation and artifact integrity (implementation pending CI)
+
+- Предыдущий commit \`d1de17881a16ce8bc0b53f69ed01e9abd2a0b6e68fa96a1ee4b53d2b4e49f085\` подтверждён CI #53207931712: Python 3.11–3.14, unit tests, bootstrap, diagnostics, platform detection и TUI smoke — success.
+- Добавлена проверка совпадения SHA-256 сохранённого executor output с фактическим JSON artifact перед записью graph/Horn branch evidence.
+- Добавлены integration/negative tests: missing verifier provenance, tampered graph artifact hash, malformed Horn trace, fault injection после частичной graph reconciliation и retry без дублирования evidence.
+- Новый код и тесты ещё не запускались CI; статус — implementation pending CI. Следом проверить budgets/limit exhaustion и failure/cancellation recovery.

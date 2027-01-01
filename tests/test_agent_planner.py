@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -630,6 +632,132 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     }
                     self.assertEqual(matched_values, {True, False})
                     self.assertTrue(all(event.provenance_ids for event in evidence_events))
+
+    def _run_algorithmic_recipe(self, task_type, suffix):
+        scenario = next(item for item in self.SCENARIOS if item[0] == task_type)
+        _, inputs, executor_capability, verifier_capability = scenario
+        self.activate(recipe_agent_spec(
+            f"{task_type}-{suffix}-executor", executor_capability, task_type,
+        ))
+        self.activate(recipe_agent_spec(
+            f"{task_type}-{suffix}-verifier", verifier_capability, task_type, verifier=True,
+        ))
+        proposal = self.planner.propose({
+            "request_id": f"{suffix}-{task_type}-001",
+            "task_type": task_type,
+            "title": f"Fault-injection: {task_type}",
+            "inputs": inputs,
+        })
+        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+        self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        result = self.planner.execute_approved(proposal.proposal_id)
+        self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+        executor = next(step for step in result.steps if step.step_id == "reason")
+        return proposal.plan["workflow_id"], executor.task_id
+
+    @staticmethod
+    def _replace_event_payload(store, event, payload):
+        from dataclasses import replace
+        with store.transaction():
+            store._connection.execute(
+                "UPDATE events SET record_json = ? WHERE event_id = ?",
+                (replace(event, payload=payload).to_json(), event.event_id),
+            )
+
+    def test_reconciliation_rejects_missing_verifier_provenance(self):
+        workflow_id = "missing-verifier-provenance"
+        self._publish_reconciliation_fixture(workflow_id)
+        with self.assertRaisesRegex(AgentWorkflowError, "no independent verifier provenance"):
+            self.planner.coordinator._reconcile_workflow_hypotheses(
+                workflow_id, on_event=None,
+            )
+
+    def test_algorithmic_reconciliation_rejects_artifact_hash_and_malformed_trace(self):
+        cases = (
+            ("graph_path", "route_trace", "hash"),
+            ("horn_deduction", "rule_match_trace", "shape"),
+        )
+        for task_type, trace_key, corruption in cases:
+            with self.subTest(task_type=task_type, corruption=corruption):
+                workflow_id, task_id = self._run_algorithmic_recipe(
+                    task_type, f"tamper-{corruption}",
+                )
+                executor_event = next(
+                    event for event in self.store.list_events(correlation_id=workflow_id)
+                    if event.event_type == "agent.workflow_step_completed"
+                    and event.payload.get("role") == "executor"
+                )
+                output = dict(executor_event.payload["output"])
+                artifact = dict(output["result"])
+                trace = [dict(item) for item in artifact[trace_key]]
+                if corruption == "hash":
+                    trace[0]["sequence"] = 999
+                    artifact[trace_key] = trace
+                    output["result"] = artifact
+                    payload = dict(executor_event.payload)
+                    payload["output"] = output
+                    self._replace_event_payload(self.store, executor_event, payload)
+                    with self.assertRaisesRegex(AgentWorkflowError, "does not match executor output SHA-256"):
+                        self.planner.coordinator._reconcile_workflow_hypotheses(
+                            workflow_id, on_event=None,
+                        )
+                else:
+                    trace[0]["matched"] = "not-a-boolean"
+                    artifact[trace_key] = trace
+                    output["result"] = artifact
+                    output_hash = hashlib.sha256(json.dumps(
+                        output, ensure_ascii=False, sort_keys=True,
+                        separators=(",", ":"), allow_nan=False,
+                    ).encode("utf-8")).hexdigest()
+                    payload = dict(executor_event.payload)
+                    payload["output"] = output
+                    payload["output_sha256"] = output_hash
+                    self._replace_event_payload(self.store, executor_event, payload)
+                    verifier_event = next(
+                        event for event in self.store.list_events(correlation_id=workflow_id)
+                        if event.event_type == "agent.workflow_verification_completed"
+                    )
+                    verifier_payload = dict(verifier_event.payload)
+                    verifier_payload["checked_output_sha256"] = output_hash
+                    self._replace_event_payload(self.store, verifier_event, verifier_payload)
+                    with self.assertRaisesRegex(AgentWorkflowError, "matched flag is malformed"):
+                        self.planner.coordinator._reconcile_workflow_hypotheses(
+                            workflow_id, on_event=None,
+                        )
+
+    def test_partial_algorithmic_reconciliation_is_idempotent_after_retry(self):
+        workflow_id, task_id = self._run_algorithmic_recipe("graph_path", "partial-replay")
+        evidence_kind = "graph_route_decision"
+        before = [
+            event.payload["evidence_id"] for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == evidence_kind
+        ]
+        self.assertTrue(before)
+        original = HypothesisManager.record_branch_evidence
+        calls = {"count": 0}
+
+        def fail_after_first_record(manager, *args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise RuntimeError("injected failure during partial reconciliation")
+            return original(manager, *args, **kwargs)
+
+        with patch.object(HypothesisManager, "record_branch_evidence", fail_after_first_record):
+            with self.assertRaisesRegex(RuntimeError, "injected failure"):
+                self.planner.coordinator._reconcile_workflow_hypotheses(
+                    workflow_id, on_event=None,
+                )
+        self.planner.coordinator._reconcile_workflow_hypotheses(
+            workflow_id, on_event=None,
+        )
+        after = [
+            event.payload["evidence_id"] for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == evidence_kind
+        ]
+        self.assertEqual(sorted(after), sorted(before))
+        self.assertEqual(len(after), len(set(after)))
 
     def test_graph_horn_branch_evidence_survives_sqlite_reopen_and_replay(self):
         database_path = self.root / "origin-replay.sqlite3"

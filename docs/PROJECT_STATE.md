@@ -140,3 +140,11 @@ PR #40 добавил append-only evidence для каждой сохранён�
 - Исправлен порядок чтения durable verifier verdict перед проверкой verification_status; negative fixtures используют SQLite event row API и штатные deterministic hypothesis/branch IDs.
 - Следующий инкремент добавляет SQLite close/reopen/reconciliation для graph/Horn evidence и fail-closed contradictory terminal verifier history; до отдельного CI эти изменения не считаются проверенными.
 - Оставшиеся P0 проверки: fault injection посреди reconciliation, missing provenance, malformed trace/artifact hashes, budgets/limit exhaustion, failure/cancellation recovery.
+
+
+## P0 hardening — durable graph/Horn recovery (2027-01-01)
+
+- Commit \`d1de17881a16ce8bc0b53f69ed01e9abd2a0b6e68fa96a1ee4b53d2b4e49f085\` прошёл CI #53207931712 на Python 3.11–3.14, включая unit tests/bootstrap/diagnostics/platform/TUI smoke.
+- Подтверждены SQLite close/reopen, integrity/FK checks, повторная reconciliation без новых evidence IDs и fail-closed contradictory verifier history.
+- Следующий implementation increment усиливает проверку artifact SHA-256 и тестирует partial reconciliation retry, missing verifier provenance и malformed graph/Horn traces; CI ещё ожидается.
+- P0 остаётся открытым: budgets/limit exhaustion, failure/cancellation recovery и полный fault-injection coverage не закрыты.

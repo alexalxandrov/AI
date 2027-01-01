@@ -85,4 +85,17 @@ CI #53206710727 выявил:
 - двойная reconciliation после restart без новых evidence IDs/дубликатов и без изменения branch statuses;
 - fail-closed test на contradictory terminal verifier events.
 
-После зелёного CI продолжить оставшиеся acceptance criteria: fault injection при частичной reconciliation, missing verifier provenance, malformed graph/Horn trace payloads и artifact hashes, budgets/limit exhaustion, failure/cancellation recovery. Не закрывать P0 до полного покрытия.
+Следующий инкремент добавляет fault injection при частичной graph reconciliation с повторным запуском без дублирования evidence, negative test на missing verifier provenance, проверку output SHA-256 против сохранённого executor artifact и malformed Horn trace payload. После CI продолжить отдельные проверки budgets/limit exhaustion и failure/cancellation recovery. Не закрывать P0 до полного покрытия.
+
+
+### P0 hardening — partial reconciliation and artifact integrity (2027-01-01)
+
+Предыдущий commit \`d1de17881a16ce8bc0b53f69ed01e9abd2a0b6e68fa96a1ee4b53d2b4e49f085\` прошёл CI #53207931712 на Python 3.11–3.14.
+
+Новый инкремент:
+- reconciliation сверяет SHA-256 executor output с фактическим сохранённым output перед записью graph/Horn evidence;
+- fault injection после частичной записи graph evidence проверяет безопасный retry без новых evidence IDs;
+- missing verifier provenance обязан останавливать reconciliation;
+- повреждённый graph artifact hash и malformed Horn match trace обязаны fail-closed.
+
+До CI эти изменения считаются implementation pending CI. Следующий этап — budgets/limit exhaustion и failure/cancellation recovery.

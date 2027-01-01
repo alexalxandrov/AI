@@ -629,6 +629,12 @@ class AgentCoordinator:
             or not re.fullmatch(r"[0-9a-f]{64}", artifact_hash)
         ):
             raise AgentWorkflowError(f"{family} branch evidence is missing executor identity or output hash.")
+        output = step_event.payload.get("output")
+        if not isinstance(output, Mapping) or _digest(output) != artifact_hash:
+            raise AgentWorkflowError(
+                f"{family} branch evidence artifact does not match executor output SHA-256; "
+                "workflow stopped fail-closed."
+            )
         execution_parents = [
             item.provenance_id for item in self.store.list_provenance(
                 subject_type="agent_execution", subject_id=execution_id,
