@@ -425,6 +425,137 @@ class AgentCoordinator:
             error=payload.get("error"),
         )
 
+    def _persist_verification(
+        self,
+        workflow_id: str,
+        plan_sha256: str,
+        verifier_step: Mapping[str, Any],
+        target_step: Mapping[str, Any],
+        verifier_pin: Mapping[str, Any],
+        target_metadata: Mapping[str, Any],
+        verifier_result: AgentExecutionResult,
+        verifier_output: Mapping[str, Any],
+        *,
+        on_event: Callable[[StreamEvent], None] | None,
+    ) -> tuple[str, VerificationStatus]:
+        verdict = verifier_output.get("verdict")
+        checked_hash = verifier_output.get("checked_output_sha256")
+        evidence = verifier_output.get("evidence")
+        method_id = verifier_output.get("method_id")
+        if verdict not in {"passed", "failed", "inconclusive"}:
+            raise AgentWorkflowError("Verifier output verdict must be passed, failed or inconclusive.")
+        if checked_hash != target_metadata.get("output_sha256"):
+            raise AgentWorkflowError("Verifier checked_output_sha256 does not match the target artifact.")
+        if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 4096:
+            raise AgentWorkflowError("Verifier evidence must be a non-empty string of at most 4096 characters.")
+        if not isinstance(method_id, str) or not method_id.strip() or len(method_id) > 128:
+            raise AgentWorkflowError("Verifier method_id must be a non-empty string of at most 128 characters.")
+
+        status = {
+            "passed": VerificationStatus.PASSED,
+            "failed": VerificationStatus.FAILED,
+            "inconclusive": VerificationStatus.INCONCLUSIVE,
+        }[verdict]
+        target_step_id = target_step["step_id"]
+        target_subject_id = _stable_id("step_subject", f"{workflow_id}:{target_step_id}")
+        verification_id = _stable_id("verification", f"{workflow_id}:{target_step_id}")
+        verifier_output_sha256 = _digest(verifier_output)
+        target_provenance = self.store.list_provenance(
+            subject_type="agent_workflow_step", subject_id=target_subject_id,
+        )
+        verifier_provenance = self.store.list_provenance(
+            subject_type="agent_execution", subject_id=verifier_result.execution_id,
+        )
+        parent_ids = []
+        if target_provenance:
+            parent_ids.append(target_provenance[-1].provenance_id)
+        if verifier_provenance:
+            parent_ids.append(verifier_provenance[-1].provenance_id)
+        provenance = ProvenanceRecord(
+            subject_type="agent_workflow_verification",
+            subject_id=_stable_id("verification_subject", f"{workflow_id}:{target_step_id}"),
+            origin_type=ProvenanceType.DERIVED_VALUE,
+            source=f"workflow_step:{workflow_id}:{target_step_id}",
+            provenance_id=_stable_id("verification_provenance", f"{workflow_id}:{target_step_id}"),
+            method="AgentCoordinator.verify",
+            method_version=AGENT_COORDINATOR_VERSION,
+            parent_ids=tuple(parent_ids),
+            artifact_sha256=verifier_output_sha256,
+            details={
+                "workflow_id": workflow_id,
+                "plan_sha256": plan_sha256,
+                "target_step_id": target_step_id,
+                "target_output_sha256": checked_hash,
+                "verifier_step_id": verifier_step["step_id"],
+                "verifier_agent_id": verifier_step["agent_id"],
+                "verifier_agent_version": verifier_pin["version"],
+                "method_id": method_id,
+                "verdict": verdict,
+            },
+            created_at=_now(),
+        )
+        verification = VerificationRecord(
+            subject_type="agent_workflow_step",
+            subject_id=target_subject_id,
+            verifier=f"{verifier_step['agent_id']}@{verifier_pin['version']}",
+            method=method_id,
+            verification_id=verification_id,
+            status=status,
+            task_id=verifier_result.task_id,
+            independent=True,
+            evidence=(
+                f"target_output_sha256:{checked_hash}",
+                f"verifier_output_sha256:{verifier_output_sha256}",
+                evidence,
+            ),
+            details={
+                "workflow_id": workflow_id,
+                "target_step_id": target_step_id,
+                "target_agent_id": target_step["agent_id"],
+                "target_agent_version": target_metadata["agent_version"],
+                "target_execution_id": target_metadata["execution_id"],
+                "verifier_step_id": verifier_step["step_id"],
+                "verifier_agent_id": verifier_step["agent_id"],
+                "verifier_agent_version": verifier_pin["version"],
+                "method_id": method_id,
+                "verdict": verdict,
+                "checked_output_sha256": checked_hash,
+            },
+            checked_at=_now(),
+        )
+        event_type = {
+            "passed": "agent.workflow_verification_completed",
+            "failed": "agent.workflow_verification_failed",
+            "inconclusive": "agent.workflow_verification_inconclusive",
+        }[verdict]
+        self._publish(
+            workflow_id, event_type, target_step_id,
+            f"Независимая проверка {target_step_id}: {verdict} ({verifier_step['agent_id']}).",
+            {
+                "workflow_id": workflow_id,
+                "plan_sha256": plan_sha256,
+                "target_step_id": target_step_id,
+                "verifier_step_id": verifier_step["step_id"],
+                "verifier_agent_id": verifier_step["agent_id"],
+                "verifier_agent_version": verifier_pin["version"],
+                "verdict": verdict,
+                "verification_status": status.value,
+                "independent": True,
+                "checked_output_sha256": checked_hash,
+                "verifier_output_sha256": verifier_output_sha256,
+                "method_id": method_id,
+                "evidence": evidence,
+                "verification_id": verification_id,
+                "target_execution_id": target_metadata["execution_id"],
+                "verifier_execution_id": verifier_result.execution_id,
+            },
+            task_id=verifier_result.task_id,
+            provenance=provenance,
+            verification=verification,
+            on_event=on_event,
+        )
+        return verdict, status
+
     def _restore_terminal(
         self, workflow_id: str, plan_sha256: str, events: tuple[EventRecord, ...],
         terminal: EventRecord,
