@@ -10,7 +10,7 @@ import json
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
 from threading import RLock
@@ -19,7 +19,9 @@ from typing import Any, Callable
 from uuid import NAMESPACE_URL, uuid5
 
 from ..core.events import DurableEventBus
-from ..core.models import EventRecord, ProvenanceRecord, ProvenanceType
+from ..core.models import (
+    EventRecord, ProvenanceRecord, ProvenanceType, VerificationRecord, VerificationStatus,
+)
 from ..core.reasoning import StreamEvent
 from ..core.storage import SQLiteStore
 from .factory import AgentFactory, AgentFactoryError
@@ -170,6 +172,13 @@ def _validate_references(value: Any, *, step_id: str, dependencies: set[str]) ->
                     isinstance(part, bool) or not isinstance(part, int) or part < 0
                 ):
                     raise AgentWorkflowError("Workflow reference path items must be object keys or non-negative indexes.")
+            if path and path[0] == "$meta":
+                allowed_meta = {
+                    "output_sha256", "agent_id", "agent_version", "candidate_id",
+                    "spec_sha256", "execution_id", "task_id", "capability_ids",
+                }
+                if len(path) != 2 or path[1] not in allowed_meta:
+                    raise AgentWorkflowError("Workflow $meta references require one supported metadata key.")
             return
         for item in value.values():
             _validate_references(item, step_id=step_id, dependencies=dependencies)
@@ -178,7 +187,11 @@ def _validate_references(value: Any, *, step_id: str, dependencies: set[str]) ->
             _validate_references(item, step_id=step_id, dependencies=dependencies)
 
 
-def _resolve_references(value: Any, outputs: Mapping[str, Mapping[str, Any]]) -> Any:
+def _resolve_references(
+    value: Any,
+    outputs: Mapping[str, Mapping[str, Any]],
+    metadata: Mapping[str, Mapping[str, Any]],
+) -> Any:
     if isinstance(value, Mapping):
         if "$workflow_ref" in value:
             reference = value["$workflow_ref"]
@@ -186,8 +199,15 @@ def _resolve_references(value: Any, outputs: Mapping[str, Mapping[str, Any]]) ->
                 raise AgentWorkflowError(
                     f"Workflow dependency {reference!r} has no completed output to pass downstream."
                 )
-            current: Any = outputs[reference]
-            for part in value["path"]:
+            path = value["path"]
+            if path and path[0] == "$meta":
+                if reference not in metadata:
+                    raise AgentWorkflowError(f"Workflow metadata for dependency {reference!r} is unavailable.")
+                current: Any = metadata[reference]
+                path = path[1:]
+            else:
+                current = outputs[reference]
+            for part in path:
                 if isinstance(current, Mapping) and isinstance(part, str) and part in current:
                     current = current[part]
                 elif isinstance(current, (list, tuple)) and isinstance(part, int) and not isinstance(part, bool) and 0 <= part < len(current):
@@ -197,9 +217,9 @@ def _resolve_references(value: Any, outputs: Mapping[str, Mapping[str, Any]]) ->
                         f"Cannot resolve workflow reference {reference!r} at path {value['path']!r}."
                     )
             return _clone_json(current)
-        return {key: _resolve_references(item, outputs) for key, item in value.items()}
+        return {key: _resolve_references(item, outputs, metadata) for key, item in value.items()}
     if isinstance(value, list):
-        return [_resolve_references(item, outputs) for item in value]
+        return [_resolve_references(item, outputs, metadata) for item in value]
     return value
 
 
@@ -221,7 +241,10 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
     for index, raw_step in enumerate(raw_steps):
         if not isinstance(raw_step, Mapping):
             raise AgentWorkflowError(f"steps[{index}] must be an object.")
-        if set(raw_step) - {"step_id", "agent_id", "inputs", "operations", "output_bindings", "depends_on"}:
+        if set(raw_step) - {
+            "step_id", "agent_id", "inputs", "operations", "output_bindings",
+            "depends_on", "role", "verifies", "requires_verification",
+        }:
             raise AgentWorkflowError(f"steps[{index}] contains unsupported fields.")
         required = {"step_id", "agent_id", "inputs", "operations", "output_bindings"}
         if not required.issubset(raw_step):
@@ -244,8 +267,24 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
         dependencies = [_identifier(item, f"steps.{step_id}.depends_on") for item in dependencies]
         if len(set(dependencies)) != len(dependencies) or step_id in dependencies:
             raise AgentWorkflowError(f"Step {step_id!r} has duplicate or self dependencies.")
+        role = step.get("role", "executor")
+        if role not in {"executor", "verifier"}:
+            raise AgentWorkflowError(f"Step {step_id!r} role must be executor or verifier.")
+        requires_verification = step.get("requires_verification", False)
+        if not isinstance(requires_verification, bool):
+            raise AgentWorkflowError(f"Step {step_id!r} requires_verification must be boolean.")
+        verifies = step.get("verifies")
+        if role == "verifier":
+            verifies = _identifier(verifies, f"steps.{step_id}.verifies")
+            if requires_verification:
+                raise AgentWorkflowError("Verifier steps cannot require verification of their own output.")
+        elif verifies is not None:
+            raise AgentWorkflowError(f"Executor step {step_id!r} cannot set verifies.")
         step["step_id"] = step_id
         step["agent_id"] = agent_id
+        step["role"] = role
+        step["verifies"] = verifies
+        step["requires_verification"] = requires_verification
         step["depends_on"] = dependencies
         step["inputs"] = _clone_json(step["inputs"])
         step["operations"] = _clone_json(step["operations"])
@@ -259,6 +298,35 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
             raise AgentWorkflowError(
                 f"Step {step['step_id']!r} depends on unknown steps: {', '.join(sorted(unknown))}."
             )
+    by_id = {step["step_id"]: step for step in steps}
+    verifier_for: dict[str, str] = {}
+    for step in steps:
+        if step["role"] != "verifier":
+            continue
+        target_id = step["verifies"]
+        target = by_id.get(target_id)
+        if target is None or target["role"] != "executor":
+            raise AgentWorkflowError(f"Verifier {step['step_id']!r} must verify an existing executor step.")
+        if target_id not in step["depends_on"]:
+            raise AgentWorkflowError(f"Verifier {step['step_id']!r} must depend on its target step.")
+        if not target["requires_verification"]:
+            raise AgentWorkflowError(f"Target step {target_id!r} must set requires_verification=true.")
+        if target_id in verifier_for:
+            raise AgentWorkflowError(f"Executor step {target_id!r} has more than one verifier.")
+        verifier_for[target_id] = step["step_id"]
+    for step in steps:
+        if step["role"] == "executor" and step["requires_verification"] and step["step_id"] not in verifier_for:
+            raise AgentWorkflowError(
+                f"Executor step {step['step_id']!r} requires an independent verifier step."
+            )
+        if step["role"] != "verifier":
+            for dependency in step["depends_on"]:
+                verifier_id = verifier_for.get(dependency)
+                if verifier_id is not None and verifier_id not in step["depends_on"]:
+                    raise AgentWorkflowError(
+                        f"Step {step['step_id']!r} must also depend on verifier {verifier_id!r}."
+                    )
+
     remaining = {step["step_id"]: step for step in steps}
     ordered: list[dict[str, Any]] = []
     completed: set[str] = set()
