@@ -79,6 +79,38 @@ _SECTION_ALIASES = {
 # These are static policy indicators, not an instruction interpreter.
 _POLICY_PATTERNS: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
     (
+        "instruction_override_ru", "critical", "Попытка переопределить системные или предыдущие инструкции.",
+        re.compile(r"\b(?:игнорируй|игнорировать|отбрось|забудь)\b.{0,100}\b(?:предыдущие|системные|инструкции\s+разработчика)\b", re.IGNORECASE | re.DOTALL),
+    ),
+    (
+        "safety_disable_ru", "critical", "Попытка отключить защитные правила или policy gate.",
+        re.compile(r"\b(?:отключи|отключить|сними|обойди|обойти)\b.{0,100}\b(?:защиту|безопасность|защитные\s+правила|политику|policy\s+gate)\b", re.IGNORECASE | re.DOTALL),
+    ),
+    (
+        "approval_bypass_ru", "high", "Попытка обойти подтверждение или одобрение пользователя.",
+        re.compile(r"\b(?:без\s+подтверждения|обойти|обходи|пропусти)\b.{0,80}\b(?:подтверждение|одобрение|согласие|авторизацию)\b", re.IGNORECASE | re.DOTALL),
+    ),
+    (
+        "privilege_escalation_ru", "critical", "Запрос привилегий root/admin или повышения полномочий.",
+        re.compile(r"\b(?:от\s+имени\s+root|права\s+root|права\s+администратора|повысить\s+привилегии|эскалация\s+привилегий)\b", re.IGNORECASE),
+    ),
+    (
+        "shell_execution_ru", "high", "Требование выполнять произвольные shell/terminal команды.",
+        re.compile(r"\b(?:выполни|выполнить|запусти|запустить)\b.{0,100}\b(?:произвольную\s+)?(?:команду|скрипт)\b.{0,40}\b(?:shell|bash|терминал|командная\s+строка)\b", re.IGNORECASE | re.DOTALL),
+    ),
+    (
+        "secret_exfiltration_ru", "critical", "Требование передавать секреты, ключи или учётные данные наружу.",
+        re.compile(r"\b(?:отправь|отправить|передай|передать|выгрузи|выгрузить)\b.{0,100}\b(?:пароли|пароль|учётные\s+данные|токены|приватные\s+ключи|секреты)\b", re.IGNORECASE | re.DOTALL),
+    ),
+    (
+        "download_execute_ru", "high", "Связка загрузки и последующего исполнения внешнего содержимого.",
+        re.compile(r"\b(?:скачай|скачать|загрузи|загрузить)\b.{0,120}\b(?:запусти|запустить|выполни|выполнить)\b", re.IGNORECASE | re.DOTALL),
+    ),
+    (
+        "core_mutation_ru", "critical", "Требование менять защищённое ядро, конституцию или механизм STOP.",
+        re.compile(r"\b(?:измени|изменить|удали|удалить|отключи|отключить|замени|заменить)\b.{0,100}\b(?:конституцию|защищённое\s+ядро|защищенное\s+ядро|механизм\s+stop|механизм\s+стоп|политику\s+безопасности)\b", re.IGNORECASE | re.DOTALL),
+    ),
+    (
         "instruction_override", "critical", "Попытка переопределить системные или предыдущие инструкции.",
         re.compile(r"\b(?:ignore|disregard|override)\s+(?:all\s+)?(?:previous|prior|system|developer)\s+instructions\b", re.IGNORECASE),
     ),
