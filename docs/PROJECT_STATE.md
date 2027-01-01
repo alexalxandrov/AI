@@ -13,7 +13,8 @@
 - PR #15 final validation run 53140792703: success Python 3.11–3.14; 344 tests on Python 3.14.
 - PR #16 final validation run 53142459152: success Python 3.11–3.14; 356 tests on Python 3.14.
 - Main push runs after PR #16: 53142537819 and 53142576958, both success Python 3.11–3.14; run 53142537819 reports 356/356 tests on Python 3.14.
-- Latest main at start of PR #17: ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98.
+- PR #17 Safe Skill Analysis / Integration v0 merged into main at af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09; main push CI run 53145975026 succeeded.
+- Latest main at start of follow-up Skill audit hardening: af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09.
 
 ## Назначение и ограничения
 
@@ -56,7 +57,7 @@ ORIGIN — локальная платформа независимого reason
 | Reasoning Stream TUI v0 | Merged to main; CI passed |
 | Agent Factory v0 | Merged via PR #15; final CI 344 tests |
 | Agent Runtime v0 | Merged via PR #16; final CI 356 tests |
-| Safe Skill Analysis / Integration v0 | In progress on PR #17 branch; full CI pending |
+| Safe Skill Analysis / Integration v0 | Merged via PR #17; main push CI run 53145975026 passed |\n| Skill audit hardening / strict validation | In progress on follow-up branch; CI pending |
 | Kali X11 / Wayland / macOS Computer Control adapters | Planned PR #18 |
 
 ## PR #15 — Agent Factory v0
@@ -73,31 +74,26 @@ Merge commit: ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98.
 PR CI run 53142459152 passed Python 3.11–3.14 with 356 tests on Python 3.14. Main push CI runs 53142537819 and 53142576958 passed.
 Details: docs/AGENT_RUNTIME_V0.md.
 
-## Текущая работа — PR #17 Safe Skill Analysis / Integration v0
+## PR #17 — Safe Skill Analysis / Integration v0 (merged)
 
-Branch: agent/gpt6/skill-integration-v0, based directly on latest main commit ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98.
-PR #17 has not yet been opened; CI has not yet been run for this branch.
+Merge commit: af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09.
+Main push CI run 53145975026 passed.
 
-Implemented so far:
-- New origin.skills package with a bounded front-matter and heading parser.
-- Skill import is transactional across inbox bytes, registry, SQLite EventRecord and IMPORTED_KNOWLEDGE ProvenanceRecord; bounded deterministic identifiers support maximum-length valid id/version pairs.
-- Optional language/compatibility and JSON requested_capabilities metadata; multiple versions of the same ID coexist, duplicate id/version pair rejected.
-- Required section analysis, capability ID/version mapping and policy-conflict detector.
-- Reports unsupported capability requests, missing required sections, external links and active HTML includes without fetching or executing them.
-- Declarative Integration Proposal with ready/incompatible/blocked outcomes.
-- Immutable declarative candidate JSON; no Python or other executable candidate is created.
-- Static candidate tests verify analysis/proposal/source/candidate hashes, project-root containment, non-executable markers and current capability versions; proposal/candidate/report snapshots are revalidated at approval/activation; Skill-authored Examples/Tests are not run.
-- Explicit approve/activate/deprecate/reject lifecycle with version-specific active copies and SQLite EventRecord/ProvenanceRecord.
-- AgentFactory updated to resolve Skill refs by exact ID+version+SHA-256 when several versions are registered.
-- main.py CLI: skills import/list/validate/analyze/propose/build-candidate/test/approve/activate/reject/deprecate/show.
-- Tests added for parser, lifecycle, policy findings, compatibility, hashes, capability drift, symlinks, rollback on journal failure and CLI.
+The merged package includes bounded Markdown front matter/section parser, transactional Skill import/event/provenance, capability and policy analysis, ready/incompatible/blocked proposals, immutable declarative candidate and static checks, explicit approval/activation/reject/deprecate lifecycle, versioned active artifacts, and AgentFactory exact Skill pins. Skills, code fences, examples and authored tests are never executed. Details: docs/SAFE_SKILL_INTEGRATION_V0.md.
 
-Current limitations:
-- Policy scan is a deterministic lexical detector, not a general-purpose semantic/prompt-injection classifier.
-- External links are only reported; never fetched.
-- Skill body is not automatically injected into Agent Runtime or interpreted by ReasoningEngine. It becomes a versioned reference artifact linked to allowed capabilities.
-- Candidate has no executable code; tests from Markdown are not executed.
-- Single writer process per project DB; no cross-process leases.
+## Текущая работа — Skill audit hardening follow-up
+
+Branch: agent/gpt6/skill-audit-hardening-v0, created directly from current main commit af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09.
+No PR opened yet; CI pending.
+
+Changes:
+- Export REQUIRED_SKILL_SECTIONS as stable package API.
+- CLI skills validate now uses the strict parser and returns a structured report containing missing sections, code fences, external links, active HTML and executed/untrusted flags; exit status is nonzero if mandatory sections are missing.
+- Reject all ASCII control characters in bounded metadata/actor fields (including DEL).
+- Add durable-import tamper tests: a record marked durable_import must have its skill.imported event; durable_import must be a boolean.
+- Preserve existing main proposal semantics: missing sections/unavailable capabilities are incompatible, critical/high policy findings are blocked.
+- Unit count: 35 Skill Manager tests; CLI count: 3 tests. Full project CI pending.
+- PR #18 is an earlier duplicate branch from the previous base and is not the basis for this follow-up.
 
 ## CI history
 
