@@ -116,3 +116,17 @@ Kali Linux — основная Linux-машина проекта. Первич�
 Официальные источники:
 - https://www.kali.org/docs/general-use/wayland/
 - https://www.kali.org/docs/introduction/what-image-to-download/
+
+
+## Read-only Desktop Observation v0
+
+Implementation: `origin/desktop/`; public API: `from origin.desktop import create_desktop_adapter`.
+
+- Linux/X11: optional python-xlib connection; bounded EWMH/root-window metadata, no XTEST/input methods.
+- Linux/Wayland: global window enumeration unsupported; only passive XDG Portal detection. ScreenCast/RemoteDesktop are permission_required when portal service is detected, without sending a Request call.
+- macOS: optional PyObjC Quartz window-list metadata; AX and Screen Recording permissions checked by preflight only, without TCC prompt.
+- Common `CapabilityReport` statuses distinguish available, permission_required, permission_denied, unsupported, temporarily_unavailable, degraded and disabled_by_policy.
+- Mutating actions (click, keyboard, text, focus) are always disabled_by_policy in v0.
+- CLI: `python main.py desktop capabilities` and `python main.py desktop observe`.
+
+Detailed schemas and limitations: `docs/DESKTOP_OBSERVATION_V0.md`.
