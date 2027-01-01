@@ -265,3 +265,13 @@
 - Fixed front matter validation for blank requested_capabilities, Russian approval-bypass matching, proposal status classification, lifecycle test fixtures, durable import/legacy inbox audit and immutable EventRecord MappingProxy payload handling.
 - The original PR #18 branch diverged from main and its CI remained failing. Do not merge it directly.
 - Additional strict Skill CLI validation, control-character rejection and durable import marker hardening were transferred to `agent/gpt6/skill-integration-hardening-v0` based on current main. Await its full CI before opening/merging the follow-up PR.
+
+
+## 2027-01-01 — Computer Observation v0 implementation
+
+- Started `agent/gpt6/computer-observation-v0` from main HEAD `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`.
+- Added typed desktop environment/capability/snapshot/window models and shared read-only host/session detection.
+- Added Kali X11 bounded metadata enumeration through optional python-xlib, Wayland consent/capability reporting without portal calls, and macOS non-prompting permission checks plus CoreGraphics window metadata.
+- Added `main.py desktop status` and `main.py desktop observe`.
+- Input, window mutation and pixel capture remain disabled by policy. No permissions are requested and no package installation is performed.
+- Full CI validation is pending; mocks are used so CI does not need a graphical session.

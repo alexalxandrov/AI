@@ -1,52 +1,41 @@
 # Следующая задача ORIGIN
 
-Приоритет: P0.
+Текущая цель: довести read-only desktop observation до проверяемой платформенной базы. Управление мышью/клавиатурой пока не реализуется.
 
-## Каноническая база main
+## Каноническая база
 
-- PR #2–#13 включены через PR #13.
-- PR #14 Reasoning Stream TUI v0 включён в main.
-- PR #15 Agent Factory v0 включён в main.
-- PR #16 Agent Runtime v0 включён в main.
 - PR #17 Safe Skill Analysis / Integration v0 включён в main.
-- Merge PR #17: `af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09`.
-- PR #17 CI: `53145868216`, success Python 3.11–3.14; 392/392 тестов на Python 3.14; setup, doctor, platform detection и TUI smoke test прошли.
-- Post-merge main CI: `53145975026`, success Python 3.11–3.14.
-- Следующая hardening-ветка: `agent/gpt6/skill-integration-hardening-v0`; до открытия/слияния PR требуется полный зелёный CI.
+- PR #19 Skill Validation and Lifecycle Hardening включён в main.
+- Main HEAD: `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`.
+- PR #19 CI: `53146531311`, Python 3.11–3.14; 395 тестов на Python 3.14; setup, doctor, platform detection и TUI smoke test прошли.
+- Post-merge main CI: `53146620512`, success.
+- Текущий branch: `agent/gpt6/computer-observation-v0`; планируемый PR #20.
 
-## Реализованная база в main
+## PR #20 — Computer Observation v0
 
-- Typed core models, EventBus, SQLite schema v2, durable event delivery and Task Runtime.
-- Exact rational arithmetic, equations, propositional logic, positive Horn deduction, graph path search; bounded implementations, independent verifiers and benchmarks.
-- Reasoning Integration v0: closed capability registry, typed JSON DAG, sequential execution, durable provenance and verification gates.
-- Reasoning Stream TUI v0: actual persisted event stream, graph, operation/verification state and provenance.
-- Agent Factory v0 and Agent Runtime v0: immutable declarative specifications, exact capability refs, input/output contracts, budgets, regression gate, explicit approval/activation/rollback and execution via ReasoningEngine.
-- Safe Skill Analysis / Integration v0: strict bounded Markdown parser, untrusted content handling, exact capability mapping, candidate/approval/activation lifecycle and SQLite provenance audit.
-- Root `main.py` remains the single entry point.
+Реализовано в текущей ветке:
+- Typed models: DesktopEnvironment, DesktopCapability, CapabilityReport, WindowBounds, WindowRef, DesktopSnapshot.
+- Единственный детектор host/session; XDG_SESSION_TYPE имеет приоритет над DISPLAY (XWayland).
+- Kali X11: bounded read-only window metadata через optional python-xlib; при отсутствии DISPLAY/package — честный status.
+- Kali Wayland: capability reporting; никакого D-Bus portal invocation, ScreenCast session или consent dialog.
+- macOS: non-prompting AXIsProcessTrusted / CGPreflightScreenCaptureAccess checks; CoreGraphics window metadata только при уже выданном Screen Recording permission.
+- CLI: `python main.py desktop status`, `python main.py desktop observe`.
+- Все input/window mutation capabilities disabled_by_policy; pixel capture disabled.
+- Tests mock native interfaces; CI не требует X11/Wayland/macOS host.
 
-## Current work — Skill validation and audit hardening
+Acceptance:
+1. Python 3.11–3.14 tests pass.
+2. Bootstrap setup, doctor, platform detection and TUI smoke pass.
+3. No portal/TCC prompt, no subprocess, no root/uinput, no input actions.
+4. Each unavailable/denied/unsupported capability remains explicitly labeled.
+5. No UI observations are fabricated when adapter reports unavailable.
 
-Branch: `agent/gpt6/skill-integration-hardening-v0`.
+## PR #21 — Permission-gated reversible actions (future)
 
-Adds strict `skills validate` behavior using the Skill parser; rejects control characters in metadata and lifecycle actors; validates the durable import marker as a strict boolean; ensures transactional imports retain their import event and provenance; preserves explicit legacy inbox compatibility only when no event/provenance exists; validates event/provenance parent links in event-sequence order.
-
-Regression fixes retained in this branch:
-- Blank `requested_capabilities:` is rejected; explicit `[]` remains valid.
-- Russian approval-bypass phrasing including “обойди подтверждение” is recognized.
-- Proposal status distinguishes `ready`, `incompatible` and policy `blocked`.
-- Immutable nested event payload mappings are read as `Mapping`, not assumed to be plain dicts.
-- Analysis snapshot tampering and activation source hashes are tested against the actual changed artifacts.
-
-No merge until full CI is green on Python 3.11–3.14 and bootstrap/doctor/platform/TUI checks.
-
-## Следующий крупный блок — Computer Control observation v0
-
-После завершения Skill hardening:
-
-1. Introduce typed DesktopAdapter contract, CapabilityReport, WindowRef, UIElementRef and DesktopSnapshot.
-2. Implement environment/capability detection for Kali X11, Kali Wayland and macOS.
-3. Implement read-only observation only; expose permission-required/denied/unsupported states without workarounds.
-4. Use mocked conformance tests in CI; real desktop access tests remain opt-in and must not prompt for permissions automatically.
-5. Keep click, typing, window mutation and arbitrary shell unavailable. No root/uinput fallback. Keep STOP independent.
-
-Платформенные источники и ограничения находятся в `docs/PLATFORM_SUPPORT.md`. Не объявлять реальное наблюдение доступным, пока адаптер не получил разрешение и не вернул проверяемое состояние.
+Only after PR #20 is accepted:
+- Separate policy-gated action interface; no action method in read-only adapters.
+- Explicit propose/approve/execute sequence.
+- Allowlist and per-session consent; bounded reversible actions only.
+- Verify postcondition after every action and persist provenance/events.
+- Independent STOP outside ReasoningEngine, always available.
+- No shell/root escalation, hidden uinput or permission bypass.

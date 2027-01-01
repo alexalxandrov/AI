@@ -54,3 +54,10 @@
 
 ## DEC-017 — Skill versions are immutable and pinned by exact identity
 Статус: implementation decision in PR #17. A Skill identity is the tuple (id, version, SHA-256). Different versions of the same id may coexist; duplicate id/version pairs are rejected. AgentFactory resolves references by exact id/version and independently checks source SHA-256. Activation copies source bytes into a version-specific active directory; updates do not overwrite an existing active artifact.
+
+
+## DEC-008 — Computer Control begins with read-only observation
+
+Status: accepted (2027-01-01).
+
+The first desktop integration stage exposes typed environment/capability reports and metadata-only observation. It does not execute pointer/keyboard input, window mutation, pixel capture, shell commands or privileged helpers. Wayland portal sessions are not opened automatically; macOS TCC checks are non-prompting. Any capability without an implemented and permission-valid backend stays unsupported, permission_required or disabled_by_policy. Action execution is a separate future interface requiring explicit policy approval, postcondition verification, provenance and an independent STOP.

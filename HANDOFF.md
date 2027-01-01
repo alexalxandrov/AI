@@ -66,3 +66,10 @@ PR #16 Agent Runtime v0 включён в main: merge commit ce42b69b2ea591b9462
 Исходная ветка PR #18 разошлась с main и имеет неуспешный CI; не сливать её напрямую. Новая ветка `agent/gpt6/skill-integration-hardening-v0` основана непосредственно на актуальном main и переносит дополнительные проверки strict CLI, control characters, durable import marker и artifact/provenance integrity с исправлениями, найденными при аудите. Продолжать работу с неё после полного CI.
 
 Следующий большой блок после Skill hardening: read-only Computer Control observation v0 для Kali X11, Kali Wayland и macOS. Не реализовывать click/type, root/uinput обходы или автоматическую выдачу разрешений на этом этапе.
+
+
+## Desktop observation handoff — 2027-01-01
+
+PR #19 is merged in main at `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`. Current work is branch `agent/gpt6/computer-observation-v0` (planned PR #20). The package `origin/desktop` provides typed capability reports, session detection and read-only observers for Kali X11, Kali Wayland and macOS. Root CLI commands are `python main.py desktop status` and `python main.py desktop observe`.
+
+Do not add actions in this PR. X11 only reads bounded visible top-level window metadata with optional python-xlib; Wayland does not initiate D-Bus portals or consent prompts; macOS calls non-prompting Accessibility/Screen Recording checks and reads CoreGraphics window metadata only after Screen Recording preflight passes. Pixel capture and pointer/keyboard/window mutation remain disabled by policy. Full CI is pending.
