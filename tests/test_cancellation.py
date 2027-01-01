@@ -170,6 +170,10 @@ class AgentWorkflowStopTests(unittest.TestCase):
             self.assertFalse(any(item.event_type == "agent.workflow_started" for item in events))
             self.assertTrue(any(item.event_type == "agent.workflow_cancelled" for item in events))
             self.assertFalse(any(item.event_type == "agent.execution_started" for item in store.list_events()))
+            self.assertEqual(planner.get_proposal(proposal.proposal_id).status, AgentPlanStatus.CANCELLED)
+            replay = planner.execute_approved(proposal.proposal_id)
+            self.assertEqual(replay.status, AgentWorkflowStatus.CANCELLED)
+            self.assertTrue(replay.duplicate)
 
     def test_stop_between_executor_and_verifier_survives_callback_exception(self):
         with tempfile.TemporaryDirectory() as temporary, SQLiteStore(":memory:") as store:
