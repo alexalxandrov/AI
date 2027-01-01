@@ -287,7 +287,7 @@ def _extract_sections(body: str) -> tuple[dict[str, str], int, tuple[str, ...], 
     current: str | None = None
     chunks: dict[str, list[str]] = {}
     code_fence_count = 0
-    fence_marker: str | None = None
+    fence_marker: tuple[str, int] | None = None
     external_links: list[str] = []
     has_embedded_html = False
     heading_count = 0
@@ -297,9 +297,9 @@ def _extract_sections(body: str) -> tuple[dict[str, str], int, tuple[str, ...], 
         if fence:
             marker = fence.group(1)
             if fence_marker is None:
-                fence_marker = marker[0]
+                fence_marker = (marker[0], len(marker))
                 code_fence_count += 1
-            elif marker[0] == fence_marker:
+            elif marker[0] == fence_marker[0] and len(marker) >= fence_marker[1]:
                 fence_marker = None
         if _HTML_INCLUDE_RE.search(line):
             has_embedded_html = True
