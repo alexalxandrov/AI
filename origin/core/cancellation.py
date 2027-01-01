@@ -185,7 +185,7 @@ class StopController:
                     "status": "stop_requested",
                 },
             )
-            receipt = self.events.publish(event)
+            self.events.publish(event)
             return StopRequestResult(workflow_id, True, False, event.event_id)
 
     def is_stop_requested(self, workflow_id: str) -> bool:
