@@ -432,15 +432,44 @@ def _transition_from_dict(value: Mapping[str, Any]) -> CandidateTransition:
 
 def _candidate_from_dict(data: Mapping[str, Any]) -> AgentCandidate:
     spec = _parse_spec(data["spec"])
-    if data.get("candidate_id") != "candidate_" + spec.spec_sha256[:24]:
+    expected_id = "candidate_" + spec.spec_sha256[:24]
+    if data.get("candidate_id") != expected_id:
         raise AgentFactoryError("Candidate ID does not match its immutable spec hash.")
+    try:
+        status = CandidateStatus(data["status"])
+    except (KeyError, ValueError, TypeError) as exc:
+        raise AgentFactoryError("Candidate has an invalid lifecycle status.") from exc
+    raw_transitions = data.get("transitions", [])
+    if not isinstance(raw_transitions, list) or len(raw_transitions) > 64:
+        raise AgentFactoryError("Candidate transition history is invalid or exceeds its limit.")
+    transitions = tuple(_transition_from_dict(item) for item in raw_transitions)
+    expected_status = CandidateStatus.DRAFT
+    for transition in transitions:
+        try:
+            target = CandidateStatus(transition.to_status)
+        except ValueError as exc:
+            raise AgentFactoryError("Candidate history contains an unknown target status.") from exc
+        if transition.from_status != expected_status.value or target not in _ALLOWED_TRANSITIONS[expected_status]:
+            raise AgentFactoryError("Candidate lifecycle history contains an invalid transition.")
+        _text(transition.actor, "transition.actor", 128)
+        _text(transition.reason, "transition.reason", 1000)
+        _text(transition.at, "transition.at", 64)
+        expected_status = target
+    if expected_status is not status:
+        raise AgentFactoryError("Candidate current status does not match its transition history.")
+    created_at = _text(data.get("created_at"), "created_at", 64)
+    updated_at = _text(data.get("updated_at"), "updated_at", 64)
+    approved_by = data.get("approved_by")
+    approval_note = data.get("approval_note")
+    if status in {CandidateStatus.APPROVED, CandidateStatus.ACTIVE, CandidateStatus.ROLLED_BACK}:
+        _text(approved_by, "approved_by", 128)
+        _text(approval_note, "approval_note", 1000)
     return AgentCandidate(
-        candidate_id=data["candidate_id"], spec=spec,
-        status=CandidateStatus(data["status"]),
-        created_at=data["created_at"], updated_at=data["updated_at"],
-        transitions=tuple(_transition_from_dict(item) for item in data.get("transitions", [])),
+        candidate_id=expected_id, spec=spec, status=status,
+        created_at=created_at, updated_at=updated_at,
+        transitions=transitions,
         validation_report=_freeze(data["validation_report"]) if data.get("validation_report") is not None else None,
-        approved_by=data.get("approved_by"), approval_note=data.get("approval_note"),
+        approved_by=approved_by, approval_note=approval_note,
     )
 
 
@@ -546,7 +575,7 @@ class AgentFactory:
         if len(raw) > maximum:
             raise AgentFactoryError("Factory record exceeds its size limit.")
         try:
-            value = json.loads(raw.decode("utf-8"))
+            value = _loads_strict(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise AgentFactoryError(f"Factory record is not valid UTF-8 JSON: {exc}") from exc
         if not isinstance(value, dict):
@@ -590,7 +619,10 @@ class AgentFactory:
         self._atomic_json(self._candidate_path(candidate.candidate_id), candidate.to_dict())
 
     def _load(self, candidate_id: str) -> AgentCandidate:
-        return _candidate_from_dict(self._read_json(self._candidate_path(candidate_id)))
+        path = self._candidate_path(candidate_id)
+        if not path.is_file():
+            raise CandidateNotFoundError(f"Candidate {candidate_id!r} does not exist.")
+        return _candidate_from_dict(self._read_json(path))
 
     def create_candidate(self, spec_data: Mapping[str, Any] | AgentSpec) -> AgentCandidate:
         spec = spec_data if isinstance(spec_data, AgentSpec) else _load_spec_from_data(spec_data)
