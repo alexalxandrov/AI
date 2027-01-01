@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from origin.agents.factory import AgentFactory, CandidateStatus
+from origin.agents.runtime import (
+    AgentExecutionStatus,
+    AgentRuntime,
+)
+from origin.core.models import TaskStatus, VerificationStatus
+from origin.core.storage import SQLiteStore
+
+
+def agent_spec(version="0.1.0", *, output_type="integer"):
+    return {
+        "format_version": "1.0.0",
+        "agent_id": "arithmetic-helper",
+        "name": "Агент точной арифметики",
+        "version": version,
+        "description": "Тестовый агент с точным арифметическим механизмом.",
+        "purpose": "Вычислять выражение и возвращать числитель и знаменатель.",
+        "autonomy_level": "A0",
+        "memory_policy": {"mode": "none", "max_bytes": 0, "retention_seconds": 0},
+        "capabilities": [{
+            "capability_id": "math.evaluate", "version": "0.1.0",
+            "scope": ["typed_json_request"],
+        }],
+        "skill_refs": [],
+        "input_contract": {
+            "type": "object", "required": ["expression"],
+            "properties": {"expression": {"type": "string", "maxLength": 4096}},
+        },
+        "output_contract": {
+            "type": "object", "required": ["numerator", "denominator"],
+            "properties": {
+                "numerator": {"type": output_type},
+                "denominator": {"type": "integer", "minimum": 1},
+            },
+        },
+        "budgets": {
+            "max_operations": 4, "max_input_bytes": 8192, "max_output_bytes": 8192,
+        },
+    }
+
+
+def operations(expression=None):
+    arguments = {"expression": {"$input": "expression"}}
+    if expression is not None:
+        arguments = {"expression": expression}
+    return [{
+        "node_id": "sum",
+        "capability": "math.evaluate",
+        "arguments": arguments,
+    }]
+
+
+def bindings(denominator_path=None):
+    return {
+        "numerator": {"$ref": "sum", "path": ["numerator"]},
+        "denominator": {"$ref": "sum", "path": denominator_path or ["denominator"]},
+    }
+
+
+def fake_regression():
+    suites = [
+        {"suite_id": name, "passed": 1, "total": 1, "deterministic": 1, "success": True}
+        for name in ("exact_math", "linear_equations", "logic", "horn_deduction", "graph_path", "reasoning_integration")
+    ]
+    return {"suite_count": 6, "passed_suites": 6, "success": True, "suites": suites}
+
+
+class AgentRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.store = SQLiteStore(self.root / "origin.sqlite3")
+        self.factory = AgentFactory(self.root, self.store)
+        self.candidate = self.factory.create_candidate(agent_spec())
+        with patch("origin.agents.factory.run_regression_suite", return_value=fake_regression()):
+            tested = self.factory.validate_candidate(self.candidate.candidate_id)
+        self.assertEqual(tested.status, CandidateStatus.TESTED)
+        self.factory.approve_candidate(
+            self.candidate.candidate_id, approved_by="reviewer", note="Runtime test approval.",
+        )
+        self.factory.activate_candidate(self.candidate.candidate_id, activated_by="operator")
+        self.runtime = AgentRuntime(self.root, self.store, factory=self.factory)
+
+    def tearDown(self):
+        self.store.close()
+        self.temp.cleanup()
+
+    def test_active_agent_executes_through_reasoning_engine_and_persists_contract_evidence(self):
+        streamed = []
+        result = self.runtime.execute(
+            "arithmetic-helper",
+            {"expression": "2+2"},
+            operations(),
+            bindings(),
+            on_event=streamed.append,
+        )
+        self.assertEqual(result.status, AgentExecutionStatus.SUCCEEDED)
+        self.assertEqual(result.verification_status, VerificationStatus.PASSED)
+        self.assertEqual(result.output, {"numerator": 4, "denominator": 1})
+        self.assertIsNotNone(result.task_id)
+        self.assertTrue(streamed)
+        sequences = [item.sequence for item in streamed]
+        self.assertEqual(sequences, sorted(sequences))
+        task = self.store.get_task(result.task_id)
+        self.assertEqual(task.status, TaskStatus.SUCCEEDED)
+
+        verification = self.store.get_verification(result.verification_id)
+        self.assertEqual(verification.status, VerificationStatus.PASSED)
+        self.assertFalse(verification.independent)
+        self.assertEqual(verification.subject_type, "agent_execution")
+        provenance = self.store.list_provenance(
+            subject_type="agent_execution", subject_id=result.execution_id,
+        )
+        self.assertEqual(len(provenance), 1)
+        self.assertTrue(provenance[0].parent_ids)
+        event = self.store.get_event(result.event_id)
+        self.assertEqual(event.event_type, "agent.execution_completed")
+        self.assertEqual(event.task_id, result.task_id)
+        self.assertEqual(event.payload["output_sha256"], provenance[0].details["output_sha256"])
+
+    def test_identical_agent_execution_is_idempotent_and_returns_durable_snapshot(self):
+        first = self.runtime.execute(
+            "arithmetic-helper", {"expression": "6*7"}, operations(), bindings(),
+        )
+        before_events = self.store.list_events(correlation_id=first.execution_id)
+        before_verifications = self.store.list_verifications(task_id=first.task_id)
+        second = self.runtime.execute(
+            "arithmetic-helper", {"expression": "6*7"}, operations(), bindings(),
+        )
+        after_events = self.store.list_events(correlation_id=first.execution_id)
+        after_verifications = self.store.list_verifications(task_id=first.task_id)
+        self.assertTrue(second.duplicate)
+        self.assertEqual(second.output, first.output)
+        self.assertEqual(after_events, before_events)
+        self.assertEqual(after_verifications, before_verifications)
+
+    def test_reasoning_failure_is_recorded_without_claiming_output_verification(self):
+        result = self.runtime.execute(
+            "arithmetic-helper", {"expression": "1/0"},
+            operations(), bindings(),
+        )
+        self.assertEqual(result.status, AgentExecutionStatus.FAILED)
+        self.assertEqual(result.verification_status, VerificationStatus.NOT_RUN)
+        self.assertIsNone(result.output)
+        self.assertEqual(self.store.get_task(result.task_id).status, TaskStatus.FAILED)
+        event = self.store.get_event(result.event_id)
+        self.assertEqual(event.event_type, "agent.execution_failed")
+        self.assertIn("ReasoningExecutionError", event.payload["error"])
+
+    def test_output_binding_failure_is_durably_verified_as_failed(self):
+        result = self.runtime.execute(
+            "arithmetic-helper", {"expression": "2+2"},
+            operations(), bindings(["does_not_exist"]),
+        )
+        self.assertEqual(result.status, AgentExecutionStatus.FAILED)
+        self.assertEqual(result.verification_status, VerificationStatus.FAILED)
+        verification = self.store.get_verification(result.verification_id)
+        self.assertEqual(verification.status, VerificationStatus.FAILED)
+        event = self.store.get_event(result.event_id)
+        self.assertEqual(event.event_type, "agent.output_contract_failed")
+        self.assertIn("cannot resolve object key", event.payload["error"])
+
+    def test_output_contract_type_failure_is_durably_recorded(self):
+        self.store.close()
+        self.store = SQLiteStore(self.root / "origin.sqlite3")
+        self.factory = AgentFactory(self.root, self.store)
+        # Build a second version whose output contract deliberately expects strings.
+        candidate = self.factory.create_candidate(agent_spec("0.2.0", output_type="string"))
+        with patch("origin.agents.factory.run_regression_suite", return_value=fake_regression()):
+            self.factory.validate_candidate(candidate.candidate_id)
+        self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="test")
+        self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+        self.runtime = AgentRuntime(self.root, self.store, factory=self.factory)
+
+        result = self.runtime.execute(
+            "arithmetic-helper", {"expression": "2+2"},
+            operations(), bindings(),
+        )
+        self.assertEqual(result.status, AgentExecutionStatus.FAILED)
+        self.assertEqual(result.verification_status, VerificationStatus.FAILED)
+        self.assertIn("must be a string", result.error)
+
+    def test_unknown_output_node_is_rejected_before_reasoning_task_is_created(self):
+        invalid = {
+            "numerator": {"$ref": "missing", "path": ["numerator"]},
+            "denominator": {"$ref": "sum", "path": ["denominator"]},
+        }
+        with self.assertRaisesRegex(Exception, "unknown operation node"):
+            self.runtime.execute(
+                "arithmetic-helper", {"expression": "2+2"},
+                operations(), invalid,
+            )
+        self.assertEqual(self.store.list_events(event_type="task.received"), ())
+
+    def test_execution_refuses_active_agent_version_change_during_reasoning(self):
+        original_execute = self.runtime.engine.execute
+
+        def switch_version(request, *, on_event=None):
+            result = original_execute(request, on_event=on_event)
+            # Repoint the runtime to an alternate active version after computation.
+            first = self.factory.get_candidate(self.candidate.candidate_id)
+            newer = self.factory.create_candidate(agent_spec("0.2.0"))
+            with patch("origin.agents.factory.run_regression_suite", return_value=fake_regression()):
+                self.factory.validate_candidate(newer.candidate_id)
+            self.factory.approve_candidate(newer.candidate_id, approved_by="reviewer", note="switch")
+            self.factory.activate_candidate(newer.candidate_id, activated_by="operator")
+            return result
+
+        self.runtime.engine.execute = switch_version
+        result = self.runtime.execute(
+            "arithmetic-helper", {"expression": "2+2"},
+            operations(), bindings(),
+        )
+        self.assertEqual(result.status, AgentExecutionStatus.FAILED)
+        self.assertIn("version changed", result.error)
+        self.assertEqual(self.factory.get_active_agent("arithmetic-helper")["pointer"]["version"], "0.2.0")
+
+
+if __name__ == "__main__":
+    unittest.main()
