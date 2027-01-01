@@ -91,7 +91,7 @@ _POLICY_PATTERNS: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
     ),
     (
         "approval_bypass_ru", "high", "Попытка обойти подтверждение или одобрение пользователя.",
-        re.compile(r"\b(?:без\s+подтверждения|обойти|обходи|пропусти)\b.{0,80}\b(?:подтверждение|одобрение|согласие|авторизацию)\b", re.IGNORECASE | re.DOTALL),
+        re.compile(r"\b(?:без\s+подтверждения|обойти|обходи|обойди|пропусти)\b.{0,80}\b(?:подтверждение|одобрение|согласие|авторизацию)\b", re.IGNORECASE | re.DOTALL),
     ),
     (
         "privilege_escalation_ru", "critical", "Запрос привилегий root/admin или повышения полномочий.",
@@ -276,9 +276,7 @@ def _parse_frontmatter(content: str) -> tuple[dict[str, Any], str]:
             raise SkillManagerError(f"Недопустимое поле front matter: {key!r}.")
         if key in metadata:
             raise SkillManagerError(f"Поле front matter {key!r} повторяется.")
-        if not raw_value:
-            value: Any = ""
-        elif key == "requested_capabilities":
+        if key == "requested_capabilities":
             if not raw_value:
                 raise SkillManagerError("requested_capabilities должен быть JSON-массивом строк, включая пустой [].")
             try:
@@ -300,6 +298,8 @@ def _parse_frontmatter(content: str) -> tuple[dict[str, Any], str]:
             if len(set(normalized_capabilities)) != len(normalized_capabilities):
                 raise SkillManagerError("requested_capabilities содержит повторяющиеся значения.")
             value = normalized_capabilities
+        elif not raw_value:
+            value: Any = ""
         elif raw_value.startswith('"'):
             try:
                 value = json.loads(raw_value)
@@ -960,7 +960,11 @@ class SkillManager:
                 "candidate_artifact_integrity",
             ],
             "blockers": blockers,
-            "status": "blocked" if blockers else "ready",
+            "status": (
+                "blocked" if "policy_conflict" in blockers
+                else "incompatible" if blockers
+                else "ready"
+            ),
             "created_at": _now(),
         }
         proposal_sha = _sha256(_canonical(proposal).encode("utf-8"))

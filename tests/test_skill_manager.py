@@ -197,7 +197,7 @@ class SkillManagerTests(unittest.TestCase):
 
     def test_full_proposal_candidate_static_test_approval_and_activation_lifecycle(self):
         # Embedded example code remains inert data throughout the lifecycle.
-        self.add_skill(skill_markdown(extra_body=(
+        self.imported = self.add_skill(skill_markdown(extra_body=(
             "## Supplementary example",
             "```python",
             "raise RuntimeError('must not run')",
@@ -352,7 +352,7 @@ class SkillManagerTests(unittest.TestCase):
         self.manager.analyze_skill("math-helper")
         registry_path = self.root / "skills" / "registry.json"
         records = json.loads(registry_path.read_text(encoding="utf-8"))
-        records[0]["analysis"]["missing_required_sections"] = []
+        records[0]["analysis"]["requested_capabilities"] = ["desktop.click_scoped"]
         registry_path.write_text(json.dumps(records), encoding="utf-8")
         with self.assertRaisesRegex(SkillConflictError, "analysis snapshot"):
             self.manager.propose_integration("math-helper")
