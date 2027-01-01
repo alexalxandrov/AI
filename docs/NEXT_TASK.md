@@ -2,64 +2,76 @@
 
 Приоритет: P0.
 
-## Состояние интегрированного ядра
+## Каноническая база
 
-- PR #2–#13 включены в `main` через итоговый PR #13.
-- PR #13 merge commit: `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`.
-- Reasoning integration HEAD до merge: `423d34ed2a0efb48c72f4f311c625189de02493fbde7c57b9d5614b62e9d469a`.
-- Main push CI run `53136891587`: success.
-- Python 3.11–3.14 PR matrix run `53119577771`: success; 310/310 tests on Python 3.14; setup, doctor, platform detection and TUI smoke test passed.
+- PR #2–#13 включены в main через PR #13; merge commit `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`.
+- PR #14 Reasoning Stream TUI v0 включён в main; merge commit `a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323`.
+- PR #14 matrix CI run `53138264567`: success на Python 3.11–3.14; 321 тест на Python 3.14; unit tests, setup, doctor, platform detection, TUI smoke прошли во всех jobs.
+- Main push runs после PR #14: `53139056959` и `53138987978` — success.
+- Текущий main на старте Agent Factory: `a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323`.
 
-## Реализованная база в main
+## Уже реализованная база в main
 
-- Typed core models, bounded in-process EventBus, SQLite schema v2 and durable event delivery.
-- Task Runtime v0: atomic lifecycle, DAG persistence, provenance and durable trace.
-- Exact rational arithmetic and bounded expression parser.
-- Single-variable linear equations with independent substitution oracle.
-- Propositional logic with bounded parser and exhaustive truth table.
-- Positive range-restricted Horn deduction with independent fixed-point verifier.
-- BFS/Dijkstra graph path search with independent optimality verifier.
-- Reasoning Integration v0: closed five-capability registry, typed JSON DAG, deterministic IDs, sequential executor, explicit references, independent verification gates, durable operations/verifications/provenance/events, end-to-end benchmark.
-- Root `main.py` remains the only entrypoint. Natural-language understanding is not claimed; reasoning v0 accepts typed JSON plans.
+- Typed core records, in-process EventBus, SQLite schema v2, durable event delivery.
+- Task Runtime v0: atomic lifecycle, task DAG persistence, provenance and durable trace.
+- Exact rational arithmetic, expression parsing, linear equations, propositional logic, explicit Horn deduction and BFS/Dijkstra graph search; each has a bounded implementation and independent verification/benchmark.
+- Reasoning Integration v0: five immutable capability IDs/versions, strict typed JSON DAG, sequential executor, reference passing, independent verification gates, durable operations/verifications/provenance/events.
+- Reasoning Stream TUI v0: compact Russian event stream, sequence/timestamps, operation/verification states, DAG display, trace and opt-in provenance, plain-text fallback and terminal sanitization.
+- Root `main.py` remains the only entrypoint. Reasoning v0 does not claim free-form natural-language understanding.
 
-## Текущая задача: PR #14 — Reasoning Stream TUI v0
+## Текущая задача: PR #15 — Agent Factory v0
 
-Branch: `agent/gpt6/reasoning-stream-tui-v0`, based on main merge commit `a30c33a8a5077e61d08399db821d24e17d04ae020e8789aba540cd9c6c28954e`. Code head `50c71c33c231757afccd13541d965ada7c3a91f44aa5057bb028d94f2a27a3fb`; PR CI run `53138172723` passed on Python 3.11–3.14, 321/321 tests on Python 3.14. PR #14 is open, not merged.
+Branch: `agent/gpt6/agent-factory-v0-main`, created from the latest main merge commit above. Work is not in main until merged.
 
-Purpose: provide a compact Russian view of real durable reasoning events, operation states, verification states, provenance and dependency DAG.
+Purpose: create and govern immutable declarative specialist-agent candidates built only from existing verified capabilities.
 
-Acceptance:
-1. Dedicated renderer under `origin/tui/`, no external UI dependencies.
-2. Live stream follows actual durable event sequence and timestamp.
-3. Events show node, capability/version, input/result hashes and operation/verification status when persisted.
-4. DAG rendered in topological order with explicit dependency edges.
-5. Missing records remain explicitly missing; no guessed success/failure.
-6. `main.py reason` and TUI «выполнить» use the shared renderer.
-7. `main.py trace TASK_ID` renders event history, DAG and audit states.
-8. `main.py trace TASK_ID --details` additionally displays operation provenance and parent links.
-9. Non-TTY output contains no ANSI; terminal output is compact; long messages are truncated; terminal control characters are sanitized.
-10. Broken pipe disables renderer output without cancelling or corrupting reasoning execution.
-11. Tests cover durable ordering, non-TTY fallback, long messages, broken pipe, graph branches, blocked nodes and verification status.
-12. CI passed: run 53138172723, Python 3.11–3.14, 321/321 unit tests on Python 3.14, setup, doctor, platform detection and TUI smoke in all four jobs.
-13. Update README, TUI_SPEC, PROJECT_STATE, NEXT_TASK, WORK_LOG and handoff docs with actual commit/run IDs.
+### Current implementation scope
 
-## Следующая задача: PR #15 — Agent Factory v0
+- Agent Spec 1.0.0: pinned capability ID/version/scope, exact Skill refs (id/version/SHA-256), A0/A1 declaration, memory policy metadata, input/output JSON contracts and resource budgets.
+- Candidate lifecycle: draft → validation → tests → tested → explicit human approval → active; rejection, blocking and rollback.
+- Isolated candidate workspace, immutable active-version artifacts, current pointer/history, path containment and symlink rejection.
+- Durable EventRecord and linked ProvenanceRecord for each lifecycle change.
+- Static reference checks: exact capability version; Skill must be active, exact version/hash, present under project root and byte-hash verified.
+- Regression gate runs six fixed built-in suites: exact math, linear equations, propositional logic, Horn deduction, graph path search, reasoning integration. No user-selectable runner or shell command.
+- Active-agent input contract validation, bounded `$input` field-path binding, declared capability allowlist, exact versions, max operation/input budgets and deterministic ReasoningEngine request preparation.
+- Output contract and max-output-size validation.
+- CLI commands: agents create/list/show/validate/approve/activate/reject/rollback/prepare/check-output/benchmarks.
+- Candidate JSON/Markdown is declarative. No candidate code is executed. Scope is metadata only; memory policy is metadata only; no runtime permission grant or agent memory store.
 
-Only after PR #14 is validated:
-- Typed agent and skill specifications with immutable capability references.
-- Candidate generation in an isolated workspace; active runtime files remain untouched.
-- Static validation, unit tests, benchmark regression and explicit approval.
-- Candidate lifecycle: draft -> validation -> tests -> approved -> active; rejection and rollback.
-- Agent Factory uses existing ReasoningEngine, TaskRuntime and provenance/event trace.
-- Markdown is untrusted declarative input and never directly executable.
-- No self-modification of the running process or automatic permission escalation.
+### PR #15 acceptance criteria
+
+1. Strict JSON parser rejects duplicate keys, unknown fields, malformed versions, invalid scopes, unsupported autonomy and invalid budgets.
+2. Candidate ID is derived from canonical spec SHA-256; nested spec/contracts cannot mutate after parsing.
+3. Candidate creation writes only to `agents/candidates`; active runtime remains unchanged.
+4. Capability references are closed against CapabilityRegistry and pinned to exact versions.
+5. Skill references require active status, exact version/hash, contained source path and matching source bytes.
+6. Input/output contract subset validates supported JSON types, required fields, enum, max length/items, minimum/maximum; unknown object properties are rejected.
+7. `$input` references resolve only existing object field paths; no eval, imports, code, arbitrary path access or template execution.
+8. Prepared request uses only the agent-declared capabilities and exact versions, enforces operation and input budgets, and passes ReasoningEngine request validation.
+9. Candidate lifecycle transition table prevents activation before tested + explicit approval.
+10. Every lifecycle event has a durable provenance record and a parent link to the previous candidate provenance where applicable.
+11. Six fixed benchmark suites run as validation gate; any failed/partial/nondeterministic suite blocks the candidate.
+12. Activation writes immutable version artifacts and updates a pointer; switching versions updates previous candidate state.
+13. Rollback targets only an earlier activated immutable artifact and revalidates its hashes/references.
+14. CLI lifecycle and prepare/check-output paths work from root `main.py`.
+15. Tests cover malformed/duplicate spec, path/symlink containment, skill status/hash, event atomicity, candidate persistence, approval gate, regression block/pass, version switching, rollback, input binding, capability allowlist, contracts and budgets.
+16. Full CI must pass Python 3.11–3.14, all tests, setup, doctor, platform detection and TUI smoke.
+
+## Следующая задача после PR #15: PR #16 — Agent Runtime v0
+
+- Execute an activated Agent Spec using existing ReasoningEngine only.
+- Keep input binding, capability allowlist, exact versions and budgets as enforced boundaries.
+- Validate and persist final output contract verification with provenance and durable events.
+- Fail closed on stale capabilities, invalid skill references, unsupported contracts, budget exhaustion and failed verification.
+- No new solver code execution, model fallback, subprocess, shell or arbitrary dynamic modules.
+- Agent execution should be traceable from active agent/version and spec hash to task, operations, output and contract verification.
 
 ## Later stages
 
-- PR #16: separate skill analysis/integration pipeline only if not covered by Agent Factory.
-- PR #17: capability reporting and read-only Computer Control adapters for Kali X11, Kali Wayland and macOS.
-- Later: policy-gated click/type actions with postcondition verification and independent STOP.
-- Own neural architecture experiments only after symbolic benchmarks identify measurable limitations.
+- PR #17: safe Skill analysis/integration pipeline (parse declarative Markdown, report missing capabilities/conflicts, propose isolated code candidates, tests and human approval).
+- PR #18: capability reporting and read-only Computer Control adapters for Kali X11, Kali Wayland and macOS.
+- Later: policy-gated click/type with postcondition verification and independent STOP.
+- Own neural architecture experiments only after symbolic benchmarks identify measurable limits.
 
 ## Non-negotiable restrictions
 
@@ -67,10 +79,10 @@ Only after PR #14 is validated:
 - No Gradient Descent and no corpus training.
 - No unbounded parallel DAG execution.
 - No Computer Control actions, shell/root escalation or permission bypass.
-- No fabricated chain-of-thought. Stream only actual events and verified operations.
+- No fabricated chain-of-thought. Show only actual events, operations, evidence and checks.
 - Russian is the primary user-facing language.
 - STOP remains independent of reasoning and runtime.
 
 ## Agent handoff
 
-Read `AGENTS.md`, `HANDOFF.md`, `docs/PROJECT_STATE.md`, `docs/DECISIONS.md`, this file and `docs/WORK_LOG.md`. Verify actual main and branch HEAD before further changes. New work normally starts from current main in a dedicated branch and is delivered through a PR. Never claim unmerged changes are in main. Do not merge without explicit user instruction.
+Read `AGENTS.md`, `HANDOFF.md`, `docs/PROJECT_STATE.md`, `docs/DECISIONS.md`, this file and `docs/WORK_LOG.md`. Verify actual main and branch HEAD before further changes. New work normally starts from current main in a dedicated branch. Do not merge unless the user explicitly requests it. Record exact commits, CI run IDs, test totals and limitations.
