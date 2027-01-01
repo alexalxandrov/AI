@@ -929,11 +929,11 @@ class SkillManager:
         active_path = self._safe_path(
             self.active_dir / record["id"] / record["version"] / source_path.name
         )
-        existed = active_path.exists()
-        if existed and active_path.read_bytes() != raw:
+        manifest_path = active_path.parent / "active.json"
+        source_existed = active_path.exists()
+        manifest_existed = manifest_path.exists()
+        if source_existed and active_path.read_bytes() != raw:
             raise SkillConflictError("Active Skill path занят содержимым с другим SHA-256.")
-        if not existed:
-            self._atomic_write(active_path, raw)
         manifest = {
             "format_version": SKILL_FORMAT_VERSION,
             "skill_id": record["id"],
@@ -941,27 +941,27 @@ class SkillManager:
             "sha256": record["sha256"],
             "candidate_id": record["candidate_id"],
             "candidate_sha256": record["candidate_sha256"],
-            "activated_by": activated_by,
+            "activated_by": _safe_text(activated_by, "activated_by", 128),
             "activated_at": _now(),
             "stored_path": str(active_path.relative_to(self.root)),
             "executable": False,
         }
-        manifest_path = active_path.parent / "active.json"
-        if manifest_path.exists() and self._read_json(manifest_path) != manifest:
-            # An identical reactivation can have a different timestamp, so never overwrite it.
+        if manifest_existed:
             existing_manifest = self._read_json(manifest_path)
             expected_keys = ("skill_id", "version", "sha256", "candidate_id", "candidate_sha256")
             if any(existing_manifest.get(key) != manifest.get(key) for key in expected_keys):
                 raise SkillConflictError("Active Skill manifest conflicts with the approved candidate.")
             manifest = existing_manifest
-        else:
-            self._atomic_json(manifest_path, manifest)
         try:
+            if not source_existed:
+                self._atomic_write(active_path, raw)
+            if not manifest_existed:
+                self._atomic_json(manifest_path, manifest)
             updated = self._transition(
                 record, "active",
                 event_type="skill.activated",
                 message="Skill активирован после статических проверок и явного одобрения; Markdown не исполнялся.",
-                actor=_safe_text(activated_by, "activated_by", 128),
+                actor=manifest["activated_by"],
                 changes={
                     "inbox_path": record.get("inbox_path", record["stored_path"]),
                     "stored_path": str(active_path.relative_to(self.root)),
@@ -970,11 +970,11 @@ class SkillManager:
                 },
             )
         except Exception:
-            if not existed:
+            if not source_existed:
                 active_path.unlink(missing_ok=True)
+            if not manifest_existed:
                 manifest_path.unlink(missing_ok=True)
             raise
-        return updated
 
     def reject_skill(
         self,
