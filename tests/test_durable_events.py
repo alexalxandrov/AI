@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from origin.core.storage import SCHEMA_VERSION
 from origin.core import (
     DurableEventBus, EventBusClosedError, EventRecord, SQLiteStore,
     StorageConflictError, StorageIntegrityError,
