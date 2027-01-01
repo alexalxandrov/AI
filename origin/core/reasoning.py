@@ -80,9 +80,25 @@ _CAPABILITIES = (
         ("expression", "numerator", "denominator", "output_sha256"),
     ),
     Capability("math.solve_equation", "0.1.0", "Линейное уравнение с одной переменной", ("equation",)),
+    Capability(
+        "math.verify_equation", "0.1.0", "Независимая проверка решения линейного уравнения",
+        ("equation", "candidate_result", "output_sha256"),
+    ),
     Capability("logic.propositional", "0.1.0", "Пропозициональная логика", ("formula",)),
+    Capability(
+        "logic.verify_propositional", "0.1.0", "Независимая проверка пропозиционального результата",
+        ("formula", "candidate_result", "output_sha256"),
+    ),
     Capability("logic.horn_deduction", "0.1.0", "Дедукция по положительным Horn-правилам", ("facts", "rules")),
+    Capability(
+        "logic.verify_horn", "0.1.0", "Независимая проверка Horn-дедукции",
+        ("facts", "rules", "candidate_result", "output_sha256"),
+    ),
     Capability("graph.shortest_path", "0.1.0", "Кратчайший путь в типизированном графе", ("graph", "source", "target")),
+    Capability(
+        "graph.verify_shortest_path", "0.1.0", "Независимая проверка кратчайшего пути",
+        ("graph", "source", "target", "candidate_result", "output_sha256"),
+    ),
 )
 
 
