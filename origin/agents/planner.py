@@ -620,7 +620,7 @@ class AgentPlanner:
             if proposal.status not in {AgentPlanStatus.PROPOSED, AgentPlanStatus.APPROVED}:
                 raise AgentPlannerError(
                     f"Proposal cannot be cancelled from status {proposal.status.value}; "
-                    "running workflows require the independent STOP control."
+                    "Planner v0 cannot interrupt a running workflow; independent STOP integration is separate."
                 )
             provenance = ProvenanceRecord(
                 subject_type="agent_plan_cancellation",
