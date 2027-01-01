@@ -57,6 +57,7 @@ class AgentWorkflowStepResult:
     output: Mapping[str, Any] | None
     output_sha256: str | None
     verification_status: str | None
+    verification_independent: bool | None = None
     depends_on: tuple[str, ...] = ()
     error: str | None = None
 
@@ -70,6 +71,7 @@ class AgentWorkflowStepResult:
             "output": dict(self.output) if self.output is not None else None,
             "output_sha256": self.output_sha256,
             "verification_status": self.verification_status,
+            "verification_independent": self.verification_independent,
             "depends_on": list(self.depends_on),
             "error": self.error,
         }
@@ -337,6 +339,7 @@ class AgentCoordinator:
             output=payload.get("output"),
             output_sha256=payload.get("output_sha256"),
             verification_status=payload.get("verification_status"),
+            verification_independent=payload.get("verification_independent"),
             depends_on=tuple(payload.get("depends_on", ())),
             error=payload.get("error"),
         )
@@ -395,17 +398,39 @@ class AgentCoordinator:
         if terminal is not None:
             return self._restore_terminal(workflow_id, plan_sha256, prior_events, terminal)
 
-        if not any(event.event_type == "agent.workflow_started" for event in prior_events):
+        started_record = next(
+            (event for event in prior_events if event.event_type == "agent.workflow_started"),
+            None,
+        )
+        if started_record is None:
+            agent_pins: dict[str, dict[str, str]] = {}
+            for step in ordered_steps:
+                agent_id = step["agent_id"]
+                if agent_id in agent_pins:
+                    continue
+                active = self.factory.get_active_agent(agent_id)
+                if active is None:
+                    raise AgentFactoryError(f"Agent {agent_id!r} has no active version for this workflow.")
+                agent_pins[agent_id] = {
+                    "candidate_id": active["pointer"]["candidate_id"],
+                    "version": active["pointer"]["version"],
+                    "spec_sha256": active["artifact"]["spec_sha256"],
+                }
             self._publish(
                 workflow_id, "agent.workflow_started", "start",
                 f"Координатор: начат сценарий «{normalized['title']}».",
                 {
                     "workflow_id": workflow_id, "plan_sha256": plan_sha256,
                     "title": normalized["title"], "step_count": len(ordered_steps),
+                    "agent_pins": agent_pins,
                     "status": "running",
                 },
                 on_event=on_event,
             )
+        else:
+            agent_pins = started_record.payload.get("agent_pins")
+            if not isinstance(agent_pins, Mapping):
+                raise AgentWorkflowError("Stored workflow start event has no valid agent version pins.")
 
         outputs: dict[str, dict[str, Any]] = {}
         step_results: list[AgentWorkflowStepResult] = []
@@ -432,6 +457,32 @@ class AgentCoordinator:
             )
             if prior_failure is not None:
                 failed = self._step_result(prior_failure)
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
+
+            pin = agent_pins.get(step["agent_id"])
+            active = self.factory.get_active_agent(step["agent_id"])
+            if (
+                not isinstance(pin, Mapping) or active is None
+                or active["pointer"]["candidate_id"] != pin.get("candidate_id")
+                or active["pointer"]["version"] != pin.get("version")
+                or active["artifact"]["spec_sha256"] != pin.get("spec_sha256")
+            ):
+                failed = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="failed",
+                    execution_id=None, task_id=None, output=None, output_sha256=None,
+                    verification_status=None, depends_on=tuple(step["depends_on"]),
+                    error="Active agent version no longer matches the immutable workflow pin.",
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_failed", step_id,
+                    f"Подзадача {step_id}: активная версия агента изменилась.",
+                    {"workflow_id": workflow_id, "plan_sha256": plan_sha256, **failed.to_dict()},
+                    on_event=on_event,
+                )
                 step_results.append(failed)
                 return self._finish_failed(
                     workflow_id, plan_sha256, normalized["title"], step_results,
@@ -471,7 +522,8 @@ class AgentCoordinator:
                         "workflow_id": workflow_id, "plan_sha256": plan_sha256,
                         "step_id": step_id, "agent_id": step["agent_id"],
                         "depends_on": step["depends_on"], "input_sha256": input_sha256,
-                        "status": "running",
+                        "agent_version": pin["version"], "candidate_id": pin["candidate_id"],
+                        "spec_sha256": pin["spec_sha256"], "status": "running",
                     },
                     on_event=on_event,
                 )
@@ -529,6 +581,27 @@ class AgentCoordinator:
                     outputs, failed, on_event=on_event,
                 )
 
+            if result.agent_version != pin["version"] or result.candidate_id != pin["candidate_id"]:
+                failed = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="failed",
+                    execution_id=result.execution_id, task_id=result.task_id,
+                    output=None, output_sha256=None,
+                    verification_status=result.verification_status.value,
+                    depends_on=tuple(step["depends_on"]),
+                    error="Agent execution did not use the pinned active version.",
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_failed", step_id,
+                    f"Подзадача {step_id}: исполнитель использовал версию вне workflow pin.",
+                    {"workflow_id": workflow_id, "plan_sha256": plan_sha256, **failed.to_dict()},
+                    task_id=result.task_id, on_event=on_event,
+                )
+                step_results.append(failed)
+                return self._finish_failed(
+                    workflow_id, plan_sha256, normalized["title"], step_results,
+                    outputs, failed, on_event=on_event,
+                )
+
             output = dict(result.output)
             output_sha256 = _digest(output)
             if len(_canonical(output).encode("utf-8")) > MAX_WORKFLOW_OUTPUT_BYTES:
@@ -572,18 +645,23 @@ class AgentCoordinator:
                 },
                 created_at=_now(),
             )
+            verification = self.store.get_verification(result.verification_id)
+            verification_independent = bool(verification.independent) if verification is not None else None
             completed = AgentWorkflowStepResult(
                 step_id=step_id, agent_id=step["agent_id"], status="succeeded",
                 execution_id=result.execution_id, task_id=result.task_id,
                 output=output, output_sha256=output_sha256,
                 verification_status=result.verification_status.value,
+                verification_independent=verification_independent,
                 depends_on=tuple(step["depends_on"]),
             )
             self._publish(
                 workflow_id, "agent.workflow_step_completed", step_id,
-                f"Подзадача {step_id}: агент {step['agent_id']} завершил работу; контракт результата проверен.",
+                f"Подзадача {step_id}: агент {step['agent_id']} завершил работу; независимая проверка: {'да' if verification_independent else 'нет'}.",
                 {
                     "workflow_id": workflow_id, "plan_sha256": plan_sha256,
+                    "agent_version": pin["version"], "candidate_id": pin["candidate_id"],
+                    "spec_sha256": pin["spec_sha256"],
                     **completed.to_dict(),
                 },
                 task_id=result.task_id, provenance=provenance, on_event=on_event,
