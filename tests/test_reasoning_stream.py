@@ -9,7 +9,8 @@ from origin.core.models import (
     EventRecord, OperationRecord, OperationStatus, TaskGraph, TaskNode,
     TaskNodeStatus, VerificationRecord, VerificationStatus,
 )
-from origin.core.reasoning import StreamEvent
+from origin.core.reasoning import ReasoningEngine, ReasoningExecutionError, StreamEvent
+from origin.core.storage import SQLiteStore
 from origin.tui.reasoning_stream import StreamRenderer, format_event, render_graph, render_trace
 
 
@@ -111,6 +112,43 @@ class ReasoningStreamTests(unittest.TestCase):
         self.assertIn("БЛОКИРОВКА", rendered)
         self.assertIn("НЕ ЗАПУЩЕНА", rendered)
         self.assertIn("зависит: left, right", rendered)
+
+    def test_live_success_event_carries_capability_and_verification_evidence(self):
+        request = {"operations": [{
+            "node_id": "sum", "capability": "math.evaluate",
+            "arguments": {"expression": "2+2"},
+        }]}
+        with SQLiteStore(":memory:") as store:
+            result = ReasoningEngine(store).execute(request)
+            snapshots = store.list_task_event_snapshots(result.task_id)
+            event = next(item.event for item in snapshots
+                         if item.event.event_type == "math.expression_evaluated")
+        self.assertEqual(event.payload["capability_version"], "0.1.0")
+        self.assertEqual(event.payload["operation_status"], "succeeded")
+        self.assertEqual(event.payload["verification_status"], "passed")
+        self.assertTrue(event.payload["verifier"])
+
+    def test_failure_and_blocked_events_have_explicit_audit_states(self):
+        request = {"operations": [
+            {"node_id": "bad", "capability": "math.evaluate",
+             "arguments": {"expression": "1/0"}},
+            {"node_id": "dependent", "capability": "math.evaluate",
+             "depends_on": ["bad"], "arguments": {"expression": "2+2"}},
+        ]}
+        with SQLiteStore(":memory:") as store:
+            with self.assertRaises(ReasoningExecutionError):
+                ReasoningEngine(store).execute(request)
+            task_row = store._connection.execute("SELECT task_id FROM tasks").fetchone()
+            snapshots = store.list_task_event_snapshots(task_row["task_id"])
+            failed = next(item.event for item in snapshots
+                          if item.event.event_type == "reasoning.operation_failed")
+            blocked = next(item.event for item in snapshots
+                           if item.event.event_type == "reasoning.operation_blocked")
+        self.assertEqual(failed.payload["operation_status"], "failed")
+        self.assertEqual(failed.payload["verification_status"], "not_run")
+        self.assertEqual(failed.payload["capability_version"], "0.1.0")
+        self.assertEqual(blocked.payload["operation_status"], "blocked")
+        self.assertEqual(blocked.payload["verification_status"], "not_run")
 
     def test_trace_provenance_is_opt_in(self):
         task = SimpleNamespace(task_id="task-x", status=SimpleNamespace(value="succeeded"), task_type="reasoning.v0")
