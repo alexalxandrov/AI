@@ -73,3 +73,16 @@ Engines публикуют события в ограниченную очере
 ## 7. Масштабирование
 
 При маленьком терминале TUI переключается в однопанельный режим. Пользователь может включить просмотр нескольких окон/агентов, но основной поток остаётся единым и фильтруется по task_id/agent_id.
+
+
+## 7. Реализованный Reasoning Stream TUI v0
+
+- Реальный event callback от ReasoningEngine передаёт StreamEvent с durable SQLite sequence.
+- Общий renderer: `origin/tui/reasoning_stream.py`; он не исполняет вычисления и не строит гипотезы.
+- Строки показывают sequence, время UTC, event type, node, capability/version, input/result hashes, operation status и verification status, если поля реально присутствуют.
+- DAG выводится в topological order из сохранённого TaskGraph; зависимости берутся из TaskNode.dependencies, статусы — из OperationRecord/VerificationRecord.
+- Отсутствующая операция или проверка явно маркируется как отсутствующая запись.
+- `python main.py trace TASK_ID` показывает durable history и DAG; `--details` добавляет provenance operation records и parent links.
+- Non-TTY output plain text без ANSI; сообщения ограничиваются шириной; terminal control characters sanitised; broken pipe выключает renderer, не прерывая вычисление.
+- В v0 callback синхронный. Отдельная UI очередь, live refresh внешнего процесса, pause/resume, cancel и Computer Control не реализованы.
+- Содержимое потока — события/операции/доказательства/проверки, не chain-of-thought.
