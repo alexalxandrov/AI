@@ -63,7 +63,7 @@ Hard limits:
 | Graph path search v0 | Implemented; CI passed 301 tests |
 | Reasoning integration v0 | Merged to main; CI passed 310 tests |
 | Reasoning Stream TUI v0 | Merged to main; PR matrix run 53138264567 passed 321 tests on Python 3.14 |
-| Agent Factory v0 | In progress on dedicated branch; not in main; test/CI gate pending |
+| Agent Factory v0 | Implemented on PR #15 branch; CI run 53140669982 passed Python 3.11–3.14, 344/344 tests on Python 3.14; not yet merged to main |
 | Agent Runtime v0 | Planned PR #16 |
 | Skill analysis/integration pipeline | Planned PR #17 |
 | Kali X11 / Wayland / macOS Computer Control adapters | Planned PR #18 |
@@ -72,6 +72,7 @@ Hard limits:
 
 Branch: `agent/gpt6/agent-factory-v0-main`.
 Base: main merge commit `a9f0afbdff898de4e3d6969b94d285aaa98f3bcd52b117e0644c53d544786323`.
+PR #15 code HEAD: `3292112ae51c3fbae19f5ff8c5f351925534db553ae0465bab887c632a148af9`; CI run `53140669982` passed 344 tests on Python 3.14 and full Python 3.11–3.14 setup/doctor/platform/TUI matrix. PR is open and unmerged.
 
 Implementation currently includes:
 - Agent Spec 1.0.0 with canonical SHA-256 identity, pinned capability version/scope, exact Skill refs, A0/A1 autonomy, memory metadata, input/output contracts and budgets.
@@ -106,7 +107,7 @@ Important current limits:
 
 ## Следующие этапы
 
-1. Complete and test Agent Factory v0 (PR #15).
+1. Agent Factory v0 (PR #15) implemented and CI-validated; await merge.
 2. Agent Runtime v0 (PR #16): execute active specs using ReasoningEngine, validate/persist output-contract evidence and budgets.
 3. Safe Skill analysis/integration pipeline (PR #17).
 4. Read-only observation adapters for Kali X11, Kali Wayland and macOS (PR #18).
