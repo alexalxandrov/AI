@@ -11,6 +11,8 @@ from origin.agents.coordinator import (
     AgentWorkflowStatus,
 )
 from origin.agents.factory import AgentFactory, CandidateStatus
+from origin.core.hypotheses import HypothesisManager
+from origin.core.task_runtime import TaskRuntime
 from origin.core.storage import SQLiteStore
 from origin.tui.reasoning_stream import format_event
 
@@ -246,6 +248,18 @@ class AgentCoordinatorTests(unittest.TestCase):
         self.assertEqual([item.step_id for item in result.steps], ["compute", "verify", "followup"])
         compute = result.steps[0]
         self.assertTrue(compute.verification_independent)
+        hypotheses = HypothesisManager(TaskRuntime(self.store)).list_hypotheses(compute.task_id)
+        branches = HypothesisManager(TaskRuntime(self.store)).list_branches(compute.task_id)
+        self.assertEqual(len(hypotheses), 1)
+        self.assertEqual(hypotheses[0].status, "supported")
+        self.assertEqual(len(branches), 1)
+        self.assertEqual(branches[0].status, "supported")
+        execution_provenance = self.store.list_provenance(
+            subject_type="agent_execution", subject_id=compute.execution_id,
+        )
+        created_hypothesis_provenance = self.store.get_provenance(hypotheses[0].provenance_ids[0])
+        self.assertTrue(execution_provenance)
+        self.assertIn(execution_provenance[-1].provenance_id, created_hypothesis_provenance.parent_ids)
         self.assertEqual(compute.verification_status, "passed")
         self.assertEqual(result.outputs["verify"]["verdict"], "passed")
         events = self.store.list_events(correlation_id="verified-workflow")
@@ -315,6 +329,10 @@ class AgentCoordinatorTests(unittest.TestCase):
             and event.payload.get("step_id") == "followup"
             for event in events
         ))
+        compute = next(item for item in result.steps if item.step_id == "compute")
+        manager = HypothesisManager(TaskRuntime(self.store))
+        self.assertEqual(manager.list_hypotheses(compute.task_id)[0].status, "rejected")
+        self.assertEqual(manager.list_branches(compute.task_id)[0].status, "rejected")
 
     def test_verifier_must_echo_exact_target_output_hash(self):
         plan = self.verified_plan(workflow_id="wrong-output-hash")
@@ -331,6 +349,10 @@ class AgentCoordinatorTests(unittest.TestCase):
             and event.payload.get("step_id") == "verify"
             for event in events
         ))
+        compute = next(item for item in result.steps if item.step_id == "compute")
+        manager = HypothesisManager(TaskRuntime(self.store))
+        self.assertEqual(manager.list_hypotheses(compute.task_id)[0].status, "inconclusive")
+        self.assertEqual(manager.list_branches(compute.task_id)[0].status, "inconclusive")
 
     def test_inconclusive_verification_is_not_accepted(self):
         result = self.coordinator.execute(
@@ -344,6 +366,9 @@ class AgentCoordinatorTests(unittest.TestCase):
             event.event_type == "agent.workflow_verification_inconclusive"
             for event in self.store.list_events(correlation_id="inconclusive-verification")
         ))
+        manager = HypothesisManager(TaskRuntime(self.store))
+        self.assertEqual(manager.list_hypotheses(compute.task_id)[0].status, "inconclusive")
+        self.assertEqual(manager.list_branches(compute.task_id)[0].status, "inconclusive")
 
     def test_required_executor_cannot_run_without_verifier_or_downstream_gate(self):
         plan = self.verified_plan(workflow_id="missing-verifier")

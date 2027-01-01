@@ -105,11 +105,13 @@ class HypothesisManager:
         rationale: str,
         parent_hypothesis_id: str | None = None,
         hypothesis_id: str | None = None,
+        parent_provenance_ids: tuple[str, ...] = (),
     ) -> HypothesisRecord:
         task_id = _identifier(task_id, "task_id")
         statement = _required_text(statement, "statement")
         rationale = _required_text(rationale, "rationale")
         task = self._task(task_id)
+        provenance_parents = self._validated_parent_ids(parent_provenance_ids)
         if parent_hypothesis_id is not None:
             parent_hypothesis_id = _identifier(parent_hypothesis_id, "parent_hypothesis_id")
             if not any(item.hypothesis_id == parent_hypothesis_id for item in self.list_hypotheses(task_id)):
@@ -125,11 +127,13 @@ class HypothesisManager:
                 "status": "proposed", "parent_hypothesis_id": parent_hypothesis_id,
             },
             subject_type="hypothesis", subject_id=identifier, method="hypothesis.propose",
+            parent_ids=provenance_parents,
         )
         return next(item for item in self.list_hypotheses(task_id) if item.hypothesis_id == identifier)
 
     def transition_hypothesis(
-        self, task_id: str, hypothesis_id: str, status: str, *, reason: str
+        self, task_id: str, hypothesis_id: str, status: str, *, reason: str,
+        parent_provenance_ids: tuple[str, ...] = (),
     ) -> HypothesisRecord:
         task_id = _identifier(task_id, "task_id")
         hypothesis_id = _identifier(hypothesis_id, "hypothesis_id")
@@ -141,13 +145,16 @@ class HypothesisManager:
         if status not in _HYPOTHESIS_TRANSITIONS.get(current.status, frozenset()):
             raise HypothesisError(f"invalid hypothesis transition: {current.status} -> {status}.")
         task = self._task(task_id)
+        provenance_parents = tuple(dict.fromkeys((
+            *current.provenance_ids, *self._validated_parent_ids(parent_provenance_ids),
+        )))
         self._publish(
             task_id, task.correlation_id, "reasoning.hypothesis_status_changed",
             f"Гипотеза {hypothesis_id}: {current.status} → {status}",
             {"hypothesis_id": hypothesis_id, "statement": current.statement,
              "previous_status": current.status, "status": status, "reason": reason},
             subject_type="hypothesis", subject_id=hypothesis_id,
-            method="hypothesis.transition", parent_ids=current.provenance_ids,
+            method="hypothesis.transition", parent_ids=provenance_parents,
         )
         return next(item for item in self.list_hypotheses(task_id) if item.hypothesis_id == hypothesis_id)
 
@@ -195,7 +202,8 @@ class HypothesisManager:
         return next(item for item in self.list_branches(task_id) if item.branch_id == identifier)
 
     def transition_branch(
-        self, task_id: str, branch_id: str, status: str, *, reason: str
+        self, task_id: str, branch_id: str, status: str, *, reason: str,
+        parent_provenance_ids: tuple[str, ...] = (),
     ) -> BranchRecord:
         task_id = _identifier(task_id, "task_id")
         branch_id = _identifier(branch_id, "branch_id")
@@ -207,6 +215,9 @@ class HypothesisManager:
         if status not in _BRANCH_TRANSITIONS.get(current.status, frozenset()):
             raise HypothesisError(f"invalid branch transition: {current.status} -> {status}.")
         task = self._task(task_id)
+        provenance_parents = tuple(dict.fromkeys((
+            *current.provenance_ids, *self._validated_parent_ids(parent_provenance_ids),
+        )))
         self._publish(
             task_id, task.correlation_id, "reasoning.branch_status_changed",
             f"Ветвь «{current.title}»: {current.status} → {status}",
@@ -214,7 +225,7 @@ class HypothesisManager:
              "title": current.title, "condition": current.condition,
              "previous_status": current.status, "status": status, "reason": reason},
             subject_type="reasoning_branch", subject_id=branch_id,
-            method="hypothesis.branch_transition", parent_ids=current.provenance_ids,
+            method="hypothesis.branch_transition", parent_ids=provenance_parents,
         )
         return next(item for item in self.list_branches(task_id) if item.branch_id == branch_id)
 
@@ -265,6 +276,16 @@ class HypothesisManager:
                 state[identifier]["provenance_ids"].extend(event.provenance_ids)
         return tuple(BranchRecord(**{**item, "provenance_ids": tuple(item["provenance_ids"])})
                      for item in state.values())
+
+    def _validated_parent_ids(self, values: tuple[str, ...]) -> tuple[str, ...]:
+        if not isinstance(values, (tuple, list)) or len(values) > 32:
+            raise HypothesisError("parent_provenance_ids must contain at most 32 identifiers.")
+        identifiers = tuple(_identifier(item, "parent_provenance_id") for item in values)
+        if len(set(identifiers)) != len(identifiers):
+            raise HypothesisError("parent_provenance_ids must be unique.")
+        if any(self.store.get_provenance(item) is None for item in identifiers):
+            raise HypothesisError("Every parent provenance ID must reference an existing record.")
+        return identifiers
 
     def _task(self, task_id: str):
         task = self.store.get_task(task_id)

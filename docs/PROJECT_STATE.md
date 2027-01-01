@@ -3,7 +3,7 @@
 Дата актуализации: 2027-01-01  
 Репозиторий: https://github.com/alexalxandrov/AI  
 Каноническая ветка: `main`  
-Проверенный HEAD: `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`
+Проверенный HEAD: `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`
 
 ## Последние интеграции
 
@@ -16,6 +16,8 @@
 - PR #29 — синхронизация состояния и handoff после verifier gate. Merge `06651a09b0374a17f688e3a43932feddac000b2d3ff2c00db0abdf4189a56ea6`; PR CI success.
 - PR #30 — Agent Planner & Explicit Approval Gate v0. Squash merge `39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0`; PR CI `53158005715`, push CI `53158003555`, post-merge main CI `53158080740`: success Python 3.11–3.14.
 - PR #32 — Independent STOP & Workflow Cancellation v0. Squash merge `2643fa16f85200f8835cc6a1f7dde519f9d07cb2ae3469bf079c4380186a33f6`; PR CI `53161362632`, push CI `53161357760`, post-merge main CI `53161505987`: success Python 3.11–3.14.
+- PR #35 — Deterministic Reasoning Recipes & Independent Verifier Coverage v0. Merge commit `7f679c3a73f1246dfd91dbf5d393b728dcb22e4db026986aa1437c083a912e04`; added typed recipe compiler and executor/verifier workflow support.
+- PR #36 — Durable hypotheses and Russian reasoning branches. Merge commit / current main HEAD `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`; CI #53171299724 passed Python 3.11–3.14 with 465 tests per interpreter and bootstrap/doctor/platform/TUI smoke.
 
 ## Продуктовые приоритеты
 
@@ -47,6 +49,8 @@
 - Independent VerificationRecord и provenance сохраняются durable; только `passed` открывает downstream и выставляет target `verification_independent=true`. Failed/inconclusive/malformed evidence останавливают workflow.
 - Capability `math.verify_rational` использует отдельный `fractions.Fraction` oracle для точной проверки рационального результата.
 - Agent Planner v0: typed recipe math.evaluate, deterministic candidate selection by capability/contracts/autonomy, Russian live candidate-check stream, durable proposal/approval/rejection/cancellation lifecycle.
+- Deterministic reasoning recipe compiler supports equation, propositional logic, Horn deduction and graph path typed inputs; Planner builds an executor → independent verifier DAG and blocks proposals without a compatible pair.
+- Durable hypothesis/branch base: `origin.core.hypotheses.HypothesisManager`, immutable read models, legal lifecycle transitions, append-only SQLite events and provenance; Russian stream renders real hypothesis/branch events. In main this manager is available but not yet automatically connected to Coordinator.
 - Proposal plan hash включает immutable agent_pins: candidate ID, version, spec SHA-256 и capability IDs. Pins проверяются при approval и перед запуском; AgentCoordinator повторно сверяет их до workflow_started.
 - Исполнение proposal возможно только после explicit approval, связанного с тем же plan hash. Missing agents дают recommendation, но автоматически не создаются и не активируются.
 - CLI: agents plan, show-plan, approve-plan, reject-plan, cancel-plan, execute-plan, stop; прямой agents coordinate остаётся низкоуровневым явным запуском.
@@ -88,15 +92,16 @@
 Расширение deterministic reasoning recipes и independent verifier coverage для equations, propositional logic, Horn deduction и graph search. Требования в [NEXT_TASK.md](NEXT_TASK.md).
 
 
-## P0 рабочая ветка — durable hypotheses/branches
+## P0 рабочая ветка — интеграция гипотез с AgentCoordinator
 
-PR #36 открыт: [Add durable hypotheses and Russian reasoning branch stream](https://github.com/alexalxandrov/AI/pull/36). Это изменение пока не входит в канонический main.
+PR #36 уже включён в main: `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
 
-- В отдельном компоненте `origin.core.hypotheses.HypothesisManager` реализованы явные гипотезы и ветви, их lifecycle и event-sourced восстановление.
-- События append-only и сохраняются через существующий SQLite-backed DurableEventBus; provenance каждого перехода связан с предыдущим состоянием.
-- Русский renderer показывает создание гипотез/ветвей, условия, идентификаторы и статусы.
-- `TaskRuntime.get_trace` загружает provenance, на который ссылаются durable events.
-- Push CI #53171299724: success на Python 3.11–3.14; 465 unit tests на каждой версии, setup/doctor/platform/TUI smoke success.
-- Граница текущей реализации: Planner/recipes пока не создают гипотезы автоматически. Интеграция с реальными точками ветвления остаётся следующим P0, фиктивные ветви запрещены.
+- `HypothesisManager` хранит явные гипотезы/ветви через существующие durable events и provenance; это не отдельная БД или runtime.
+- Текущая ветка `agent/gpt6/p0-hypothesis-workflow-integration-v1` создана от указанного HEAD.
+- В ветке Coordinator создаёт гипотезу только после фактического успешного результата executor step с обязательной независимой проверкой.
+- Гипотеза и ветвь получают стабильные IDs, исходные provenance операции/исполнения и русский durable event.
+- Независимый verifier переводит их в supported/rejected/inconclusive; workflow failure или STOP до verdict приводит к inconclusive.
+- Добавлены тестовые ожидания для успешного, отклонённого и неопределённого verdict, включая provenance lineage.
+- PR #37 CI passed: push #53175551176 и PR #53175554927; Python 3.11–3.14, 465 unit tests на каждой версии, setup, diagnostics, platform detection и TUI smoke — success.
 
-Канонический HEAD main на момент этой записи: `7f679c3a73f1246dfd91dbf5d393b728dcb22e4db026986aa1437c083a912e04`.
+Канонический HEAD main на момент начала ветки: `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.
