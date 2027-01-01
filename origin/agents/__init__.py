@@ -30,6 +30,7 @@ from .planner import (
     AgentPlanner,
     AgentPlannerError,
 )
+from .recipes import ReasoningRecipeError, compile_reasoning_recipe
 from .runtime import (
     AGENT_RUNTIME_VERSION,
     AgentExecutionError,
@@ -50,4 +51,5 @@ __all__ = [
     "AgentWorkflowResult", "AgentWorkflowStatus", "AgentWorkflowStepResult",
     "AGENT_PLANNER_VERSION", "AgentPlanProposal", "AgentPlanStatus",
     "AgentPlanner", "AgentPlannerError",
+    "ReasoningRecipeError", "compile_reasoning_recipe",
 ]
