@@ -732,7 +732,7 @@ class AgentCoordinator:
         if started_record is None and self._should_stop(workflow_id, token):
             return self._finish_cancelled(
                 workflow_id, plan_sha256, title, [], {},
-                reason=token.reason, on_event=on_event,
+                reason=token.reason, on_event=on_event, remaining_steps=ordered_steps,
             )
         if started_record is None:
             agent_pins: dict[str, dict[str, Any]] = {}
@@ -772,7 +772,7 @@ class AgentCoordinator:
                 if self._should_stop(workflow_id, token):
                     return self._finish_cancelled(
                         workflow_id, plan_sha256, title, [], {},
-                        reason=token.reason, on_event=on_event,
+                        reason=token.reason, on_event=on_event, remaining_steps=ordered_steps,
                     )
                 self._publish(
                     workflow_id, "agent.workflow_started", "start",
@@ -937,6 +937,7 @@ class AgentCoordinator:
                 return self._finish_cancelled(
                     workflow_id, plan_sha256, normalized["title"], step_results, outputs,
                     reason=token.reason, on_event=on_event,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
 
             if not any(
@@ -977,6 +978,7 @@ class AgentCoordinator:
                 return self._finish_cancelled(
                     workflow_id, plan_sha256, normalized["title"], step_results, outputs,
                     reason=token.reason, on_event=on_event,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
 
             try:
@@ -1030,6 +1032,7 @@ class AgentCoordinator:
                 return self._finish_cancelled(
                     workflow_id, plan_sha256, normalized["title"], step_results, outputs,
                     reason=result.error or token.reason, on_event=on_event,
+                    remaining_steps=ordered_steps[position + 1:],
                 )
 
             if result.status is not AgentExecutionStatus.SUCCEEDED or result.output is None:
