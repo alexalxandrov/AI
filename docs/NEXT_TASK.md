@@ -10,7 +10,7 @@
 - PR #9 Simple Equations v0: exact single-variable linear equations, independent substitution/classification oracle; 202/202 tests passed.
 - PR #10 Propositional Logic v0: bounded AST, exhaustive truth table, SAT/UNSAT and tautology classification; 240/240 tests passed.
 - PR #11 Explicit Rule Deduction v0: positive range-restricted Horn rules, bounded forward chaining, derivation provenance and independent fixed-point verifier; 281/281 tests passed.
-- PR #12 Graph Path Search v0: typed directed/undirected graph, BFS/Dijkstra, deterministic tie-breaking, independent Bellman-Ford-style optimality verifier; CI pending.
+- PR #12 Graph Path Search v0: typed directed/undirected graph, BFS/Dijkstra, deterministic tie-breaking, independent Bellman-Ford-style optimality verifier; 301/301 tests passed on Python 3.11–3.14.
 
 ## PR #12 acceptance
 
@@ -24,7 +24,7 @@
 - Independent verifier checks edge-by-edge validity, exact cost, reachability and optimality using a different bounded relaxation algorithm.
 - In-memory linked OperationRecord, VerificationRecord, ProvenanceRecord and EventRecord.
 - Versioned benchmark format 1.0.0 / suite 0.1.0, 20 cases, repeated execution for determinism.
-- CI matrix Python 3.11–3.14 plus setup, doctor, platform detection and TUI smoke test must pass.
+- CI push run 53118460200 and PR run 53118461742 passed on Python 3.11–3.14; 301/301 tests on Python 3.14 log; setup, doctor, platform detection and TUI smoke test passed in all jobs.
 - Update docs/PROJECT_STATE.md, docs/NEXT_TASK.md, docs/WORK_LOG.md, README.md and PR description with verified commit/run IDs.
 - Do not merge PR #12 or any earlier stacked PR without explicit user instruction.
 
