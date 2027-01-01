@@ -1299,12 +1299,17 @@ class AgentCoordinator:
                     reason=reason or "AgentRuntime reported cancellation.",
                 )
             stop_request = self.stop_controller.get_stop_request(workflow_id)
+            effective_reason = (
+                str(stop_request.payload.get("reason"))
+                if stop_request is not None and stop_request.payload.get("reason")
+                else reason
+            )
             terminal_event = self._publish(
                 workflow_id, "agent.workflow_cancelled", "cancelled",
                 f"Координатор: сценарий «{title}» отменён на безопасной границе.",
                 {
                     "workflow_id": workflow_id, "plan_sha256": plan_sha256,
-                    "title": title, "status": "cancelled", "reason": reason,
+                    "title": title, "status": "cancelled", "reason": effective_reason,
                     "requested_by": (
                         stop_request.payload.get("requested_by") if stop_request is not None else "local_stop"
                     ),
@@ -1324,7 +1329,8 @@ class AgentCoordinator:
         return AgentWorkflowResult(
             workflow_id=workflow_id, plan_sha256=plan_sha256,
             status=AgentWorkflowStatus.CANCELLED, steps=tuple(step_results),
-            outputs=dict(outputs), event_id=terminal_event.event_id, error=reason,
+            outputs=dict(outputs), event_id=terminal_event.event_id,
+            error=effective_reason,
         )
 
     def _finish_failed(
