@@ -37,6 +37,13 @@ class AgentPlannerCliTests(unittest.TestCase):
         self.assertEqual(cancel.agents_command, "cancel-plan")
         self.assertEqual(cancel.cancelled_by, "local_user")
 
+        stop = parser.parse_args([
+            "agents", "stop", "workflow_123",
+            "--requested-by", "local_user", "--reason", "Остановить выполнение",
+        ])
+        self.assertEqual(stop.agents_command, "stop")
+        self.assertEqual(stop.workflow_id, "workflow_123")
+
         execute = parser.parse_args(["agents", "execute-plan", "proposal_123"])
         self.assertEqual(execute.agents_command, "execute-plan")
         self.assertEqual(execute.proposal_id, "proposal_123")
