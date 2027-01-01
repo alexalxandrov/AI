@@ -572,6 +572,15 @@ class AgentPlanner:
                 )
             if proposal.plan is None:
                 raise AgentPlannerError("Approved plan is missing.")
+            approval_event = next(
+                (
+                    event for event in self.store.list_events(correlation_id=proposal_id)
+                    if event.event_type == "agent.plan_approved"
+                ),
+                None,
+            )
+            if approval_event is None or approval_event.payload.get("plan_sha256") != proposal.plan_sha256:
+                raise AgentPlannerError("Approval is missing or does not match the proposed plan hash.")
             plan_data = _thaw(proposal.plan)
             if _digest(plan_data) != proposal.plan_sha256:
                 raise AgentPlannerError("Approved plan hash has changed.")
