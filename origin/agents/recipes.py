@@ -215,8 +215,13 @@ def compile_reasoning_recipe(request: Mapping[str, Any]) -> dict[str, Any]:
     encoded = json.dumps(compiled, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     if len(encoded) > MAX_RECIPE_BYTES:
         raise ReasoningRecipeError(f"compiled recipe exceeds {MAX_RECIPE_BYTES} bytes.")
+    # Recipe metadata is consumed by AgentPlanner, not by the generic
+    # ReasoningEngine request schema. Validate only its execution DAG here.
+    engine_request = {"title": title, "operations": [operation]}
+    if request_id is not None:
+        engine_request["request_id"] = request_id
     try:
-        validate_request(compiled)
+        validate_request(engine_request)
     except (TypeError, ValueError, RuntimeError) as exc:
         raise ReasoningRecipeError(f"recipe does not satisfy the reasoning contract: {exc}") from exc
     return compiled
