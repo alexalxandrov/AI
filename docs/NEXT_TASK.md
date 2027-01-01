@@ -119,7 +119,7 @@ PR #36 is part of main at `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12
 
 Branch: `agent/gpt6/p0-hypothesis-workflow-integration-v1`, created directly from main HEAD `e70056e`.
 
-Implemented in the current branch; CI has not yet run:
+Implemented in the current branch; full PR and push CI passed on January 1, 2027:
 - `HypothesisManager.propose`, `transition_hypothesis` and `transition_branch` accept validated parent provenance IDs, so hypothesis creation can point to the actual agent execution and operation records, and final transitions can point to verifier provenance.
 - For an executor step with `requires_verification=true`, Coordinator creates a deterministic hypothesis and verification branch only after a real successful execution result exists.
 - The hypothesis moves to `testing`; the branch moves to `running`. They become `supported`, `rejected` or `inconclusive` only from the independent verifier verdict.
@@ -132,6 +132,6 @@ Implemented in the current branch; CI has not yet run:
 2. Add branch-level evidence for executor alternatives and ensure only independently verified branches support a final hypothesis.
 3. Complete equation domain restrictions/declared variables/extraneous-root checks; propositional counterexample artifacts; Horn goal/proof-chain output; graph bounds and inconclusive semantics.
 4. Expand STOP-at-each-handoff, verifier disagreement, malformed evidence, bounded/time-budget and replay tests.
-5. Run full CI on Python 3.11–3.14, setup, doctor, platform detection and TUI smoke before considering this branch tested.
+5. CI for PR #37 passed on Python 3.11–3.14: 465 unit tests per interpreter, setup, doctor/diagnostics, platform detection and TUI smoke all passed. Runs: push #53175551176; PR #53175554927.
 
 Do not declare P0 complete until the remaining acceptance criteria above are implemented and verified.

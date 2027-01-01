@@ -102,6 +102,6 @@ PR #36 уже включён в main: `e70056ea04faa3e594fecc6defc19dccc83719279
 - Гипотеза и ветвь получают стабильные IDs, исходные provenance операции/исполнения и русский durable event.
 - Независимый verifier переводит их в supported/rejected/inconclusive; workflow failure или STOP до verdict приводит к inconclusive.
 - Добавлены тестовые ожидания для успешного, отклонённого и неопределённого verdict, включая provenance lineage.
-- На момент записи CI ещё не запускался; изменения не считать протестированными до полного CI.
+- PR #37 CI passed: push #53175551176 и PR #53175554927; Python 3.11–3.14, 465 unit tests на каждой версии, setup, diagnostics, platform detection и TUI smoke — success.
 
 Канонический HEAD main на момент начала ветки: `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`.

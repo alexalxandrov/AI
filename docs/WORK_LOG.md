@@ -366,14 +366,14 @@
 
 ## 2027-01-01 — P0: связать durable hypotheses с независимой проверкой AgentCoordinator
 
-- Проверен канонический main: \`e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0\`; PR #35 и #36 уже включены. Открытые PR #21/#22 имеют устаревшие базы и не имеют CI runs на текущих head-коммитах; прямое слияние отложено.
-- Создана ветка \`agent/gpt6/p0-hypothesis-workflow-integration-v1\` непосредственно от актуального main.
-- \`HypothesisManager\` расширен поддержкой проверяемых parent provenance IDs при создании гипотезы и при переходах гипотез/ветвей.
-- \`AgentCoordinator\` создаёт deterministic hypothesis/branch только после фактического успешного executor результата, если шаг требует independent verifier.
+- Проверен канонический main: `e70056ea04faa3e594fecc6defc19dccc8371927925e944fded12f0c4a4b62c0`; PR #35 и #36 уже включены. Открытые PR #21/#22 имеют устаревшие базы и не имеют CI runs на текущих head-коммитах; прямое слияние отложено.
+- Создана ветка `agent/gpt6/p0-hypothesis-workflow-integration-v1` непосредственно от актуального main.
+- `HypothesisManager` расширен поддержкой проверяемых parent provenance IDs при создании гипотезы и при переходах гипотез/ветвей.
+- `AgentCoordinator` создаёт deterministic hypothesis/branch только после фактического успешного executor результата, если шаг требует independent verifier.
 - Гипотеза наследует provenance реального agent execution и reasoning operations; итоговый переход ссылается на provenance независимой VerificationRecord.
 - Verifier verdict переводит гипотезу и ветвь в supported/rejected/inconclusive. Workflow failure/STOP до verdict reconciles незавершённую проверку в inconclusive.
 - Durable coordinator event связывает workflow step, task, execution, output SHA-256, hypothesis ID и branch ID; Russian reasoning stream получил отдельную метку.
 - Добавлены тестовые assertions для успешного, failed, inconclusive и malformed-hash сценариев, включая provenance lineage.
 - Синхронизированы NEXT_TASK.md и PROJECT_STATE.md с фактическим main HEAD и текущей веткой.
-- Коммиты ветки на момент записи: HypothesisManager \`0e877c31b8524e954b15cc7a0fff486fac5b8b39d0df494487a1a93150584c1a\`; Coordinator \`ef4aeb2e1cfc2c1536f6ef9715abbc241c72d8ea2215a238067085d37351f9a6\`; Russian renderer \`5f9961315e0ac0ed9c251fdcf5536a8596c26fd1c1188b2e73ad71ebd5256e97\`; coordinator tests \`16351a818e53d80d57a42c46266a69767069f817245039b9953a8ab0e79f601c\`.
-- CI на этой ветке ещё не запускался; локальные тесты не запускались. Не заявлять реализацию протестированной до получения результатов Python 3.11–3.14 и smoke checks.
+- Коммиты ветки на момент записи: HypothesisManager `0e877c31b8524e954b15cc7a0fff486fac5b8b39d0df494487a1a93150584c1a`; Coordinator `ef4aeb2e1cfc2c1536f6ef9715abbc241c72d8ea2215a238067085d37351f9a6`; Russian renderer `5f9961315e0ac0ed9c251fdcf5536a8596c26fd1c1188b2e73ad71ebd5256e97`; coordinator tests `16351a818e53d80d57a42c46266a69767069f817245039b9953a8ab0e79f601c`.
+- PR CI #53175554927 и push CI #53175551176 завершились success на Python 3.11–3.14; во всех четырёх jobs прошли 465 unit tests, setup, diagnostics, platform detection и TUI smoke. Исправления после первых неуспешных запусков: идемпотентная публикация workflow↔hypothesis link event и сохранение полей verifier в русском renderer.
