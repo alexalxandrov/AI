@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -193,6 +194,22 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertNotEqual(first.task_id, second.task_id)
         self.assertFalse(second.duplicate)
         self.assertEqual(len(self.store.list_events(event_type="agent.execution_completed")), 2)
+
+
+    def test_concurrent_identical_invocations_are_serialized_and_idempotent(self):
+        def invoke():
+            return self.runtime.execute(
+                "arithmetic-helper", {"expression": "11*11"},
+                operations(), bindings(),
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = list(pool.map(lambda _: invoke(), range(2)))
+        self.assertEqual(first.execution_id, second.execution_id)
+        self.assertEqual(first.status, AgentExecutionStatus.SUCCEEDED)
+        self.assertEqual(second.status, AgentExecutionStatus.SUCCEEDED)
+        self.assertEqual(sorted([first.duplicate, second.duplicate]), [False, True])
+        self.assertEqual(len(self.store.list_events(event_type="agent.execution_completed")), 1)
 
     def test_reasoning_failure_is_recorded_without_claiming_output_verification(self):
         result = self.runtime.execute(
