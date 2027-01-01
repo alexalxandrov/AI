@@ -146,9 +146,13 @@ class AgentPlannerTests(unittest.TestCase):
             {item["capability_ids"][0] for item in proposal.selections},
             {"math.evaluate", "math.verify_rational"},
         )
-        self.assertEqual(len(streamed), 1)
-        self.assertEqual(streamed[0].event.event_type, "agent.plan_proposed")
-        rendered = format_event(streamed[0].sequence, streamed[0].event)
+        event_types = [item.event.event_type for item in streamed]
+        self.assertEqual(event_types[0], "agent.plan_scan_started")
+        self.assertEqual(event_types.count("agent.plan_candidate_checked"), 2)
+        self.assertEqual(event_types.count("agent.plan_agent_selected"), 2)
+        self.assertIn("agent.plan_dag_built", event_types)
+        self.assertEqual(event_types[-1], "agent.plan_proposed")
+        rendered = format_event(streamed[-1].sequence, streamed[-1].event)
         self.assertIn("[ПЛАН ПРЕДЛОЖЕН]", rendered)
         self.assertIn("агенты=", rendered)
         self.assertFalse(any(
