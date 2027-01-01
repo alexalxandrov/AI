@@ -88,9 +88,10 @@
         self.assertEqual(len(self.store.list_events(event_type="agent.execution_completed")), 1)
 
     def test_reasoning_failure_is_recorded_without_claiming_output_verification(self):
+        streamed = []
         result = self.runtime.execute(
             "arithmetic-helper", {"expression": "1/0"},
-            operations(), bindings(),
+            operations(), bindings(), on_event=streamed.append,
         )
         self.assertEqual(result.status, AgentExecutionStatus.FAILED)
         self.assertEqual(result.verification_status, VerificationStatus.NOT_RUN)
@@ -99,6 +100,9 @@
         event = self.store.get_event(result.event_id)
         self.assertEqual(event.event_type, "agent.execution_failed")
         self.assertIn("ReasoningExecutionError", event.payload["error"])
+        self.assertEqual(streamed[0].event.event_type, "agent.execution_started")
+        self.assertEqual(streamed[-1].event.event_type, "agent.execution_failed")
+        self.assertEqual(streamed[-1].event.payload["verification_status"], "not_run")
 
     def test_output_binding_failure_is_durably_verified_as_failed(self):
         result = self.runtime.execute(
