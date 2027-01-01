@@ -636,7 +636,7 @@ class AgentRuntime:
             or active_after_execution["pointer"]["candidate_id"] != active["pointer"]["candidate_id"]
             or active_after_execution["artifact"]["spec_sha256"] != active["artifact"]["spec_sha256"]
         ):
-            return self._record_outcome(
+            return finish(
                 execution_id=execution_id, active=active, task_id=execution.task_id,
                 request_id=namespaced_request["request_id"], input_sha256=input_sha256,
                 request_sha256=request_sha256, node_id_map=node_id_map,
@@ -649,7 +649,7 @@ class AgentRuntime:
             output = _resolve_output_bindings(namespaced_bindings, execution.outputs)
             checked_output = self.factory.validate_agent_output(agent_id, output)
         except (AgentFactoryError, AgentExecutionError) as exc:
-            return self._record_outcome(
+            return finish(
                 execution_id=execution_id, active=active, task_id=execution.task_id,
                 request_id=namespaced_request["request_id"], input_sha256=input_sha256,
                 request_sha256=request_sha256, node_id_map=node_id_map,
@@ -657,7 +657,7 @@ class AgentRuntime:
                 verification_status=VerificationStatus.FAILED,
                 error=f"{type(exc).__name__}: {str(exc)[:1000]}",
             )
-        return self._record_outcome(
+        return finish(
             execution_id=execution_id, active=active, task_id=execution.task_id,
             request_id=namespaced_request["request_id"], input_sha256=input_sha256,
                 request_sha256=request_sha256, node_id_map=node_id_map,
