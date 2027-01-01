@@ -986,6 +986,28 @@ class AgentCoordinator:
                     outputs, failed, on_event=on_event, cancellation=token,
                 )
 
+            if result.status is AgentExecutionStatus.CANCELLED:
+                cancelled_step = AgentWorkflowStepResult(
+                    step_id=step_id, agent_id=step["agent_id"], status="cancelled",
+                    execution_id=result.execution_id, task_id=result.task_id,
+                    output=None, output_sha256=None,
+                    verification_status=result.verification_status.value,
+                    verification_independent=None, role=step["role"],
+                    verifies=step["verifies"], depends_on=tuple(step["depends_on"]),
+                    error=result.error or token.reason,
+                )
+                self._publish(
+                    workflow_id, "agent.workflow_step_cancelled", f"step-cancelled:{step_id}",
+                    f"Подзадача {step_id} остановлена внутри AgentRuntime.",
+                    {"workflow_id": workflow_id, **cancelled_step.to_dict()},
+                    on_event=on_event,
+                )
+                step_results.append(cancelled_step)
+                return self._finish_cancelled(
+                    workflow_id, plan_sha256, normalized["title"], step_results, outputs,
+                    reason=result.error or token.reason, on_event=on_event,
+                )
+
             if result.status is not AgentExecutionStatus.SUCCEEDED or result.output is None:
                 failed = AgentWorkflowStepResult(
                     step_id=step_id, agent_id=step["agent_id"], status="failed",
