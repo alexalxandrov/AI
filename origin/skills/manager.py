@@ -61,6 +61,7 @@ _REQUIRED_SECTIONS = (
     "Tests",
     "Provenance requirements",
 )
+REQUIRED_SKILL_SECTIONS = _REQUIRED_SECTIONS
 _SECTION_ALIASES = {
     "purpose": "Purpose",
     "scope": "Scope",
@@ -240,7 +241,7 @@ def _safe_text(value: Any, field: str, limit: int) -> str:
     if not isinstance(value, str) or not value.strip():
         raise SkillManagerError(f"{field} должен быть непустой строкой.")
     value = value.strip()
-    if len(value) > limit or any(ord(char) < 32 and char not in "\t\n\r" for char in value):
+    if len(value) > limit or any(ord(char) < 32 or ord(char) == 127 for char in value):
         raise SkillManagerError(f"{field} превышает лимит или содержит управляющие символы.")
     return value
 
@@ -499,12 +500,14 @@ class SkillManager:
             version = record.get("version")
             digest = record.get("sha256")
             status = record.get("status", "pending_review")
+            durable_import = record.get("durable_import", False)
             stored_path = record.get("stored_path")
             if (
                 not isinstance(skill_id, str) or not _ID_RE.fullmatch(skill_id)
                 or not isinstance(version, str) or not _VERSION_RE.fullmatch(version)
                 or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
                 or not isinstance(status, str) or status not in _STATUS_TRANSITIONS
+                or not isinstance(durable_import, bool)
                 or not isinstance(stored_path, str) or not stored_path
             ):
                 raise SkillManagerError(f"Skill registry entry {index} имеет некорректные поля id/version/hash/status/path.")
@@ -518,26 +521,28 @@ class SkillManager:
         correlation_id = _skill_correlation_id(record["id"], record["version"])
         events = self.store.list_events(correlation_id=correlation_id)
         transitions = list(record.get("transitions", []))
-        durable_import = record.get("durable_import") is True
-        has_import_event = bool(events and events[0].event_type == "skill.imported")
-        if not events:
-            # Compatibility with legacy inbox entries created before transactional
-            # Skill import. New imports must retain their durable import event.
-            if durable_import or record.get("status", "pending_review") != "pending_review" or transitions:
-                raise SkillConflictError("Skill registry lifecycle state has no durable SQLite event history.")
-            return
-        if durable_import and not has_import_event:
-            raise SkillConflictError("Durable Skill import event is missing from the SQLite event journal.")
+        durable_import = record.get("durable_import", False)
         subject_id = _skill_subject_id(record["id"], record["version"])
         provenance_records = self.store.list_provenance(
             subject_type="skill", subject_id=subject_id,
         )
+        if not events:
+            # Legacy inbox records may predate durable imports, but they must have
+            # no journal or provenance artifacts. New imports fail closed on loss.
+            if durable_import:
+                raise SkillConflictError("Durable Skill import event is missing from the SQLite event journal.")
+            if provenance_records:
+                raise SkillConflictError("Skill provenance exists without its corresponding durable event history.")
+            if record.get("status", "pending_review") != "pending_review" or transitions:
+                raise SkillConflictError("Skill registry lifecycle state has no durable SQLite event history.")
+            return
+        has_import_event = events[0].event_type == "skill.imported"
+        if durable_import != has_import_event:
+            raise SkillConflictError("Durable Skill import marker does not match its SQLite import event.")
         expected_event_count = len(transitions) + (1 if has_import_event else 0)
         if len(events) != len(provenance_records) or len(events) != expected_event_count:
             raise SkillConflictError(
-                "Skill registry, event journal and provenance chain have different history lengths "
-                f"(events={len(events)}, provenance={len(provenance_records)}, "
-                f"transitions={len(transitions)}, import_event={has_import_event})."
+                "Skill registry, event journal and provenance chain have different history lengths."
             )
         provenance_by_id = {item.provenance_id: item for item in provenance_records}
         ordered_provenance: list[ProvenanceRecord] = []
@@ -1379,4 +1384,5 @@ __all__ = [
     "SkillNotFoundError",
     "SkillConflictError",
     "parse_skill_markdown",
+    "REQUIRED_SKILL_SECTIONS",
 ]

@@ -57,3 +57,12 @@ PR #16 Agent Runtime v0 включён в main: merge commit ce42b69b2ea591b9462
 
 ## Готовое сообщение для продолжения
 «Продолжай ORIGIN по HANDOFF.md. Сначала изучи AGENTS.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md; проверь актуальный Git HEAD. Выполни одну приоритетную задачу, не повторяя уже сделанное. Обнови состояние, журнал, решения и тесты. Не заявляй о проверках, которые не запускал».
+
+
+## Актуальная передача — 2027-01-01
+
+Проверенный основной источник истины — ветка `main` на `af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09`. PR #17 слит. Его CI `53145868216` прошёл Python 3.11–3.14, 392 теста на Python 3.14 и все bootstrap/doctor/platform/TUI checks; post-merge main CI `53145975026` также зелёный.
+
+Исходная ветка PR #18 разошлась с main и имеет неуспешный CI; не сливать её напрямую. Новая ветка `agent/gpt6/skill-integration-hardening-v0` основана непосредственно на актуальном main и переносит дополнительные проверки strict CLI, control characters, durable import marker и artifact/provenance integrity с исправлениями, найденными при аудите. Продолжать работу с неё после полного CI.
+
+Следующий большой блок после Skill hardening: read-only Computer Control observation v0 для Kali X11, Kali Wayland и macOS. Не реализовывать click/type, root/uinput обходы или автоматическую выдачу разрешений на этом этапе.
