@@ -6,13 +6,15 @@ from origin.core import CapabilityRegistry, ReasoningEngine, ReasoningExecutionE
 
 
 class CapabilityRegistryTests(unittest.TestCase):
-    def test_registry_is_closed_and_lists_six_capabilities(self):
+    def test_registry_is_closed_and_lists_all_ten_capabilities(self):
         registry = CapabilityRegistry()
-        self.assertEqual(len(registry.list()), 6)
+        self.assertEqual(len(registry.list()), 10)
         self.assertEqual(
             [item.capability_id for item in registry.list()],
-            ["graph.shortest_path", "logic.horn_deduction", "logic.propositional",
-             "math.evaluate", "math.solve_equation", "math.verify_rational"],
+            ["graph.shortest_path", "graph.verify_shortest_path",
+             "logic.horn_deduction", "logic.propositional", "logic.verify_horn",
+             "logic.verify_propositional", "math.evaluate", "math.solve_equation",
+             "math.verify_equation", "math.verify_rational"],
         )
 
     def test_unknown_capability_is_rejected_before_task_creation(self):
