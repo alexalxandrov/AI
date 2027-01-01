@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable
 from uuid import NAMESPACE_URL, uuid5
 
+from ..core.cancellation import CancellationToken, StopController
 from ..core.events import DurableEventBus
 from ..core.models import (
     EventRecord, ProvenanceRecord, ProvenanceType, VerificationRecord, VerificationStatus,
@@ -47,6 +48,7 @@ class AgentWorkflowError(RuntimeError):
 class AgentWorkflowStatus(str, Enum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 @dataclass(frozen=True, slots=True)
@@ -432,6 +434,7 @@ class AgentCoordinator:
         if self.runtime.store is not store:
             raise TypeError("runtime must use the same SQLiteStore.")
         self.events = DurableEventBus(store)
+        self.stop_controller = StopController(store)
         self._lock = RLock()
 
     def _publish(
@@ -465,7 +468,11 @@ class AgentCoordinator:
                 self.store.save_verification(verification)
             receipt = self.events.publish(event)
         if on_event is not None:
-            on_event(StreamEvent(receipt.sequence, event))
+            try:
+                on_event(StreamEvent(receipt.sequence, event))
+            except Exception:
+                # UI/stream failures must never disable the independent STOP path.
+                pass
         return event
 
     @staticmethod
@@ -644,6 +651,7 @@ class AgentCoordinator:
             for event in events
             if event.event_type in {
                 "agent.workflow_step_completed", "agent.workflow_step_failed",
+                "agent.workflow_step_cancelled",
             }
         ]
         for event in events:
@@ -668,7 +676,11 @@ class AgentCoordinator:
             step.step_id: dict(step.output)
             for step in steps if step.status == "succeeded" and step.output is not None
         }
-        status = AgentWorkflowStatus.SUCCEEDED if terminal.event_type == "agent.workflow_completed" else AgentWorkflowStatus.FAILED
+        status = (
+            AgentWorkflowStatus.SUCCEEDED if terminal.event_type == "agent.workflow_completed"
+            else AgentWorkflowStatus.CANCELLED if terminal.event_type == "agent.workflow_cancelled"
+            else AgentWorkflowStatus.FAILED
+        )
         return AgentWorkflowResult(
             workflow_id=workflow_id, plan_sha256=plan_sha256, status=status,
             steps=steps, outputs=outputs, event_id=terminal.event_id,
@@ -680,15 +692,17 @@ class AgentCoordinator:
         plan: Mapping[str, Any],
         *,
         on_event: Callable[[StreamEvent], None] | None = None,
+        cancellation: CancellationToken | None = None,
     ) -> AgentWorkflowResult:
         with self._lock:
-            return self._execute(plan, on_event=on_event)
+            return self._execute(plan, on_event=on_event, cancellation=cancellation)
 
     def _execute(
         self,
         plan: Mapping[str, Any],
         *,
         on_event: Callable[[StreamEvent], None] | None = None,
+        cancellation: CancellationToken | None = None,
     ) -> AgentWorkflowResult:
         normalized, ordered_steps, plan_sha256 = _normalise_plan(plan)
         workflow_id = normalized["workflow_id"]
