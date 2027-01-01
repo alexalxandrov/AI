@@ -44,6 +44,7 @@ class ReasoningRecipeTests(unittest.TestCase):
                     "inputs": inputs,
                 })
                 self.assertEqual(compiled["request_id"], "scenario-ru-01")
+                self.assertNotIn("inputs", compiled)
                 self.assertEqual(len(compiled["operations"]), 1)
                 self.assertEqual(compiled["operations"][0]["capability"], capability)
                 self.assertEqual(compiled["operations"][0]["node_id"], "reason")

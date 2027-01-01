@@ -356,16 +356,26 @@ class AgentPlannerTests(unittest.TestCase):
 
 def recipe_agent_spec(agent_id, capability_id, task_type, *, verifier=False):
     task_fields = {
-        "equation": {"equation": {"type": "string", "maxLength": 2048}},
-        "propositional_logic": {"formula": {"type": "string", "maxLength": 2048}},
+        "equation": {
+            "equation": {"type": "string", "maxLength": 2048},
+            "declared_variables": {"type": "array", "maxItems": 1, "items": {"type": "string"}},
+            "domain": {"type": "object", "additionalProperties": True},
+        },
+        "propositional_logic": {
+            "formula": {"type": "string", "maxLength": 4096},
+            "question": {"type": "string", "enum": ["satisfiable", "tautology", "entailment"]},
+            "variables": {"type": "array", "maxItems": 128, "items": {"type": "string"}},
+        },
         "horn_deduction": {
             "facts": {"type": "array", "maxItems": 4096, "items": {"type": "object", "additionalProperties": True}},
             "rules": {"type": "array", "maxItems": 256, "items": {"type": "object", "additionalProperties": True}},
+            "goals": {"type": "array", "maxItems": 256, "items": {"type": "object", "additionalProperties": True}},
         },
         "graph_path": {
             "graph": {"type": "object", "additionalProperties": True},
             "source": {"type": "string", "maxLength": 128},
             "target": {"type": "string", "maxLength": 128},
+            "constraints": {"type": "object", "additionalProperties": True},
         },
     }[task_type]
     input_properties = dict(task_fields)

@@ -19,7 +19,11 @@ from ..core.reasoning import StreamEvent
 from ..core.storage import SQLiteStore
 from .coordinator import AgentCoordinator, AgentWorkflowResult, AgentWorkflowStatus
 from .factory import AgentFactory, AgentFactoryError, CandidateStatus
-from .recipes import ReasoningRecipeError, compile_reasoning_recipe
+from .recipes import (
+    ReasoningRecipeError,
+    compile_reasoning_recipe,
+    normalize_reasoning_recipe_inputs,
+)
 
 
 AGENT_PLANNER_VERSION = "0.3.0"
@@ -369,7 +373,7 @@ class AgentPlanner:
             "horn_deduction": "logic.verify_horn",
             "graph_path": "graph.verify_shortest_path",
         }[request["task_type"]]
-        typed_inputs = dict(compiled["inputs"])
+        typed_inputs = normalize_reasoning_recipe_inputs(request["task_type"], request["inputs"])
         verifier_input_keys = tuple(typed_inputs)
         executor_sample_output = {"result": {}}
         executors, executor_rejections = self._active_candidates(

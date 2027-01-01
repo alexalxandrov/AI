@@ -170,6 +170,14 @@ def _validate_inputs(task_type: str, raw: Any) -> dict[str, Any]:
     return data
 
 
+def normalize_reasoning_recipe_inputs(task_type: str, raw: Any) -> dict[str, Any]:
+    """Return the canonical typed input packet shared by executor and verifier."""
+    task_type = _text(task_type, "task_type", 64)
+    if task_type not in _CAPABILITIES:
+        raise ReasoningRecipeError(f"unsupported task_type: {task_type!r}.")
+    return _validate_inputs(task_type, raw)
+
+
 def compile_reasoning_recipe(request: Mapping[str, Any]) -> dict[str, Any]:
     """Compile a typed task into a validated one-operation reasoning DAG.
 
@@ -185,7 +193,7 @@ def compile_reasoning_recipe(request: Mapping[str, Any]) -> dict[str, Any]:
     if task_type not in _CAPABILITIES:
         raise ReasoningRecipeError(f"unsupported task_type: {task_type!r}.")
     title = _text(raw["title"], "title", MAX_TITLE_CHARS)
-    inputs = _validate_inputs(task_type, raw["inputs"])
+    inputs = normalize_reasoning_recipe_inputs(task_type, raw["inputs"])
     request_id = raw.get("request_id")
     if request_id is not None:
         request_id = _text(request_id, "request_id", 128)
@@ -209,7 +217,9 @@ def compile_reasoning_recipe(request: Mapping[str, Any]) -> dict[str, Any]:
         "arguments": arguments,
         "depends_on": [],
     }
-    compiled: dict[str, Any] = {"title": title, "inputs": inputs, "operations": [operation]}
+    # The compiled value is a strict ReasoningEngine request. Planner metadata
+    # is obtained separately through normalize_reasoning_recipe_inputs().
+    compiled: dict[str, Any] = {"title": title, "operations": [operation]}
     if request_id is not None:
         compiled["request_id"] = request_id
     encoded = json.dumps(compiled, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -227,4 +237,4 @@ def compile_reasoning_recipe(request: Mapping[str, Any]) -> dict[str, Any]:
     return compiled
 
 
-__all__ = ["ReasoningRecipeError", "compile_reasoning_recipe"]
+__all__ = ["ReasoningRecipeError", "compile_reasoning_recipe", "normalize_reasoning_recipe_inputs"]
