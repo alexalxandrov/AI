@@ -47,3 +47,14 @@ ORIGIN — локальная платформа независимого reason
 1. Завершить Skill validation/import/provenance hardening в отдельном PR после полного CI.
 2. Затем: Computer Control observation v0 — common typed contract, read-only platform/capability detection and mocked conformance tests for Kali X11, Kali Wayland and macOS.
 3. Только позже — permission-gated reversible actions with postcondition verification and independent STOP.
+
+
+## Current work — PR #20 Desktop Capability Reporting / Read-only Observation v0
+
+Branch: `agent/gpt6/desktop-observation-v0`, based on main head `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`.
+
+Implemented: typed desktop models; passive platform/session detection; X11 optional python-xlib window metadata; Wayland passive XDG Portal presence check (no Request); macOS optional Quartz window metadata and TCC preflight (no prompt); root CLI commands `desktop capabilities` and `desktop observe`; 20 provider/model tests and 3 CLI tests. Actions remain disabled_by_policy. CI pending.
+
+CI baseline: PR #19 Skill audit hardening CI run 53146531311 passed Python 3.11–3.14 with 395/395 tests on Python 3.14; main push run 53146620512 also passed. Current main HEAD before PR #20: 68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870.
+
+Limitations: X11 requires optional python-xlib; Wayland global window list is not portable and remains unsupported; macOS AX tree and pixel capture are not implemented, and window metadata may be degraded without Screen Recording. No click/type/focus mutation, root, uinput, shell or bypass.
