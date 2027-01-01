@@ -621,16 +621,21 @@ class AgentFactory:
             directory.mkdir(parents=True, exist_ok=True)
 
     def _safe_path(self, path: Path) -> Path:
-        resolved = path.resolve(strict=False)
+        lexical = Path(os.path.abspath(path))
         try:
-            resolved.relative_to(self.root)
+            relative = lexical.relative_to(self.root)
         except ValueError as exc:
             raise AgentFactoryError("Factory path escapes the configured project root.") from exc
         current = self.root
-        for part in resolved.relative_to(self.root).parts:
+        for part in relative.parts:
             current = current / part
-            if current.exists() and current.is_symlink():
+            if current.is_symlink():
                 raise AgentFactoryError("Symlink paths are not allowed inside Agent Factory storage.")
+        resolved = lexical.resolve(strict=False)
+        try:
+            resolved.relative_to(self.root)
+        except ValueError as exc:
+            raise AgentFactoryError("Factory path resolves outside the configured project root.") from exc
         return resolved
 
     def _atomic_json(self, path: Path, data: Mapping[str, Any]) -> None:
@@ -800,14 +805,17 @@ class AgentFactory:
                 raw_registry = _loads_strict(registry_path.read_text(encoding="utf-8"))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                 raise AgentFactoryError(f"Cannot read skill registry: {exc}") from exc
-            if not isinstance(raw_registry, list):
-                raise AgentFactoryError("Skill registry must be a JSON array.")
+            if not isinstance(raw_registry, list) or len(raw_registry) > 10_000:
+                raise AgentFactoryError("Skill registry must be a bounded JSON array.")
         else:
             raw_registry = []
-        skill_by_id = {
-            item.get("id"): item for item in raw_registry
-            if isinstance(item, dict) and isinstance(item.get("id"), str)
-        }
+        skill_by_id: dict[str, dict[str, Any]] = {}
+        for index, item in enumerate(raw_registry):
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+                raise AgentFactoryError(f"Skill registry record {index} is malformed.")
+            if item["id"] in skill_by_id:
+                raise AgentFactoryError(f"Skill registry contains duplicate id {item['id']!r}.")
+            skill_by_id[item["id"]] = item
         for reference in spec.skill_refs:
             skill = skill_by_id.get(reference.skill_id)
             if skill is None:
