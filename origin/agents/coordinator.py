@@ -438,6 +438,23 @@ class AgentCoordinator:
         *,
         on_event: Callable[[StreamEvent], None] | None,
     ) -> tuple[str, VerificationStatus]:
+        existing_event = next(
+            (
+                event for event in self.store.list_events(correlation_id=workflow_id)
+                if event.event_type in {
+                    "agent.workflow_verification_completed",
+                    "agent.workflow_verification_failed",
+                    "agent.workflow_verification_inconclusive",
+                }
+                and event.payload.get("target_step_id") == target_step["step_id"]
+                and event.payload.get("verifier_step_id") == verifier_step["step_id"]
+            ),
+            None,
+        )
+        if existing_event is not None:
+            return existing_event.payload["verdict"], VerificationStatus(
+                existing_event.payload["verification_status"]
+            )
         verdict = verifier_output.get("verdict")
         checked_hash = verifier_output.get("checked_output_sha256")
         evidence = verifier_output.get("evidence")
