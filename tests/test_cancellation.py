@@ -169,7 +169,7 @@ class AgentWorkflowStopTests(unittest.TestCase):
             events = store.list_events(correlation_id=workflow_id)
             self.assertFalse(any(item.event_type == "agent.workflow_started" for item in events))
             self.assertTrue(any(item.event_type == "agent.workflow_cancelled" for item in events))
-            self.assertFalse(any(item.event_type == "agent.execution_started" for item in events))
+            self.assertFalse(any(item.event_type == "agent.execution_started" for item in store.list_events()))
 
     def test_stop_between_executor_and_verifier_survives_callback_exception(self):
         with tempfile.TemporaryDirectory() as temporary, SQLiteStore(":memory:") as store:
@@ -195,7 +195,7 @@ class AgentWorkflowStopTests(unittest.TestCase):
             self.assertFalse(any(
                 item.event_type == "agent.execution_started"
                 and item.payload.get("agent_id") == "math-verifier"
-                for item in events
+                for item in store.list_events()
             ))
             self.assertTrue(any(item.event_type == "agent.workflow_cancelled" for item in events))
 
