@@ -8,6 +8,7 @@
 - PR #14 Reasoning Stream TUI v0 включён в main.
 - PR #15 Agent Factory v0 включён в main; merge commit db38910ee6d1bd29377bae01359a36714805075f1c52cf6bfe94611f88fed095.
 - PR #16 Agent Runtime v0 включён в main; merge commit ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98.
+- PR #17 Safe Skill Analysis / Integration v0 merged to main at af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09; main push CI run 53145975026 passed.
 - Main push runs 53142537819 and 53142576958: success Python 3.11–3.14; run 53142537819 confirms 356/356 tests on Python 3.14.
 
 ## Реализованная база в main
@@ -20,56 +21,22 @@
 - Agent Runtime v0: execute active Agent Specs through ReasoningEngine, output bindings/contracts, final verification/provenance/event, deterministic idempotency and main.py agents execute.
 - Root main.py remains the project entrypoint.
 
-## PR #17 — Safe Skill Analysis / Integration v0 (current work)
+## PR #17 — Safe Skill Analysis / Integration v0 (merged)
 
-Branch: agent/gpt6/skill-integration-v0, created from current main commit ce42b69b2ea591b946253ef3a791100d41f531a613f9cbce5b1540a0671e9a98.
-PR #17 has not yet been opened. CI pending.
+Merged to main at af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09. Main push CI run 53145975026 succeeded. The merged subsystem includes transactional Skill import, strict parser, exact capability analysis, English/Russian policy findings, declarative integration proposals/candidates, static tests, explicit approval/activation/reject/deprecate, immutable versions and SQLite event/provenance audit.
 
-### Implemented so far
+## Current follow-up — PR #19 Skill audit hardening
 
-- New origin.skills package and SkillManager.
-- Strict bounded Markdown front matter and level-two section parser.
-- Metadata: id/name/version/description, optional language/compatibility and JSON array requested_capabilities.
-- Skill identity is (id, version, SHA-256); different versions of the same ID coexist.
-- Required sections: Purpose, Scope, Inputs, Outputs, Preconditions, Knowledge / Rules, Procedure, Verification, Constraints, Examples, Tests and Provenance requirements.
-- Analysis checks source integrity/path, exact requested capability IDs and versions, required section coverage, code fences, external links and active HTML.
-- Static policy scan for instruction override, safety disablement, approval bypass, privilege escalation, shell execution, secret exfiltration, download/execute, protected-core mutation, pretrained model requirements, remote shell pipelines and active HTML includes.
-- External links are report-only; no network access.
-- Proposal state: ready / incompatible / blocked.
-- Candidate is immutable declarative JSON only; no code generation or execution.
-- Static test suite checks file hashes, candidate/proposal identity, source containment, non-executable flags and live capability versions. Markdown code/tests are never run.
-- Approval and activation require explicit actor; active source stored per ID/version and exact hash; deprecate/reject transitions durable.
-- Lifecycle transitions use SQLite EventRecord and ProvenanceRecord; registry state is compensated if event journaling fails.
-- AgentFactory reference checker now supports several Skill versions under the same ID and pins exact id+version+SHA-256.
-- main.py CLI: import/list/validate/analyze/propose/build-candidate/test/approve/activate/reject/deprecate/show.
+Branch: agent/gpt6/skill-audit-hardening-v0, created from the latest main commit above. PR not yet open; CI pending.
 
-### PR #17 acceptance criteria
-
-1. Strict parser rejects malformed/duplicate/unknown front matter, malformed capability arrays, duplicate section headings, excessive metadata and unclosed code fences.
-2. UTF-8, file size, root containment and symlink restrictions are enforced.
-3. Source hash must match imported registry at analysis, proposal, candidate test and activation boundaries.
-4. Capability map contains only exact existing ID/version pairs; unsupported requests become incompatible and never trigger substitution or permission grants.
-5. All required sections must be present and non-empty for candidate readiness.
-6. Static policy findings identify rule ID, severity and bounded excerpt; critical/high conflicts block candidate creation.
-7. HTML includes and external links are not loaded; links are listed for manual review.
-8. Proposal records analysis hash, capability mapping, missing requirements, policy findings and human decisions.
-9. Candidate is immutable JSON with executable=false; no code generation, dynamic import or execution.
-10. Static tests verify source/candidate/proposal hashes, contained paths and current pinned capability versions; Skill-authored Examples and Tests are never executed.
-11. Human approval is required before activation; actor/note are recorded.
-12. Activation copies exact bytes into a versioned directory and writes an immutable active manifest.
-13. Multiple versions of one Skill ID coexist; AgentFactory resolves the exact version/hash.
-14. Lifecycle EventRecord and ProvenanceRecord are durable and linked; registry state rolls back on journal failure.
-15. CLI end-to-end path works: import → analyze → propose → build-candidate → test → approve → activate.
-16. Rejection/deprecation are valid guarded transitions.
-17. CI must pass Python 3.11–3.14, complete unit suite, setup, doctor, platform detection and TUI smoke.
-
-### Known boundaries to retain
-
-- Lexical policy scan is deterministic and bounded; it is not a universal prompt-injection or natural-language classifier.
-- External links remain unfetched; no remote imports.
-- Skill text is not automatically fed into ReasoningEngine/Agent Runtime. Active Skill is a pinned declarative reference; a future bounded adapter must define its use.
-- No executable artifacts are built from Markdown. No shell, subprocess, LLM, weights, network actions or Computer Control.
-- Single writer process per project DB; no cross-process locks/leases.
+Implemented deltas:
+- Export REQUIRED_SKILL_SECTIONS as package API.
+- Strict `main.py skills validate`: structured mandatory-section report, code fence/link/HTML reporting, untrusted/executed flags; exits nonzero on missing required sections.
+- Reject DEL and all other ASCII control characters in Skill metadata/lifecycle actor fields.
+- Add tests that durable_import=true cannot be used without an SQLite skill.imported event and that durable_import must be a boolean.
+- Preserve main's nuanced proposal classification: missing sections/unsupported capabilities are incompatible; high/critical policy findings are blocked.
+- Current Skill-specific test files: 35 unit tests and 3 CLI tests; run full CI before claiming validation.
+- Earlier PR #18 branch is superseded; do not use its divergent base.
 
 ## Следующая задача после PR #17: PR #18 — Capability Reporting and Read-only Computer Control
 
