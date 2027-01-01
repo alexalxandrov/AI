@@ -34,6 +34,9 @@ _EVENT_LABELS = {
     "agent.workflow_step_failed": "ПОДЗАДАЧА ОШИБКА",
     "agent.workflow_completed": "СЦЕНАРИЙ ГОТОВ",
     "agent.workflow_failed": "СЦЕНАРИЙ ОШИБКА",
+    "agent.workflow_verification_completed": "ПРОВЕРКА ПРОЙДЕНА",
+    "agent.workflow_verification_failed": "ПРОВЕРКА НЕ ПРОЙДЕНА",
+    "agent.workflow_verification_inconclusive": "ПРОВЕРКА НЕОПРЕДЕЛЁННА",
 }
 
 
@@ -101,6 +104,18 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
         parts.append(f"сценарий={_clean(workflow_id)}")
     if step_id:
         parts.append(f"подзадача={_clean(step_id)}")
+    target_step_id = payload.get("target_step_id")
+    if target_step_id:
+        parts.append(f"проверяется={_clean(target_step_id)}")
+    verifier_agent_id = payload.get("verifier_agent_id")
+    if verifier_agent_id:
+        parts.append(f"верификатор={_clean(verifier_agent_id)}")
+    verdict = payload.get("verdict")
+    if verdict:
+        parts.append(f"вердикт={_STATUS_LABELS.get(str(verdict), _clean(verdict))}")
+    method_id = payload.get("method_id")
+    if method_id:
+        parts.append(f"метод={_clean(method_id)}")
     agent_id = payload.get("agent_id")
     agent_version = payload.get("agent_version")
     if agent_id:
