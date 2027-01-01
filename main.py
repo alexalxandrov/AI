@@ -331,7 +331,10 @@ def doctor(root: Path = ROOT) -> list[tuple[str, bool, str]]:
         isinstance(configured_platforms, list) and expected_platforms.issubset(set(configured_platforms)),
         "Linux X11, Linux Wayland, macOS (цели конфигурации; адаптеры ещё не реализованы)",
     ))
-    checks.append(("Reasoning Engine", False, "ещё не реализован — ожидаемо для bootstrap"))
+    try:
+        checks.append(("Reasoning Engine", True, f"{len(CapabilityRegistry().list())} зарегистрированных возможностей; последовательное исполнение"))
+    except Exception as exc:
+        checks.append(("Reasoning Engine", False, str(exc)))
     runtime = detect_host_environment()
     checks.append(("Текущая среда", True, format_host_environment(runtime)))
     checks.append(("Основная Linux-цель", True, "Kali Linux; фактическая DE/session определяется автоматически"))
@@ -446,6 +449,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("doctor", help="проверить окружение и состояние модулей")
     sub.add_parser("platform", help="показать обнаруженную ОС, дистрибутив и графическую сессию")
     sub.add_parser("run", help="запустить TUI")
+    reason = sub.add_parser("reason", help="исполнить типизированный план рассуждения из JSON")
+    reason.add_argument("request", type=Path, help="путь к request.json")
+    sub.add_parser("capabilities", help="показать зарегистрированные reasoning-механизмы")
+    trace = sub.add_parser("trace", help="показать сохранённую трассу задачи")
+    trace.add_argument("task_id")
     skills = sub.add_parser("skills", help="управление Markdown-скиллами")
     skills_sub = skills.add_subparsers(dest="skills_command", required=True)
     skills_import = skills_sub.add_parser("import", help="импортировать скилл в очередь проверки")
@@ -481,6 +489,45 @@ def main(argv: list[str] | None = None) -> int:
         for name, ok, detail in results:
             print(f"{'[OK]' if ok else '[--]'} {name}: {detail}")
         return 0 if all(ok or name in {"Reasoning Engine", "Управление ПК"} for name, ok, _ in results) else 1
+    if args.command == "capabilities":
+        for item in CapabilityRegistry().list():
+            print(f"{item.capability_id} v{item.version} — {item.description_ru}; аргументы: {', '.join(item.required_arguments)}")
+        return 0
+    if args.command == "trace":
+        try:
+            with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                task = store.get_task(args.task_id)
+                if task is None:
+                    print("Задача не найдена.", file=sys.stderr)
+                    return 2
+                print(f"Задача {task.task_id} | {task.status.value} | {task.task_type}")
+                for event in store.list_task_event_snapshots(args.task_id):
+                    print(f"[{event.sequence:05d}] {event.event.event_type}: {event.event.message or ''}")
+                for operation in store.list_operations(task_id=args.task_id):
+                    print(f"ОПЕРАЦИЯ {operation.node_id} | {operation.engine_id} | {operation.status.value} | sha256={operation.result_hash or '-'}")
+                for verification in store.list_verifications(task_id=args.task_id):
+                    print(f"ПРОВЕРКА {verification.subject_id} | {verification.status.value} | {verification.verifier}")
+            return 0
+        except (ReasoningError, RuntimeError, ValueError) as exc:
+            print(f"Ошибка трассы: {exc}", file=sys.stderr)
+            return 2
+    if args.command == "reason":
+        try:
+            request_path = args.request.expanduser()
+            if not request_path.is_absolute():
+                request_path = root / request_path
+            request = json.loads(request_path.read_text(encoding="utf-8"))
+            with SQLiteStore(root / "data" / "origin.sqlite3") as store:
+                def stream(item: Any) -> None:
+                    print(f"[{item.sequence:05d}] {item.event.event_type}: {item.event.message or ''}", flush=True)
+                result = ReasoningEngine(store).execute(request, on_event=stream)
+            print(f"Задача {result.task_id}: {result.status.value}")
+            for node_id, output in result.outputs.items():
+                print(f"РЕЗУЛЬТАТ {node_id}: {json.dumps(output, ensure_ascii=False, indent=2)}")
+            return 0
+        except (OSError, json.JSONDecodeError, ReasoningError, ValueError, RuntimeError) as exc:
+            print(f"Ошибка reasoning: {exc}", file=sys.stderr)
+            return 2
     if args.command == "skills":
         try:
             if args.skills_command == "import":
