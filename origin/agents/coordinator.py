@@ -182,6 +182,10 @@ def _resolve_references(value: Any, outputs: Mapping[str, Mapping[str, Any]]) ->
     if isinstance(value, Mapping):
         if "$workflow_ref" in value:
             reference = value["$workflow_ref"]
+            if reference not in outputs:
+                raise AgentWorkflowError(
+                    f"Workflow dependency {reference!r} has no completed output to pass downstream."
+                )
             current: Any = outputs[reference]
             for part in value["path"]:
                 if isinstance(current, Mapping) and isinstance(part, str) and part in current:
