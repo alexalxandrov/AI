@@ -150,7 +150,7 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
         if selected_agent:
             parts.append(f"выбор={_clean(selected_agent)}@{_clean(selected_version or '?')}")
     plan_hash = payload.get("plan_sha256")
-    if plan_hash:
+    if plan_hash and event.event_type.startswith("agent.plan_"):
         parts.append(f"plan_sha256={_short_hash(plan_hash)}")
     workflow_id = payload.get("workflow_id")
     step_id = payload.get("step_id")
