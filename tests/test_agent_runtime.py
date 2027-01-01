@@ -15,6 +15,7 @@ from origin.agents.runtime import (
 )
 from origin.core.models import TaskStatus, VerificationStatus
 from origin.core.storage import SQLiteStore
+from origin.tui.reasoning_stream import format_event
 
 
 def agent_spec(version="0.1.0", *, output_type="integer"):
@@ -108,9 +109,20 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(result.verification_status, VerificationStatus.PASSED)
         self.assertEqual(result.output, {"numerator": 4, "denominator": 1})
         self.assertIsNotNone(result.task_id)
-        self.assertTrue(streamed)
+        self.assertGreaterEqual(len(streamed), 3)
         sequences = [item.sequence for item in streamed]
         self.assertEqual(sequences, sorted(sequences))
+        self.assertEqual(streamed[0].event.event_type, "agent.execution_started")
+        self.assertEqual(streamed[-1].event.event_type, "agent.execution_completed")
+        self.assertEqual(streamed[0].event.payload["status"], "running")
+        self.assertEqual(streamed[-1].event.payload["status"], "succeeded")
+        self.assertEqual(streamed[-1].event.payload["output_sha256"], event_hash := self.store.get_event(result.event_id).payload["output_sha256"])
+        rendered_start = format_event(streamed[0].sequence, streamed[0].event)
+        rendered_end = format_event(streamed[-1].sequence, streamed[-1].event)
+        self.assertIn("[АГЕНТ]", rendered_start)
+        self.assertIn("агент=arithmetic-helper@0.1.0", rendered_start)
+        self.assertIn("[АГЕНТ ГОТОВ]", rendered_end)
+        self.assertIn("статус=УСПЕХ", rendered_end)
         task = self.store.get_task(result.task_id)
         self.assertEqual(task.status, TaskStatus.SUCCEEDED)
 
