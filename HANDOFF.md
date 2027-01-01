@@ -47,13 +47,13 @@ Kali Linux — основная Linux-машина проекта. Фактич�
 
 ## Текущее состояние на 2027-01-01
 
-Main includes Reasoning Stream TUI (#14), Agent Factory (#15), Agent Runtime (#16), Safe Skill Analysis/Integration (#17) and Skill audit hardening (#19). Latest main baseline before PR #20 is `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`.
+Main includes Reasoning Stream TUI (#14), Agent Factory (#15), Agent Runtime (#16), Safe Skill Analysis/Integration (#17) and Skill audit hardening (#19). Main HEAD before PR #20 is `68f01cc6e757668cb4bd8581f57deb47355ca55e81eacb49530f02452ab84870`.
 
-PR #19 final CI run `53146531311` passed Python 3.11–3.14 with 395/395 tests on Python 3.14. Main push run `53146620512` also passed.
+PR #19 CI run `53146531311` passed Python 3.11–3.14 with 395/395 tests on Python 3.14. Main push run `53146620512` also passed.
 
-Current development: `agent/gpt6/desktop-observation-v0`, based directly on that main HEAD. It adds typed desktop observation models, passive platform/session detection, X11 optional python-xlib read-only metadata, Wayland passive Portal preflight, macOS Quartz metadata/TCC preflight, `main.py desktop capabilities/observe` and mocked provider/CLI tests. CI pending; no claims of validation yet. Details: `docs/DESKTOP_OBSERVATION_V0.md`.
+Current development: branch `agent/gpt6/desktop-observation-v0`, based directly on that main HEAD. It adds typed desktop observation models, passive platform/session detection, X11 optional python-xlib read-only metadata, Wayland passive Portal preflight, macOS Quartz metadata/TCC preflight, `main.py desktop capabilities/observe` and mocked provider/CLI tests. CI pending; no validation claimed yet. Details: `docs/DESKTOP_OBSERVATION_V0.md`.
 
-Scope is read-only only. No click/type/focus mutations, no portal/TCC prompts, no shell/root/uinput or bypass. Known gaps: Wayland global window listing unsupported; macOS AX tree/pixel capture not implemented; X11 needs optional python-xlib.
+Scope is read-only only. No click/type/focus mutations, no Portal/TCC prompts, no shell/root/uinput or bypass. Known gaps: Wayland global window listing unsupported; macOS AX tree/pixel capture not implemented; X11 needs optional python-xlib.
 ## Готовое сообщение для продолжения
 «Продолжай ORIGIN по HANDOFF.md. Сначала изучи AGENTS.md, PROJECT_STATE.md, DECISIONS.md, NEXT_TASK.md и WORK_LOG.md; проверь актуальный Git HEAD. Выполни одну приоритетную задачу, не повторяя уже сделанное. Обнови состояние, журнал, решения и тесты. Не заявляй о проверках, которые не запускал».
 
