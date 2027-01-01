@@ -38,6 +38,10 @@ _EVENT_LABELS = {
     "agent.workflow_verification_completed": "ПРОВЕРКА ПРОЙДЕНА",
     "agent.workflow_verification_failed": "ПРОВЕРКА НЕ ПРОЙДЕНА",
     "agent.workflow_verification_inconclusive": "ПРОВЕРКА НЕОПРЕДЕЛЁННА",
+    "agent.plan_scan_started": "ПОДБОР АГЕНТОВ",
+    "agent.plan_candidate_checked": "ПРОВЕРКА КАНДИДАТА",
+    "agent.plan_agent_selected": "АГЕНТ ВЫБРАН",
+    "agent.plan_dag_built": "WORKFLOW ПОСТРОЕН",
     "agent.plan_proposed": "ПЛАН ПРЕДЛОЖЕН",
     "agent.plan_blocked": "ПЛАН ЗАБЛОКИРОВАН",
     "agent.plan_approved": "ПЛАН ОДОБРЕН",
@@ -130,6 +134,21 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     rationale = payload.get("rationale")
     if rationale:
         parts.append(f"почему={_truncate(_clean(rationale), 48)}")
+    candidate_id = payload.get("candidate_id")
+    if candidate_id:
+        parts.append(f"candidate={_clean(candidate_id)[:16]}")
+    capability_id = payload.get("capability_id")
+    if capability_id:
+        parts.append(f"capability={_clean(capability_id)}")
+    candidate_status = payload.get("candidate_status")
+    if candidate_status:
+        parts.append(f"проверка={_clean(candidate_status)}")
+    selection = payload.get("selection")
+    if isinstance(selection, Mapping):
+        selected_agent = selection.get("agent_id")
+        selected_version = selection.get("version")
+        if selected_agent:
+            parts.append(f"выбор={_clean(selected_agent)}@{_clean(selected_version or '?')}")
     plan_hash = payload.get("plan_sha256")
     if plan_hash:
         parts.append(f"plan_sha256={_short_hash(plan_hash)}")
