@@ -37,7 +37,7 @@
 
     python -m origin.math.graph_benchmark --manifest benchmarks/graph-path-v0/manifest.json
 
-Интегрированный reasoning v0: реестр из пяти механизмов, последовательный DAG executor, независимые verification gates, SQLite provenance и потоковые русские события:
+Интегрированный reasoning v0: реестр из шести механизмов, последовательный DAG executor, независимые verification gates, SQLite provenance и потоковые русские события:
 
     python -m origin.core.reasoning_benchmark --manifest benchmarks/reasoning-integration-v0/manifest.json
     python main.py capabilities
@@ -72,6 +72,27 @@ Agent Runtime invokes an active declarative agent through the existing Reasoning
 The output binding format uses `{"$ref":"node_id","path":["field"]}`. It only extracts fields from verified operation outputs; it does not evaluate expressions or run code. Failed reasoning produces a NOT_RUN output verification; output-contract failure produces a FAILED verification.
 
 See `docs/AGENT_RUNTIME_V0.md` and the example inputs/operations/bindings above. The runtime does not spawn agents or use subprocesses, LLMs, external models or Computer Control.
+
+## Agent Coordinator & Planner v0
+
+AgentCoordinator executes bounded multi-agent DAG workflows with version-pinned agents, explicit handoffs, durable events and provenance. Required executor results can be gated by a separate verifier with disjoint capabilities; failed or inconclusive verification blocks downstream steps.
+
+Agent Planner v0 supports the typed recipe `math.evaluate`. It selects compatible active agents, builds a deterministic workflow proposal, explains the selection, and requires explicit approval tied to the immutable plan SHA-256 before execution.
+
+Example:
+
+    python main.py agents create examples/agents/math-specialist.json
+    python main.py agents create examples/agents/math-verifier.json
+    python main.py agents validate <candidate_id>
+    python main.py agents approve <candidate_id> --approved-by local_user --note "Проверено"
+    python main.py agents activate <candidate_id> --activated-by local_user
+    python main.py agents plan examples/tasks/math-evaluate.json
+    python main.py agents approve-plan <proposal_id> --approved-by local_user --note "Разрешаю"
+    python main.py agents execute-plan <proposal_id>
+
+A proposal can be rejected with `agents reject-plan` or cancelled before execution with `agents cancel-plan`. Planner v0 does not interrupt running workflows; an independent STOP mechanism is separate work. Missing agents are reported; Planner never creates or activates them automatically.
+
+See `docs/AGENT_WORKFLOW_V0.md` and `docs/AGENT_PLANNER_V0.md`.
 
 ## Интерфейс
 

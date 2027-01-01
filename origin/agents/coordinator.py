@@ -227,12 +227,35 @@ def _resolve_references(
     return value
 
 
+def _validate_expected_agent_pins(
+    expected: Mapping[str, Mapping[str, Any]],
+    actual: Mapping[str, Mapping[str, Any]],
+) -> None:
+    if not expected:
+        return
+    if set(expected) != set(actual):
+        raise AgentWorkflowError("Active agent set differs from the immutable approved agent pins.")
+    for agent_id, expected_pin in expected.items():
+        actual_pin = actual[agent_id]
+        for field in ("candidate_id", "version", "spec_sha256"):
+            if actual_pin.get(field) != expected_pin.get(field):
+                raise AgentWorkflowError(
+                    f"Active {agent_id!r} {field} differs from the approved plan pin."
+                )
+        if sorted(actual_pin.get("capability_ids", ())) != sorted(expected_pin.get("capability_ids", ())):
+            raise AgentWorkflowError(
+                f"Active {agent_id!r} capability set differs from the approved plan pin."
+            )
+
+
 def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...], str]:
     if not isinstance(raw, Mapping):
         raise AgentWorkflowError("Workflow plan must be a JSON object.")
     plan = _clone_json(raw)
-    if set(plan) != {"workflow_id", "title", "steps"}:
-        raise AgentWorkflowError("Workflow plan must contain exactly workflow_id, title and steps.")
+    if set(plan) - {"workflow_id", "title", "steps", "agent_pins"} or not {
+        "workflow_id", "title", "steps"
+    }.issubset(plan):
+        raise AgentWorkflowError("Workflow plan requires workflow_id, title and steps; only agent_pins is optional.")
     workflow_id = _identifier(plan["workflow_id"], "workflow_id")
     title = plan["title"]
     if not isinstance(title, str) or not title.strip() or title != title.strip() or len(title) > 200:
@@ -343,6 +366,45 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
             ordered.append(step)
             completed.add(step["step_id"])
             del remaining[step["step_id"]]
+    raw_pins = plan.get("agent_pins", {})
+    if not isinstance(raw_pins, Mapping):
+        raise AgentWorkflowError("agent_pins must be an object keyed by agent_id.")
+    used_agent_ids = {step["agent_id"] for step in steps}
+    normalized_pins: dict[str, dict[str, Any]] = {}
+    for raw_agent_id, raw_pin in raw_pins.items():
+        agent_id = _identifier(raw_agent_id, "agent_pins.agent_id")
+        if agent_id in normalized_pins or not isinstance(raw_pin, Mapping):
+            raise AgentWorkflowError("agent_pins contains a duplicate or invalid pin.")
+        if set(raw_pin) != {"candidate_id", "version", "spec_sha256", "capability_ids"}:
+            raise AgentWorkflowError(f"agent_pins[{agent_id!r}] has unsupported or missing fields.")
+        candidate_id = _identifier(raw_pin["candidate_id"], f"agent_pins.{agent_id}.candidate_id")
+        version = _identifier(raw_pin["version"], f"agent_pins.{agent_id}.version")
+        spec_sha256 = raw_pin["spec_sha256"]
+        if (
+            not isinstance(spec_sha256, str) or len(spec_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in spec_sha256)
+        ):
+            raise AgentWorkflowError(f"agent_pins[{agent_id!r}].spec_sha256 must be lowercase SHA-256.")
+        capability_ids = raw_pin["capability_ids"]
+        if (
+            not isinstance(capability_ids, list) or not capability_ids
+            or any(not isinstance(item, str) or not item.strip() for item in capability_ids)
+            or len(set(capability_ids)) != len(capability_ids)
+        ):
+            raise AgentWorkflowError(f"agent_pins[{agent_id!r}].capability_ids must be a non-empty unique string list.")
+        normalized_pins[agent_id] = {
+            "candidate_id": candidate_id,
+            "version": version,
+            "spec_sha256": spec_sha256,
+            "capability_ids": sorted(
+                _identifier(item, f"agent_pins.{agent_id}.capability_id")
+                for item in capability_ids
+            ),
+        }
+    if normalized_pins and set(normalized_pins) != used_agent_ids:
+        raise AgentWorkflowError("agent_pins must cover exactly the agents used by workflow steps.")
+    if normalized_pins:
+        plan["agent_pins"] = normalized_pins
     canonical = _canonical(plan)
     if len(canonical.encode("utf-8")) > MAX_WORKFLOW_PLAN_BYTES:
         raise AgentWorkflowError(f"Workflow plan exceeds {MAX_WORKFLOW_PLAN_BYTES} bytes.")
@@ -682,6 +744,7 @@ class AgentCoordinator:
                     raise AgentWorkflowError(
                         f"Verifier {verifier_step['step_id']!r} must use a distinct agent and disjoint capability set."
                     )
+            _validate_expected_agent_pins(normalized.get("agent_pins", {}), agent_pins)
             self._publish(
                 workflow_id, "agent.workflow_started", "start",
                 f"Координатор: начат сценарий «{normalized['title']}».",
@@ -697,6 +760,7 @@ class AgentCoordinator:
             agent_pins = started_record.payload.get("agent_pins")
             if not isinstance(agent_pins, Mapping):
                 raise AgentWorkflowError("Stored workflow start event has no valid agent version pins.")
+            _validate_expected_agent_pins(normalized.get("agent_pins", {}), agent_pins)
 
         outputs: dict[str, dict[str, Any]] = {}
         metadata: dict[str, dict[str, Any]] = {}

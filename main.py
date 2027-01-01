@@ -19,6 +19,7 @@ from origin.core.storage import SQLiteStore
 from origin.core.task_runtime import TaskRuntime
 from origin.tui.reasoning_stream import StreamRenderer, render_graph, render_trace
 from origin.agents.coordinator import AgentCoordinator, AgentWorkflowStatus
+from origin.agents.planner import AgentPlanner, AgentPlanStatus
 from origin.agents.factory import (
     AgentFactory, AgentFactoryError, CandidateStatus, load_agent_spec,
     run_regression_suite,
@@ -513,7 +514,25 @@ def build_parser() -> argparse.ArgumentParser:
     agents_rollback.add_argument("--target-version", required=True)
     agents_rollback.add_argument("--rolled-back-by", required=True)
     agents_sub.add_parser("benchmarks", help="запустить доверенные baseline suites")
-    agents_coordinate = agents_sub.add_parser("coordinate", help="запустить последовательный сценарий специализированных агентов")
+    agents_plan = agents_sub.add_parser("plan", help="подобрать агентов и предложить workflow без исполнения")
+    agents_plan.add_argument("request", type=Path, help="путь к типизированному task request JSON")
+    agents_show_plan = agents_sub.add_parser("show-plan", help="показать сохранённое предложение и его статус")
+    agents_show_plan.add_argument("proposal_id")
+    agents_approve_plan = agents_sub.add_parser("approve-plan", help="явно одобрить неизменённое предложение workflow")
+    agents_approve_plan.add_argument("proposal_id")
+    agents_approve_plan.add_argument("--approved-by", required=True)
+    agents_approve_plan.add_argument("--note", default="Explicit user approval.")
+    agents_reject_plan = agents_sub.add_parser("reject-plan", help="отклонить предложение workflow")
+    agents_reject_plan.add_argument("proposal_id")
+    agents_reject_plan.add_argument("--rejected-by", required=True)
+    agents_reject_plan.add_argument("--reason", required=True)
+    agents_cancel_plan = agents_sub.add_parser("cancel-plan", help="отменить предложение до начала исполнения")
+    agents_cancel_plan.add_argument("proposal_id")
+    agents_cancel_plan.add_argument("--cancelled-by", required=True)
+    agents_cancel_plan.add_argument("--reason", required=True)
+    agents_execute_plan = agents_sub.add_parser("execute-plan", help="исполнить только ранее одобренный workflow")
+    agents_execute_plan.add_argument("proposal_id")
+    agents_coordinate = agents_sub.add_parser("coordinate", help="низкоуровневый запуск явно предоставленного workflow JSON")
     agents_coordinate.add_argument("plan", type=Path, help="путь к workflow JSON")
     skills = sub.add_parser("skills", help="управление Markdown-скиллами")
     skills_sub = skills.add_subparsers(dest="skills_command", required=True)
@@ -633,7 +652,44 @@ def main(argv: list[str] | None = None) -> int:
                 return 0 if report["success"] else 1
             with SQLiteStore(root / "data" / "origin.sqlite3") as store:
                 factory = AgentFactory(root, store)
-                if args.agents_command == "coordinate":
+                planner = AgentPlanner(root, store, factory=factory)
+                if args.agents_command == "plan":
+                    request_path = args.request.expanduser()
+                    if not request_path.is_absolute():
+                        request_path = root / request_path
+                    request = json.loads(request_path.read_text(encoding="utf-8"))
+                    renderer = StreamRenderer()
+                    proposal = planner.propose(request, on_event=renderer.render)
+                    print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
+                    return 0 if proposal.status is AgentPlanStatus.PROPOSED else 1
+                elif args.agents_command == "show-plan":
+                    proposal = planner.get_proposal(args.proposal_id)
+                    print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
+                    return 0
+                elif args.agents_command == "approve-plan":
+                    proposal = planner.approve(
+                        args.proposal_id, approved_by=args.approved_by, note=args.note,
+                    )
+                    print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
+                    return 0
+                elif args.agents_command == "reject-plan":
+                    proposal = planner.reject(
+                        args.proposal_id, rejected_by=args.rejected_by, reason=args.reason,
+                    )
+                    print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
+                    return 0
+                elif args.agents_command == "cancel-plan":
+                    proposal = planner.cancel(
+                        args.proposal_id, cancelled_by=args.cancelled_by, reason=args.reason,
+                    )
+                    print(json.dumps(proposal.to_dict(), ensure_ascii=False, indent=2))
+                    return 0
+                elif args.agents_command == "execute-plan":
+                    renderer = StreamRenderer()
+                    result = planner.execute_approved(args.proposal_id, on_event=renderer.render)
+                    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+                    return 0 if result.status is AgentWorkflowStatus.SUCCEEDED else 1
+                elif args.agents_command == "coordinate":
                     plan_path = args.plan.expanduser()
                     if not plan_path.is_absolute():
                         plan_path = root / plan_path
@@ -732,7 +788,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(pointer, ensure_ascii=False, indent=2))
             return 0
         except (OSError, ValueError, RuntimeError) as exc:
-            print(f"Ошибка Agent Factory: {exc}", file=sys.stderr)
+            print(f"Ошибка агентной системы: {exc}", file=sys.stderr)
             return 2
     if args.command == "desktop":
         try:

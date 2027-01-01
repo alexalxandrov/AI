@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import errno
 import shutil
+from collections.abc import Mapping
 import sys
 from datetime import timezone
 from typing import Any, Iterable, TextIO
@@ -37,6 +38,18 @@ _EVENT_LABELS = {
     "agent.workflow_verification_completed": "ПРОВЕРКА ПРОЙДЕНА",
     "agent.workflow_verification_failed": "ПРОВЕРКА НЕ ПРОЙДЕНА",
     "agent.workflow_verification_inconclusive": "ПРОВЕРКА НЕОПРЕДЕЛЁННА",
+    "agent.plan_scan_started": "ПОДБОР АГЕНТОВ",
+    "agent.plan_candidate_checked": "ПРОВЕРКА КАНДИДАТА",
+    "agent.plan_agent_selected": "АГЕНТ ВЫБРАН",
+    "agent.plan_dag_built": "WORKFLOW ПОСТРОЕН",
+    "agent.plan_proposed": "ПЛАН ПРЕДЛОЖЕН",
+    "agent.plan_blocked": "ПЛАН ЗАБЛОКИРОВАН",
+    "agent.plan_approved": "ПЛАН ОДОБРЕН",
+    "agent.plan_rejected": "ПЛАН ОТКЛОНЁН",
+    "agent.plan_cancelled": "ПЛАН ОТМЕНЁН",
+    "agent.plan_execution_started": "ПЛАН В РАБОТЕ",
+    "agent.plan_completed": "ПЛАН ВЫПОЛНЕН",
+    "agent.plan_failed": "ПЛАН ОШИБКА",
 }
 
 
@@ -98,6 +111,47 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     node_id = payload.get("node_id")
     capability = payload.get("capability_id") or payload.get("capability")
     version = payload.get("version") or payload.get("capability_version")
+    proposal_id = payload.get("proposal_id")
+    if proposal_id:
+        parts.append(f"proposal={_clean(proposal_id)}")
+    approved_by = payload.get("approved_by") or payload.get("rejected_by") or payload.get("cancelled_by")
+    if approved_by:
+        parts.append(f"актор={_clean(approved_by)}")
+    reason = payload.get("reason") or payload.get("error")
+    if reason:
+        parts.append(f"причина={_truncate(_clean(reason), 48)}")
+    missing = payload.get("missing_capabilities")
+    if missing:
+        parts.append(f"нет_capabilities={_truncate(','.join(_clean(item) for item in missing), 48)}")
+    selections = payload.get("selections")
+    if selections:
+        selected_ids = [
+            f"{item.get('agent_id', '')}@{item.get('version', '?')}"
+            for item in selections if isinstance(item, Mapping)
+        ]
+        if selected_ids:
+            parts.append(f"агенты={_truncate(','.join(_clean(item) for item in selected_ids), 48)}")
+    rationale = payload.get("rationale")
+    if rationale:
+        parts.append(f"почему={_truncate(_clean(rationale), 48)}")
+    candidate_id = payload.get("candidate_id")
+    if candidate_id:
+        parts.append(f"candidate={_clean(candidate_id)[:16]}")
+    capability_id = payload.get("capability_id")
+    if capability_id:
+        parts.append(f"capability={_clean(capability_id)}")
+    candidate_status = payload.get("candidate_status")
+    if candidate_status:
+        parts.append(f"проверка={_clean(candidate_status)}")
+    selection = payload.get("selection")
+    if isinstance(selection, Mapping):
+        selected_agent = selection.get("agent_id")
+        selected_version = selection.get("version")
+        if selected_agent:
+            parts.append(f"выбор={_clean(selected_agent)}@{_clean(selected_version or '?')}")
+    plan_hash = payload.get("plan_sha256")
+    if plan_hash and event.event_type.startswith("agent.plan_"):
+        parts.append(f"plan_sha256={_short_hash(plan_hash)}")
     workflow_id = payload.get("workflow_id")
     step_id = payload.get("step_id")
     if workflow_id:
