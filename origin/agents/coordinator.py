@@ -227,6 +227,27 @@ def _resolve_references(
     return value
 
 
+def _validate_expected_agent_pins(
+    expected: Mapping[str, Mapping[str, Any]],
+    actual: Mapping[str, Mapping[str, Any]],
+) -> None:
+    if not expected:
+        return
+    if set(expected) != set(actual):
+        raise AgentWorkflowError("Active agent set differs from the immutable approved agent pins.")
+    for agent_id, expected_pin in expected.items():
+        actual_pin = actual[agent_id]
+        for field in ("candidate_id", "version", "spec_sha256"):
+            if actual_pin.get(field) != expected_pin.get(field):
+                raise AgentWorkflowError(
+                    f"Active {agent_id!r} {field} differs from the approved plan pin."
+                )
+        if sorted(actual_pin.get("capability_ids", ())) != sorted(expected_pin.get("capability_ids", ())):
+            raise AgentWorkflowError(
+                f"Active {agent_id!r} capability set differs from the approved plan pin."
+            )
+
+
 def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...], str]:
     if not isinstance(raw, Mapping):
         raise AgentWorkflowError("Workflow plan must be a JSON object.")
@@ -720,6 +741,7 @@ class AgentCoordinator:
                     raise AgentWorkflowError(
                         f"Verifier {verifier_step['step_id']!r} must use a distinct agent and disjoint capability set."
                     )
+            _validate_expected_agent_pins(normalized.get("agent_pins", {}), agent_pins)
             self._publish(
                 workflow_id, "agent.workflow_started", "start",
                 f"Координатор: начат сценарий «{normalized['title']}».",
@@ -735,22 +757,7 @@ class AgentCoordinator:
             agent_pins = started_record.payload.get("agent_pins")
             if not isinstance(agent_pins, Mapping):
                 raise AgentWorkflowError("Stored workflow start event has no valid agent version pins.")
-
-        expected_agent_pins = normalized.get("agent_pins", {})
-        if expected_agent_pins:
-            if set(expected_agent_pins) != set(agent_pins):
-                raise AgentWorkflowError("Active agent set differs from the immutable approved agent pins.")
-            for agent_id, expected_pin in expected_agent_pins.items():
-                actual_pin = agent_pins[agent_id]
-                for field in ("candidate_id", "version", "spec_sha256"):
-                    if actual_pin.get(field) != expected_pin.get(field):
-                        raise AgentWorkflowError(
-                            f"Active {agent_id!r} {field} differs from the approved plan pin."
-                        )
-                if sorted(actual_pin.get("capability_ids", ())) != sorted(expected_pin.get("capability_ids", ())):
-                    raise AgentWorkflowError(
-                        f"Active {agent_id!r} capability set differs from the approved plan pin."
-                    )
+            _validate_expected_agent_pins(normalized.get("agent_pins", {}), agent_pins)
 
         outputs: dict[str, dict[str, Any]] = {}
         metadata: dict[str, dict[str, Any]] = {}
