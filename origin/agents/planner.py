@@ -369,13 +369,8 @@ class AgentPlanner:
             "horn_deduction": "logic.verify_horn",
             "graph_path": "graph.verify_shortest_path",
         }[request["task_type"]]
-        verifier_input_keys = {
-            "equation": ("equation",),
-            "propositional_logic": ("formula",),
-            "horn_deduction": ("facts", "rules"),
-            "graph_path": ("graph", "source", "target"),
-        }[request["task_type"]]
-        typed_inputs = {key: request["inputs"][key] for key in verifier_input_keys}
+        typed_inputs = dict(compiled["inputs"])
+        verifier_input_keys = tuple(typed_inputs)
         executor_sample_output = {"result": {}}
         executors, executor_rejections = self._active_candidates(
             executor_capability,

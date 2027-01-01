@@ -4,6 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, replace
+from fractions import Fraction
+from types import SimpleNamespace
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 from uuid import NAMESPACE_URL, uuid5
@@ -18,7 +20,7 @@ from .storage import SQLiteStore
 from .task_runtime import TaskRuntime
 
 from ..math.audit import evaluate_audited, verify_rational_audited
-from ..math.deduction import Atom, Rule
+from ..math.deduction import Atom, Rule, fact_identifier
 from ..math.deduction_audit import deduce_audited
 from ..math.equation_audit import solve_equation_audited
 from ..math.graph import Edge, Graph
@@ -125,14 +127,14 @@ _CAPABILITIES = (
         "math.verify_rational", "0.1.0", "Независимая проверка точного рационального результата",
         ("expression", "numerator", "denominator", "output_sha256"),
     ),
-    Capability("math.solve_equation", "0.1.0", "Линейное уравнение с одной переменной", ("equation",)),
-    Capability("logic.propositional", "0.1.0", "Пропозициональная логика", ("formula",)),
-    Capability("logic.horn_deduction", "0.1.0", "Дедукция по положительным Horn-правилам", ("facts", "rules")),
-    Capability("graph.shortest_path", "0.1.0", "Кратчайший путь в типизированном графе", ("graph", "source", "target")),
-    Capability("math.verify_equation", "0.1.0", "Независимая проверка решения линейного уравнения", ("equation", "claimed_output", "output_sha256")),
-    Capability("logic.verify_propositional", "0.1.0", "Независимая проверка таблицы истинности", ("formula", "claimed_output", "output_sha256")),
-    Capability("logic.verify_horn", "0.1.0", "Независимая проверка Horn-дедукции", ("facts", "rules", "claimed_output", "output_sha256")),
-    Capability("graph.verify_shortest_path", "0.1.0", "Независимая проверка кратчайшего пути", ("graph", "source", "target", "claimed_output", "output_sha256")),
+    Capability("math.solve_equation", "0.1.0", "Линейное уравнение с одной переменной", ("equation",), ("declared_variables", "domain")),
+    Capability("logic.propositional", "0.1.0", "Пропозициональная логика", ("formula",), ("question", "variables")),
+    Capability("logic.horn_deduction", "0.1.0", "Дедукция по положительным Horn-правилам", ("facts", "rules"), ("goals",)),
+    Capability("graph.shortest_path", "0.1.0", "Кратчайший путь в типизированном графе", ("graph", "source", "target"), ("constraints",)),
+    Capability("math.verify_equation", "0.1.0", "Независимая проверка решения линейного уравнения", ("equation", "claimed_output", "output_sha256"), ("declared_variables", "domain")),
+    Capability("logic.verify_propositional", "0.1.0", "Независимая проверка таблицы истинности", ("formula", "claimed_output", "output_sha256"), ("question", "variables")),
+    Capability("logic.verify_horn", "0.1.0", "Независимая проверка Horn-дедукции", ("facts", "rules", "claimed_output", "output_sha256"), ("goals",)),
+    Capability("graph.verify_shortest_path", "0.1.0", "Независимая проверка кратчайшего пути", ("graph", "source", "target", "claimed_output", "output_sha256"), ("constraints",)),
 )
 
 
@@ -220,6 +222,215 @@ def _resolve_references(value: Any, outputs: Mapping[str, Any]) -> Any:
     return value
 
 
+def _recipe_bundle(base: Any, result: Mapping[str, Any], details: Mapping[str, Any]) -> Any:
+    """Attach recipe-specific evidence to an existing independently audited result."""
+    output = dict(result)
+    output_hash = _digest(output)
+    operation = replace(base.operation, result_hash=output_hash, output=output)
+    verification = replace(
+        base.verification,
+        evidence=tuple(base.verification.evidence) + (f"recipe_result_sha256:{output_hash}",),
+        details={**dict(base.verification.details), "recipe": dict(details)},
+    )
+    provenance = replace(
+        base.provenance, artifact_sha256=output_hash,
+        details={**dict(base.provenance.details), "recipe": dict(details)},
+    )
+    event = replace(
+        base.event, message="Типизированный рецепт сформировал проверяемый артефакт.",
+        payload={**dict(base.event.payload), "recipe": dict(details), "result_sha256": output_hash},
+    )
+    return SimpleNamespace(output=output, operation=operation, verification=verification,
+                           provenance=provenance, event=event)
+
+
+def _equation_recipe_result(bundle: Any, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    solution = bundle.solution
+    variable = solution.parsed.variable
+    declared = arguments.get("declared_variables", [variable])
+    if declared != [variable]:
+        raise ReasoningRequestError("declared_variables does not match parsed equation variable.")
+    domain = arguments.get("domain", {"kind": "rational", "excluded_values": []})
+    kind = domain.get("kind", "rational")
+    excluded = {Fraction(value) for value in domain.get("excluded_values", [])}
+    if solution.value is None:
+        check = {"applicable": False, "accepted": None, "status": solution.status.value,
+                 "reason": "equation_has_no_unique_root"}
+    else:
+        value = Fraction(solution.value.numerator, solution.value.denominator)
+        in_domain = (kind == "rational" or
+                     (kind == "integer" and value.denominator == 1) or
+                     (kind == "natural" and value.denominator == 1 and value.numerator >= 0))
+        is_excluded = value in excluded
+        check = {
+            "applicable": True, "accepted": in_domain and not is_excluded,
+            "status": "excluded_value" if is_excluded else "accepted" if in_domain else "outside_domain",
+            "reason": "excluded_by_input" if is_excluded else "inside_declared_domain" if in_domain else "outside_declared_domain",
+            "candidate": str(value),
+        }
+    return {
+        **solution.to_dict(), "declared_variables": list(declared),
+        "domain": {"kind": kind, "excluded_values": sorted(str(value) for value in excluded)},
+        "domain_check": check, "scope": "single-variable-linear-equations",
+    }
+
+
+def _logic_recipe_result(bundle: Any, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    result = bundle.result
+    question = arguments.get("question", "satisfiable")
+    variables = list(result.parsed.variables)
+    if arguments.get("variables", variables) != variables:
+        raise ReasoningRequestError("declared logic variables do not match parsed formula.")
+    true_rows = [row.to_dict() for row in result.rows if row.value]
+    false_rows = [row.to_dict() for row in result.rows if not row.value]
+    if question == "satisfiable":
+        satisfied, witness, counterexamples = bool(true_rows), (true_rows[0] if true_rows else None), []
+    else:
+        satisfied, witness, counterexamples = not false_rows, None, false_rows
+    return {
+        **result.to_dict(),
+        "query": {"question": question, "variables": variables, "satisfied": satisfied,
+                  "witness": witness, "counterexamples": counterexamples,
+                  "counterexample_count": len(counterexamples)},
+    }
+
+
+def _horn_recipe_result(bundle: Any, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    result = bundle.result
+    goals = [_atom(item, "goal") for item in arguments.get("goals", [])]
+    records_by_atom = {record.atom: record for record in result.facts}
+    records_by_id = {record.fact_id: record for record in result.facts}
+    steps_by_id = {step.step_id: step for step in result.derivations}
+
+    def proof_chain(fact_id: str) -> list[dict[str, Any]]:
+        emitted: set[str] = set()
+        chain: list[dict[str, Any]] = []
+        def visit(current_id: str) -> None:
+            record = records_by_id[current_id]
+            if record.derivation_step_id is None:
+                return
+            step = steps_by_id[record.derivation_step_id]
+            for premise_id in step.premise_fact_ids:
+                visit(premise_id)
+            if step.step_id not in emitted:
+                emitted.add(step.step_id)
+                chain.append(step.to_dict())
+        visit(fact_id)
+        return chain
+
+    queries = []
+    for goal in goals:
+        record = records_by_atom.get(goal)
+        queries.append({"goal": goal.to_dict(), "entailed": record is not None,
+                        "fact_id": record.fact_id if record else None,
+                        "proof_chain": proof_chain(record.fact_id) if record else []})
+    return {**result.to_dict(), "goal_queries": queries}
+
+
+def _graph_from_arguments(arguments: Mapping[str, Any]) -> tuple[Graph, tuple[str, ...], int | None]:
+    raw = _require_object(arguments["graph"], "graph")
+    _check_fields(raw, ("nodes", "edges", "directed"), (), "graph")
+    if not isinstance(raw["nodes"], list) or not isinstance(raw["edges"], list):
+        raise ReasoningRequestError("graph.nodes и graph.edges должны быть массивами.")
+    edges: list[Edge] = []
+    for index, edge_data in enumerate(raw["edges"]):
+        edge = _require_object(edge_data, f"graph.edges[{index}]")
+        _check_fields(edge, ("edge_id", "source", "target"), ("weight",), f"graph.edges[{index}]")
+        edges.append(Edge(edge["edge_id"], edge["source"], edge["target"], edge.get("weight")))
+    graph = Graph(tuple(raw["nodes"]), tuple(edges), raw["directed"])
+    constraints = arguments.get("constraints", {"blocked_nodes": [], "max_cost": None})
+    blocked = tuple(sorted(constraints.get("blocked_nodes", [])))
+    return graph, blocked, constraints.get("max_cost")
+
+
+def _graph_recipe_result(bundle: Any, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    result = bundle.result
+    graph, blocked, max_cost = _graph_from_arguments(arguments)
+    blocked_set = set(blocked)
+    filtered = Graph(
+        tuple(node for node in graph.nodes if node not in blocked_set),
+        tuple(edge for edge in graph.edges if edge.source not in blocked_set and edge.target not in blocked_set),
+        graph.directed,
+    )
+    if result.graph != filtered or result.source != arguments["source"] or result.target != arguments["target"]:
+        raise ReasoningRequestError("graph audit result does not match normalized constrained input.")
+    search = result.to_dict()
+    status = "unreachable"
+    if result.found and max_cost is not None and result.total_cost > max_cost:
+        search = {**search, "found": False, "path": [], "edge_ids": [], "total_cost": None}
+        status = "cost_limit_exceeded"
+    elif result.found:
+        status = "found_within_constraints"
+    return {
+        **search,
+        "constraints": {"blocked_nodes": list(blocked), "max_cost": max_cost},
+        "constraint_check": {
+            "status": status, "satisfied": status == "found_within_constraints",
+            "minimum_cost_before_max_cost": result.total_cost if result.found else None,
+        },
+        "graph_sha256": _digest(graph.to_dict()),
+    }
+
+
+def _validate_recipe_options(capability_id: str, data: Mapping[str, Any]) -> None:
+    if capability_id in {"math.solve_equation", "math.verify_equation"}:
+        declared = data.get("declared_variables")
+        if declared is not None and (
+            not isinstance(declared, list) or len(declared) != 1
+            or not all(isinstance(item, str) and item for item in declared)
+        ):
+            raise ReasoningRequestError("declared_variables must contain one variable.")
+        domain = data.get("domain")
+        if domain is not None:
+            if not isinstance(domain, dict) or set(domain) - {"kind", "excluded_values"}:
+                raise ReasoningRequestError("domain has unsupported fields.")
+            kind = domain.get("kind", "rational")
+            if not isinstance(kind, str) or kind not in {"rational", "integer", "natural"}:
+                raise ReasoningRequestError("domain.kind must be rational, integer, or natural.")
+            excluded = domain.get("excluded_values", [])
+            if not isinstance(excluded, list) or len(excluded) > 256:
+                raise ReasoningRequestError("domain.excluded_values must be a bounded array.")
+            for value in excluded:
+                if not isinstance(value, str):
+                    raise ReasoningRequestError("excluded domain values must be rational strings.")
+                try:
+                    Fraction(value)
+                except (ValueError, ZeroDivisionError) as exc:
+                    raise ReasoningRequestError("excluded domain value is not rational.") from exc
+    if capability_id in {"logic.propositional", "logic.verify_propositional"}:
+        question = data.get("question", "satisfiable")
+        if not isinstance(question, str) or question not in {"satisfiable", "tautology", "entailment"}:
+            raise ReasoningRequestError("question must be satisfiable, tautology, or entailment.")
+        variables = data.get("variables")
+        if variables is not None and (
+            not isinstance(variables, list)
+            or any(not isinstance(item, str) or not item for item in variables)
+            or len(set(variables)) != len(variables)
+        ):
+            raise ReasoningRequestError("variables must be a unique array of identifiers.")
+    if capability_id in {"logic.horn_deduction", "logic.verify_horn"}:
+        goals = data.get("goals", [])
+        if not isinstance(goals, list) or len(goals) > 256:
+            raise ReasoningRequestError("goals must be a bounded array.")
+        for item in goals:
+            if not _atom(item, "goal").is_ground:
+                raise ReasoningRequestError("Horn goals must be ground atoms.")
+    if capability_id in {"graph.shortest_path", "graph.verify_shortest_path"}:
+        constraints = data.get("constraints", {"blocked_nodes": [], "max_cost": None})
+        if not isinstance(constraints, dict) or set(constraints) - {"blocked_nodes", "max_cost"}:
+            raise ReasoningRequestError("graph constraints are malformed.")
+        blocked = constraints.get("blocked_nodes", [])
+        if not isinstance(blocked, list) or any(not isinstance(item, str) or not item for item in blocked):
+            raise ReasoningRequestError("blocked_nodes must be node identifiers.")
+        if len(set(blocked)) != len(blocked):
+            raise ReasoningRequestError("blocked_nodes must be unique.")
+        max_cost = constraints.get("max_cost")
+        if max_cost is not None and (
+            isinstance(max_cost, bool) or not isinstance(max_cost, int) or max_cost < 0
+        ):
+            raise ReasoningRequestError("constraints.max_cost must be a non-negative integer.")
+
+
 def _validate_arguments(capability: Capability, arguments: Any) -> dict[str, Any]:
     data = _require_object(arguments, f"arguments для {capability.capability_id}")
     _check_fields(data, capability.required_arguments, capability.optional_arguments, capability.capability_id)
@@ -267,6 +478,7 @@ def _validate_arguments(capability: Capability, arguments: Any) -> dict[str, Any
         if not isinstance(data["source"], str) or not isinstance(data["target"], str):
             raise ReasoningRequestError("source и target должны быть строками.")
         _require_object(data["graph"], "graph")
+    _validate_recipe_options(capability.capability_id, data)
     return data
 
 
@@ -380,9 +592,11 @@ def _run_capability(capability_id: str, arguments: dict[str, Any], task_id: str,
             arguments["output_sha256"], task_id=task_id, correlation_id=correlation_id,
         )
     if capability_id == "math.solve_equation":
-        return solve_equation_audited(arguments["equation"], task_id=task_id, correlation_id=correlation_id)
+        base = solve_equation_audited(arguments["equation"], task_id=task_id, correlation_id=correlation_id)
+        return _recipe_bundle(base, _equation_recipe_result(base, arguments), {"task_type": "equation"})
     if capability_id == "logic.propositional":
-        return solve_logic_audited(arguments["formula"], task_id=task_id, correlation_id=correlation_id)
+        base = solve_logic_audited(arguments["formula"], task_id=task_id, correlation_id=correlation_id)
+        return _recipe_bundle(base, _logic_recipe_result(base, arguments), {"task_type": "propositional_logic"})
     if capability_id == "logic.horn_deduction":
         facts = tuple(_atom(item, "fact") for item in arguments["facts"])
         rules: list[Rule] = []
@@ -393,20 +607,21 @@ def _run_capability(capability_id: str, arguments: dict[str, Any], task_id: str,
                 raise ReasoningRequestError(f"rules[{index}].premises должен быть массивом.")
             rules.append(Rule(item["rule_id"], tuple(_atom(x, "premise") for x in item["premises"]),
                               _atom(item["conclusion"], "conclusion")))
-        return deduce_audited(facts, tuple(rules), task_id=task_id, correlation_id=correlation_id)
+        base = deduce_audited(facts, tuple(rules), task_id=task_id, correlation_id=correlation_id)
+        return _recipe_bundle(base, _horn_recipe_result(base, arguments), {"task_type": "horn_deduction"})
     if capability_id == "graph.shortest_path":
-        raw = _require_object(arguments["graph"], "graph")
-        _check_fields(raw, ("nodes", "edges", "directed"), (), "graph")
-        if not isinstance(raw["nodes"], list) or not isinstance(raw["edges"], list):
-            raise ReasoningRequestError("graph.nodes и graph.edges должны быть массивами.")
-        edges: list[Edge] = []
-        for index, edge_data in enumerate(raw["edges"]):
-            edge = _require_object(edge_data, f"graph.edges[{index}]")
-            _check_fields(edge, ("edge_id", "source", "target"), ("weight",), f"graph.edges[{index}]")
-            edges.append(Edge(edge["edge_id"], edge["source"], edge["target"], edge.get("weight")))
-        graph = Graph(tuple(raw["nodes"]), tuple(edges), raw["directed"])
-        return search_path_audited(graph, arguments["source"], arguments["target"],
-                                   task_id=task_id, correlation_id=correlation_id)
+        graph, blocked, _max_cost = _graph_from_arguments(arguments)
+        blocked_set = set(blocked)
+        filtered = Graph(
+            tuple(node for node in graph.nodes if node not in blocked_set),
+            tuple(edge for edge in graph.edges if edge.source not in blocked_set and edge.target not in blocked_set),
+            graph.directed,
+        )
+        base = search_path_audited(
+            filtered, arguments["source"], arguments["target"],
+            task_id=task_id, correlation_id=correlation_id,
+        )
+        return _recipe_bundle(base, _graph_recipe_result(base, arguments), {"task_type": "graph_path"})
     if capability_id in {
         "math.verify_equation", "logic.verify_propositional",
         "logic.verify_horn", "graph.verify_shortest_path",
@@ -416,14 +631,14 @@ def _run_capability(capability_id: str, arguments: dict[str, Any], task_id: str,
             _verification_base = solve_equation_audited(
                 arguments["equation"], task_id=task_id, correlation_id=correlation_id,
             )
-            recomputed = _verification_base.solution.to_dict()
-            method_id = "stdlib_fraction_equation_oracle.v1"
+            recomputed = _equation_recipe_result(_verification_base, arguments)
+            method_id = "stdlib_fraction_equation_oracle.v1+domain_filter.v1"
         elif capability_id == "logic.verify_propositional":
             _verification_base = solve_logic_audited(
                 arguments["formula"], task_id=task_id, correlation_id=correlation_id,
             )
-            recomputed = _verification_base.result.to_dict()
-            method_id = "independent_truth_table_oracle.v1"
+            recomputed = _logic_recipe_result(_verification_base, arguments)
+            method_id = "independent_truth_table_oracle.v1+query_semantics.v1"
         elif capability_id == "logic.verify_horn":
             facts = tuple(_atom(item, "fact") for item in arguments["facts"])
             rules: list[Rule] = []
@@ -437,25 +652,26 @@ def _run_capability(capability_id: str, arguments: dict[str, Any], task_id: str,
             _verification_base = deduce_audited(
                 facts, tuple(rules), task_id=task_id, correlation_id=correlation_id,
             )
-            recomputed = _verification_base.result.to_dict()
-            method_id = "independent_horn_fixed_point_oracle.v1"
+            recomputed = _horn_recipe_result(_verification_base, arguments)
+            method_id = "independent_horn_fixed_point_oracle.v1+goal_proofs.v1"
         else:
             raw = _require_object(arguments["graph"], "graph")
             _check_fields(raw, ("nodes", "edges", "directed"), (), "graph")
             if not isinstance(raw["nodes"], list) or not isinstance(raw["edges"], list):
                 raise ReasoningRequestError("graph.nodes и graph.edges должны быть массивами.")
-            edges: list[Edge] = []
-            for index, edge_data in enumerate(raw["edges"]):
-                edge = _require_object(edge_data, f"graph.edges[{index}]")
-                _check_fields(edge, ("edge_id", "source", "target"), ("weight",), f"graph.edges[{index}]")
-                edges.append(Edge(edge["edge_id"], edge["source"], edge["target"], edge.get("weight")))
-            graph = Graph(tuple(raw["nodes"]), tuple(edges), raw["directed"])
+            graph, blocked, _max_cost = _graph_from_arguments(arguments)
+            blocked_set = set(blocked)
+            filtered = Graph(
+                tuple(node for node in graph.nodes if node not in blocked_set),
+                tuple(edge for edge in graph.edges if edge.source not in blocked_set and edge.target not in blocked_set),
+                graph.directed,
+            )
             _verification_base = search_path_audited(
-                graph, arguments["source"], arguments["target"],
+                filtered, arguments["source"], arguments["target"],
                 task_id=task_id, correlation_id=correlation_id,
             )
-            recomputed = _verification_base.result.to_dict()
-            method_id = "independent_bellman_ford_path_oracle.v1"
+            recomputed = _graph_recipe_result(_verification_base, arguments)
+            method_id = "independent_bellman_ford_path_oracle.v1+constraints.v1"
         claimed_hash = _digest(claimed)
         if claimed_hash != arguments["output_sha256"]:
             verdict = "failed"
