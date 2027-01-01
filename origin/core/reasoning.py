@@ -1,0 +1,509 @@
+"""Deterministic, sequential reasoning orchestration over verified ORIGIN capabilities."""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from typing import Any, Callable, Mapping
+from uuid import NAMESPACE_URL, uuid5
+
+from .events import DurableEventBus
+from .models import (
+    EventRecord, OperationRecord, OperationStatus, ProvenanceRecord, ProvenanceType,
+    TaskEnvelope, TaskGraph, TaskNode, TaskStatus, VerificationRecord, VerificationStatus,
+)
+from .storage import SQLiteStore
+from .task_runtime import TaskRuntime
+
+from ..math.audit import evaluate_audited
+from ..math.deduction import Atom, Rule
+from ..math.deduction_audit import deduce_audited
+from ..math.equation_audit import solve_equation_audited
+from ..math.graph import Edge, Graph
+from ..math.graph_audit import search_path_audited
+from ..math.logic_audit import solve_logic_audited
+
+
+REASONING_VERSION = "0.1.0"
+MAX_REQUEST_BYTES = 1_000_000
+MAX_NODES = 64
+
+
+class ReasoningError(RuntimeError):
+    """Base class for typed reasoning orchestration errors."""
+
+
+class ReasoningRequestError(ReasoningError, ValueError):
+    """Malformed or unsupported typed reasoning request."""
+
+
+class ReasoningExecutionError(ReasoningError):
+    """Execution failed; the durable task trace remains available."""
+
+
+@dataclass(frozen=True, slots=True)
+class Capability:
+    capability_id: str
+    version: str
+    description_ru: str
+    required_arguments: tuple[str, ...]
+    optional_arguments: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ReasoningExecution:
+    task_id: str
+    graph_id: str
+    status: TaskStatus
+    outputs: Mapping[str, Any]
+    operations: tuple[OperationRecord, ...]
+    verifications: tuple[VerificationRecord, ...]
+    events: tuple[EventRecord, ...]
+    duplicate: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class StreamEvent:
+    sequence: int
+    event: EventRecord
+
+
+StreamCallback = Callable[[StreamEvent], None]
+
+
+_CAPABILITIES = (
+    Capability("math.evaluate", "0.1.0", "Точная арифметика", ("expression",)),
+    Capability("math.solve_equation", "0.1.0", "Линейное уравнение с одной переменной", ("equation",)),
+    Capability("logic.propositional", "0.1.0", "Пропозициональная логика", ("formula",)),
+    Capability("logic.horn_deduction", "0.1.0", "Дедукция по положительным Horn-правилам", ("facts", "rules")),
+    Capability("graph.shortest_path", "0.1.0", "Кратчайший путь в типизированном графе", ("graph", "source", "target")),
+)
+
+
+class CapabilityRegistry:
+    """Closed, inspectable registry. Runtime registration is intentionally disabled in v0."""
+
+    def __init__(self) -> None:
+        self._items = {item.capability_id: item for item in _CAPABILITIES}
+
+    def get(self, capability_id: str) -> Capability:
+        try:
+            return self._items[capability_id]
+        except KeyError as exc:
+            raise ReasoningRequestError(f"Неизвестная возможность ORIGIN: {capability_id!r}.") from exc
+
+    def list(self) -> tuple[Capability, ...]:
+        return tuple(self._items[key] for key in sorted(self._items))
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
+
+
+def _stable_id(kind: str, digest: str) -> str:
+    return str(uuid5(NAMESPACE_URL, f"origin:reasoning:{kind}:{digest}"))
+
+
+def _require_object(value: Any, field: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ReasoningRequestError(f"{field} должен быть JSON-объектом.")
+    return value
+
+
+def _check_fields(value: Mapping[str, Any], required: tuple[str, ...], optional: tuple[str, ...], field: str) -> None:
+    missing = set(required) - set(value)
+    unknown = set(value) - set(required) - set(optional)
+    if missing:
+        raise ReasoningRequestError(f"{field}: отсутствуют поля {', '.join(sorted(missing))}.")
+    if unknown:
+        raise ReasoningRequestError(f"{field}: неизвестные поля {', '.join(sorted(unknown))}.")
+
+
+def _reference_sources(value: Any) -> set[str]:
+    found: set[str] = set()
+    if isinstance(value, dict):
+        if set(value) == {"$ref", "path"}:
+            source = value["$ref"]
+            path = value["path"]
+            if not isinstance(source, str) or not source:
+                raise ReasoningRequestError("$ref должен содержать node_id.")
+            if not isinstance(path, list) or any(not isinstance(item, (str, int)) or isinstance(item, bool) for item in path):
+                raise ReasoningRequestError("$ref.path должен быть массивом ключей/индексов.")
+            found.add(source)
+        else:
+            for item in value.values():
+                found.update(_reference_sources(item))
+    elif isinstance(value, list):
+        for item in value:
+            found.update(_reference_sources(item))
+    return found
+
+
+def _resolve_references(value: Any, outputs: Mapping[str, Any]) -> Any:
+    if isinstance(value, dict):
+        if set(value) == {"$ref", "path"}:
+            source = value["$ref"]
+            if source not in outputs:
+                raise ReasoningExecutionError(f"Результат зависимости {source!r} отсутствует.")
+            resolved = outputs[source]
+            for part in value["path"]:
+                try:
+                    resolved = resolved[part]
+                except (KeyError, IndexError, TypeError) as exc:
+                    raise ReasoningExecutionError(
+                        f"Ссылка на {source!r} содержит неверный путь {value['path']!r}."
+                    ) from exc
+            return resolved
+        return {key: _resolve_references(item, outputs) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_resolve_references(item, outputs) for item in value]
+    return value
+
+
+def _validate_arguments(capability: Capability, arguments: Any) -> dict[str, Any]:
+    data = _require_object(arguments, f"arguments для {capability.capability_id}")
+    _check_fields(data, capability.required_arguments, capability.optional_arguments, capability.capability_id)
+    if capability.capability_id in {"math.evaluate", "math.solve_equation", "logic.propositional"}:
+        key = {"math.evaluate": "expression", "math.solve_equation": "equation",
+               "logic.propositional": "formula"}[capability.capability_id]
+        if not isinstance(data[key], str) or not data[key].strip():
+            raise ReasoningRequestError(f"{key} должен быть непустой строкой.")
+    if capability.capability_id == "logic.horn_deduction":
+        if not isinstance(data["facts"], list) or not isinstance(data["rules"], list):
+            raise ReasoningRequestError("facts и rules должны быть массивами.")
+    if capability.capability_id == "graph.shortest_path":
+        if not isinstance(data["source"], str) or not isinstance(data["target"], str):
+            raise ReasoningRequestError("source и target должны быть строками.")
+        _require_object(data["graph"], "graph")
+    return data
+
+
+def validate_request(request: Any, registry: CapabilityRegistry | None = None) -> dict[str, Any]:
+    """Validate the complete declarative DAG before any task is persisted."""
+    registry = registry or CapabilityRegistry()
+    data = _require_object(request, "request")
+    _check_fields(data, ("operations",), ("request_id", "title"), "request")
+    operations = data["operations"]
+    if not isinstance(operations, list) or not operations or len(operations) > MAX_NODES:
+        raise ReasoningRequestError(f"operations должен содержать от 1 до {MAX_NODES} элементов.")
+    if "request_id" in data and (not isinstance(data["request_id"], str) or not data["request_id"].strip()):
+        raise ReasoningRequestError("request_id должен быть непустой строкой.")
+    if "title" in data and (not isinstance(data["title"], str) or not data["title"].strip()):
+        raise ReasoningRequestError("title должен быть непустой строкой.")
+    seen: set[str] = set()
+    parsed: list[dict[str, Any]] = []
+    for index, raw in enumerate(operations):
+        item = _require_object(raw, f"operations[{index}]")
+        _check_fields(item, ("node_id", "capability", "arguments"), ("depends_on",), f"operations[{index}]")
+        node_id = item["node_id"]
+        capability_id = item["capability"]
+        dependencies = item.get("depends_on", [])
+        if not isinstance(node_id, str) or not node_id.strip() or len(node_id) > 128 or any(ch.isspace() for ch in node_id):
+            raise ReasoningRequestError(f"operations[{index}].node_id некорректен.")
+        if node_id in seen:
+            raise ReasoningRequestError(f"Повторяется node_id {node_id!r}.")
+        if not isinstance(capability_id, str):
+            raise ReasoningRequestError("capability должен быть строкой.")
+        capability = registry.get(capability_id)
+        if not isinstance(dependencies, list) or any(not isinstance(dep, str) for dep in dependencies):
+            raise ReasoningRequestError(f"depends_on у {node_id} должен быть массивом node_id.")
+        if len(set(dependencies)) != len(dependencies) or node_id in dependencies:
+            raise ReasoningRequestError(f"Некорректные зависимости узла {node_id}.")
+        arguments = _require_object(item["arguments"], f"arguments у {node_id}")
+        references = _reference_sources(arguments)
+        if not references.issubset(set(dependencies)):
+            raise ReasoningRequestError(f"Все $ref узла {node_id} должны быть перечислены в depends_on.")
+        parsed.append({"node_id": node_id, "capability": capability,
+                       "arguments": arguments, "depends_on": tuple(dependencies)})
+        seen.add(node_id)
+    for item in parsed:
+        missing = set(item["depends_on"]) - seen
+        if missing:
+            raise ReasoningRequestError(f"Узел {item['node_id']} зависит от отсутствующих узлов: {sorted(missing)}.")
+    # TaskGraph performs authoritative cycle validation after typed nodes are built.
+    return {"request_id": data.get("request_id"), "title": data.get("title", "Задача ORIGIN"),
+            "operations": tuple(parsed)}
+
+
+def _atom(data: Any, field: str) -> Atom:
+    item = _require_object(data, field)
+    _check_fields(item, ("predicate", "arguments"), (), field)
+    if not isinstance(item["predicate"], str) or not isinstance(item["arguments"], list):
+        raise ReasoningRequestError(f"{field}: неверные predicate/arguments.")
+    return Atom(item["predicate"], tuple(item["arguments"]))
+
+
+def _run_capability(capability_id: str, arguments: dict[str, Any], task_id: str, correlation_id: str) -> Any:
+    if capability_id == "math.evaluate":
+        return evaluate_audited(arguments["expression"], task_id=task_id, correlation_id=correlation_id)
+    if capability_id == "math.solve_equation":
+        return solve_equation_audited(arguments["equation"], task_id=task_id, correlation_id=correlation_id)
+    if capability_id == "logic.propositional":
+        return solve_logic_audited(arguments["formula"], task_id=task_id, correlation_id=correlation_id)
+    if capability_id == "logic.horn_deduction":
+        facts = tuple(_atom(item, "fact") for item in arguments["facts"])
+        rules: list[Rule] = []
+        for index, raw in enumerate(arguments["rules"]):
+            item = _require_object(raw, f"rules[{index}]")
+            _check_fields(item, ("rule_id", "premises", "conclusion"), (), f"rules[{index}]")
+            if not isinstance(item["premises"], list):
+                raise ReasoningRequestError(f"rules[{index}].premises должен быть массивом.")
+            rules.append(Rule(item["rule_id"], tuple(_atom(x, "premise") for x in item["premises"]),
+                              _atom(item["conclusion"], "conclusion")))
+        return deduce_audited(facts, tuple(rules), task_id=task_id, correlation_id=correlation_id)
+    if capability_id == "graph.shortest_path":
+        raw = _require_object(arguments["graph"], "graph")
+        _check_fields(raw, ("nodes", "edges", "directed"), (), "graph")
+        if not isinstance(raw["nodes"], list) or not isinstance(raw["edges"], list):
+            raise ReasoningRequestError("graph.nodes и graph.edges должны быть массивами.")
+        edges: list[Edge] = []
+        for index, edge_data in enumerate(raw["edges"]):
+            edge = _require_object(edge_data, f"graph.edges[{index}]")
+            _check_fields(edge, ("edge_id", "source", "target"), ("weight",), f"graph.edges[{index}]")
+            edges.append(Edge(edge["edge_id"], edge["source"], edge["target"], edge.get("weight")))
+        graph = Graph(tuple(raw["nodes"]), tuple(edges), raw["directed"])
+        return search_path_audited(graph, arguments["source"], arguments["target"],
+                                   task_id=task_id, correlation_id=correlation_id)
+    raise ReasoningRequestError(f"Нет исполнителя для {capability_id!r}.")
+
+
+def _bundle_records(bundle: Any) -> tuple[Any, OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord]:
+    if hasattr(bundle, "evaluation"):
+        output = bundle.evaluation.to_dict()
+    elif hasattr(bundle, "solution"):
+        output = bundle.solution.to_dict()
+    else:
+        output = bundle.result.to_dict()
+    return output, bundle.operation, bundle.verification, bundle.provenance, bundle.event
+
+
+def _stream(callback: StreamCallback | None, sequence: int, event: EventRecord) -> None:
+    if callback is not None:
+        callback(StreamEvent(sequence, event))
+
+
+def _publish(runtime: TaskRuntime, event: EventRecord, callback: StreamCallback | None) -> int:
+    receipt = runtime.events.publish(event)
+    _stream(callback, receipt.sequence, event)
+    return receipt.sequence
+
+
+def _failure_records(task_id: str, node_id: str, capability: Capability, arguments: dict[str, Any],
+                     error: Exception, correlation_id: str) -> tuple[OperationRecord, VerificationRecord, ProvenanceRecord, EventRecord]:
+    now = datetime.now(timezone.utc)
+    input_hash = _digest(arguments)
+    operation_id = _stable_id("failed-operation", task_id + ":" + node_id)
+    verification_id = _stable_id("failed-verification", task_id + ":" + node_id)
+    provenance_id = _stable_id("failed-provenance", task_id + ":" + node_id)
+    event_id = _stable_id("failed-event", task_id + ":" + node_id)
+    operation = OperationRecord(
+        task_id=task_id, node_id=node_id, engine_id=capability.capability_id,
+        engine_version=capability.version, algorithm="bounded_capability_execution",
+        operation_id=operation_id, status=OperationStatus.FAILED,
+        created_at=now, started_at=now, finished_at=now, input_hashes=(input_hash,),
+        arguments=arguments, output={"error_type": type(error).__name__, "error": str(error)},
+        deterministic=True,
+    )
+    verification = VerificationRecord(
+        subject_type="reasoning_operation", subject_id=operation_id,
+        verifier="capability_independent_verifier", method="not_run_due_to_execution_failure",
+        verification_id=verification_id, status=VerificationStatus.NOT_RUN, task_id=task_id,
+        independent=True, details={"reason": str(error)}, checked_at=now,
+    )
+    provenance = ProvenanceRecord(
+        subject_type="reasoning_operation", subject_id=operation_id,
+        origin_type=ProvenanceType.DERIVED_VALUE, source="typed request; execution failed",
+        provenance_id=provenance_id, method=capability.capability_id,
+        method_version=capability.version, artifact_sha256=input_hash,
+        details={"node_id": node_id, "error_type": type(error).__name__}, created_at=now,
+    )
+    event = EventRecord(
+        component="reasoning_executor", event_type="reasoning.operation_failed",
+        event_id=event_id, occurred_at=now, task_id=task_id, correlation_id=correlation_id,
+        message=f"Операция {node_id} завершилась ошибкой: {error}",
+        payload={"node_id": node_id, "capability": capability.capability_id,
+                 "error_type": type(error).__name__, "error": str(error)},
+        provenance_ids=(provenance_id,),
+    )
+    operation = replace(operation, verification_ids=(verification_id,),
+                        provenance_ids=(provenance_id,), event_ids=(event_id,))
+    return operation, verification, provenance, event
+
+
+class ReasoningEngine:
+    """Sequential verified executor. No natural-language inference or model fallback."""
+
+    def __init__(self, store: SQLiteStore, registry: CapabilityRegistry | None = None) -> None:
+        if not isinstance(store, SQLiteStore):
+            raise TypeError("store must be SQLiteStore.")
+        self.store = store
+        self.runtime = TaskRuntime(store)
+        self.registry = registry or CapabilityRegistry()
+
+    def execute(self, request: Any, *, on_event: StreamCallback | None = None) -> ReasoningExecution:
+        plan = validate_request(request, self.registry)
+        semantic_request = {
+            "request_id": plan["request_id"], "title": plan["title"],
+            "operations": [
+                {"node_id": item["node_id"], "capability": item["capability"].capability_id,
+                 "arguments": item["arguments"], "depends_on": list(item["depends_on"])}
+                for item in plan["operations"]
+            ],
+        }
+        request_hash = _digest(semantic_request)
+        task_id = "task_" + request_hash[:32]
+        correlation_id = "corr_" + request_hash[:32]
+        graph_id = "graph_" + request_hash[:32]
+        source_text = _canonical(semantic_request)
+        existing = self.store.get_task(task_id)
+        if existing is not None:
+            if existing.status is TaskStatus.SUCCEEDED:
+                operations = self.store.list_operations(task_id=task_id)
+                verifications = self.store.list_verifications(task_id=task_id)
+                events = tuple(item.event for item in self.store.list_task_event_snapshots(task_id))
+                outputs = {op.node_id: op.output for op in operations if op.node_id and op.status is OperationStatus.SUCCEEDED}
+                return ReasoningExecution(task_id, graph_id, existing.status, outputs, operations,
+                                          verifications, events, duplicate=True)
+            raise ReasoningExecutionError(
+                f"Задача {task_id} уже существует со статусом {existing.status.value}; "
+                "повтор выполняется отдельной дочерней задачей по политике TaskRuntime."
+            )
+
+        task = TaskEnvelope(
+            source_text=source_text, request_source="user", task_type="reasoning.v0",
+            goal=plan["title"], task_id=task_id, correlation_id=correlation_id,
+            inputs={"request_hash": request_hash, "operation_count": len(plan["operations"])},
+        )
+        self.runtime.submit_task(task)
+        for stored in self.store.list_task_event_snapshots(task_id):
+            _stream(on_event, stored.sequence, stored.event)
+
+        nodes = tuple(
+            TaskNode(
+                node_type=item["capability"].capability_id, title=item["capability"].description_ru,
+                node_id=item["node_id"], objective=f"Выполнить {item['capability'].capability_id}",
+                dependencies=item["depends_on"],
+                metadata={"capability_id": item["capability"].capability_id,
+                          "capability_version": item["capability"].version,
+                          "arguments": item["arguments"]},
+            )
+            for item in plan["operations"]
+        )
+        graph = TaskGraph(task_id=task_id, graph_id=graph_id, nodes=nodes)
+        self.runtime.save_task_graph(graph)
+        for stored in self.store.list_task_event_snapshots(task_id):
+            if stored.event.event_type == "task.graph_created":
+                _stream(on_event, stored.sequence, stored.event)
+
+        self.runtime.transition_task(task_id, TaskStatus.RUNNING, reason="Начато последовательное исполнение проверяемого плана.")
+        stored_events = self.store.list_task_event_snapshots(task_id)
+        if stored_events:
+            _stream(on_event, stored_events[-1].sequence, stored_events[-1].event)
+
+        outputs: dict[str, Any] = {}
+        operations: list[OperationRecord] = []
+        verifications: list[VerificationRecord] = []
+        provenance_by_node: dict[str, str] = {}
+        failed = False
+        sequence = max((item.sequence for item in stored_events), default=0)
+
+        for item in plan["operations"]:
+            node_id = item["node_id"]
+            capability: Capability = item["capability"]
+            if failed:
+                event = EventRecord(
+                    component="reasoning_executor", event_type="reasoning.operation_blocked",
+                    task_id=task_id, correlation_id=correlation_id,
+                    message=f"Операция {node_id} заблокирована: предыдущая операция не прошла выполнение.",
+                    payload={"node_id": node_id, "reason": "upstream_failure"},
+                )
+                sequence = _publish(self.runtime, event, on_event)
+                continue
+
+            arguments = _resolve_references(item["arguments"], outputs)
+            arguments = _validate_arguments(capability, arguments)
+            started = EventRecord(
+                component="reasoning_executor", event_type="reasoning.operation_started",
+                task_id=task_id, correlation_id=correlation_id,
+                message=f"Запуск {capability.description_ru} [{node_id}].",
+                payload={"node_id": node_id, "capability": capability.capability_id,
+                         "version": capability.version, "input_sha256": _digest(arguments)},
+            )
+            sequence = _publish(self.runtime, started, on_event)
+            try:
+                bundle = _run_capability(capability.capability_id, arguments, task_id, correlation_id)
+                output, operation, verification, provenance, event = _bundle_records(bundle)
+                if verification.status is not VerificationStatus.PASSED:
+                    raise ReasoningExecutionError("Независимая проверка не прошла.")
+                parent_ids = tuple(provenance_by_node[dep] for dep in item["depends_on"] if dep in provenance_by_node)
+                provenance = replace(
+                    provenance, parent_ids=parent_ids,
+                    details={**dict(provenance.details), "node_id": node_id,
+                             "capability_id": capability.capability_id,
+                             "capability_version": capability.version},
+                )
+                operation = replace(
+                    operation, node_id=node_id, verification_ids=(verification.verification_id,),
+                    provenance_ids=(provenance.provenance_id,), event_ids=(event.event_id,),
+                    arguments=arguments,
+                )
+                event = replace(
+                    event, task_id=task_id, correlation_id=correlation_id,
+                    message=f"Операция {node_id} выполнена; независимая проверка пройдена.",
+                    payload={**dict(event.payload), "node_id": node_id,
+                             "capability_id": capability.capability_id,
+                             "input_sha256": operation.input_hashes[0] if operation.input_hashes else _digest(arguments),
+                             "result_sha256": operation.result_hash},
+                    provenance_ids=(provenance.provenance_id,),
+                )
+                with self.store.transaction():
+                    self.store.save_verification(verification)
+                    self.store.save_provenance(provenance)
+                    self.store.save_operation(operation)
+                    sequence = _publish(self.runtime, event, on_event)
+                outputs[node_id] = output
+                operations.append(operation)
+                verifications.append(verification)
+                provenance_by_node[node_id] = provenance.provenance_id
+            except Exception as exc:
+                failed = True
+                operation, verification, provenance, event = _failure_records(
+                    task_id, node_id, capability, arguments, exc, correlation_id
+                )
+                with self.store.transaction():
+                    self.store.save_verification(verification)
+                    self.store.save_provenance(provenance)
+                    self.store.save_operation(operation)
+                    sequence = _publish(self.runtime, event, on_event)
+                operations.append(operation)
+                verifications.append(verification)
+
+        final_status = TaskStatus.FAILED if failed else TaskStatus.SUCCEEDED
+        self.runtime.transition_task(
+            task_id, final_status,
+            reason="Ошибка операции; зависимые узлы остановлены." if failed else "Все операции выполнены и независимо проверены.",
+        )
+        final_events = self.store.list_task_event_snapshots(task_id)
+        if final_events:
+            _stream(on_event, final_events[-1].sequence, final_events[-1].event)
+        all_operations = self.store.list_operations(task_id=task_id)
+        all_verifications = self.store.list_verifications(task_id=task_id)
+        events = tuple(item.event for item in final_events)
+        if failed:
+            raise ReasoningExecutionError(
+                f"Задача {task_id} завершилась ошибкой. Полная трасса сохранена в SQLite."
+            )
+        return ReasoningExecution(task_id, graph_id, final_status, outputs,
+                                  all_operations, all_verifications, events)
+
+
+__all__ = [
+    "Capability", "CapabilityRegistry", "MAX_NODES", "MAX_REQUEST_BYTES",
+    "REASONING_VERSION", "ReasoningEngine", "ReasoningError", "ReasoningExecution",
+    "ReasoningExecutionError", "ReasoningRequestError", "StreamEvent", "validate_request",
+]
