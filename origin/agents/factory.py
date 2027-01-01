@@ -666,6 +666,7 @@ class AgentFactory:
     def _transition(
         self, candidate: AgentCandidate, target: CandidateStatus, *,
         actor: str, reason: str, event_type: str,
+        approved_by: str | None = None, approval_note: str | None = None,
     ) -> AgentCandidate:
         if target not in _ALLOWED_TRANSITIONS[candidate.status]:
             raise CandidateTransitionError(
@@ -677,7 +678,12 @@ class AgentFactory:
         updated = replace(
             candidate, status=target, updated_at=transition.at,
             transitions=candidate.transitions + (transition,),
+            approved_by=approved_by if approved_by is not None else candidate.approved_by,
+            approval_note=approval_note if approval_note is not None else candidate.approval_note,
         )
+        if target is CandidateStatus.APPROVED:
+            _text(updated.approved_by, "approved_by", 128)
+            _text(updated.approval_note, "approval_note", 1000)
         self._save(updated)
         try:
             self._emit(updated, event_type, reason, actor=actor, from_status=candidate.status.value)
@@ -799,14 +805,13 @@ class AgentFactory:
 
     def approve_candidate(self, candidate_id: str, *, approved_by: str, note: str) -> AgentCandidate:
         candidate = self._load(candidate_id)
-        updated = self._transition(
+        approved_by = _text(approved_by, "approved_by", 128)
+        note = _text(note, "approval_note", 1000)
+        return self._transition(
             candidate, CandidateStatus.APPROVED, actor=approved_by, reason=note,
             event_type="agent.candidate_approved",
+            approved_by=approved_by, approval_note=note,
         )
-        updated = replace(updated, approved_by=_text(approved_by, "approved_by", 128),
-                          approval_note=_text(note, "approval_note", 1000))
-        self._save(updated)
-        return updated
 
     def reject_candidate(self, candidate_id: str, *, rejected_by: str, reason: str) -> AgentCandidate:
         candidate = self._load(candidate_id)
