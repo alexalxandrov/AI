@@ -296,11 +296,20 @@ class AgentRuntime:
         now = _now()
         verification_id = _stable_id("verification", execution_id)
         provenance_id = _stable_id("provenance", execution_id)
+        contract_failure = bool(
+            verification_status is VerificationStatus.FAILED
+            and error
+            and (
+                "Output binding" in error
+                or "output." in error
+                or "Agent output" in error
+            )
+        )
         event_type = (
             "agent.execution_completed"
             if status is AgentExecutionStatus.SUCCEEDED
             else "agent.output_contract_failed"
-            if verification_status is VerificationStatus.FAILED
+            if contract_failure
             else "agent.execution_failed"
         )
         event_id = _stable_id("event", execution_id)
@@ -324,12 +333,14 @@ class AgentRuntime:
         output_sha256 = _digest(output_data) if output_data is not None else None
         evidence = (
             ("active_agent_spec_hash_verified", "reasoning_engine_verification_gate_passed",
-             "output_binding_map_resolved")
+             "output_binding_map_resolved", "output_contract_passed")
             if verification_status is VerificationStatus.PASSED
             else ("active_agent_spec_hash_verified", "reasoning_engine_failed_before_output")
             if verification_status is VerificationStatus.NOT_RUN
-            else ("active_agent_spec_hash_verified", "reasoning_engine_verification_gate_passed",
-                  "output_contract_check_failed")
+            else ("active_agent_spec_hash_verified", "post_execution_acceptance_failed",
+                  "output_contract_or_binding_failed")
+            if contract_failure
+            else ("active_agent_spec_hash_verified", "active_agent_version_changed_before_acceptance")
         )
         verification = VerificationRecord(
             subject_type="agent_execution",
