@@ -241,7 +241,7 @@ def _safe_text(value: Any, field: str, limit: int) -> str:
     if not isinstance(value, str) or not value.strip():
         raise SkillManagerError(f"{field} должен быть непустой строкой.")
     value = value.strip()
-    if len(value) > limit or any(ord(char) < 32 and char not in "\t\n\r" for char in value):
+    if len(value) > limit or any(ord(char) < 32 or ord(char) == 127 for char in value):
         raise SkillManagerError(f"{field} превышает лимит или содержит управляющие символы.")
     return value
 
