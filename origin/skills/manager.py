@@ -872,9 +872,7 @@ class SkillManager:
         record = self._select(skill_id, version)
         if record.get("status") != "integration_proposed":
             raise SkillConflictError("Candidate можно создать только из готового integration_proposed proposal.")
-        proposal = record.get("proposal")
-        if not isinstance(proposal, dict) or proposal.get("status") != "ready" or proposal.get("blockers"):
-            raise SkillConflictError("Integration Proposal содержит блокеры и не может стать кандидатом.")
+        proposal = self._verify_proposal_artifact(record)
         raw, _ = self._source_bytes(record)
         if _sha256(raw) != record["sha256"]:
             raise SkillConflictError("SHA-256 исходного Skill изменился.")
@@ -999,8 +997,9 @@ class SkillManager:
         record = self._select(skill_id, version)
         if record.get("status") != "candidate_built":
             raise SkillConflictError("Ожидается статус candidate_built.")
+        self._verify_proposal_artifact(record)
         candidate_path = self._safe_path(self.root / record["candidate_path"])
-        candidate = self._read_json(candidate_path)
+        candidate = self._verify_candidate_artifact(record)
         stored_candidate_sha = candidate.get("candidate_sha256")
         unhashed = {key: value for key, value in candidate.items() if key != "candidate_sha256"}
         actual_candidate_sha = _sha256(_canonical(unhashed).encode("utf-8"))
@@ -1081,13 +1080,18 @@ class SkillManager:
             raise SkillConflictError("Запрошенные Skill capabilities больше не доступны.")
         if record.get("test_report", {}).get("all_passed") is not True:
             raise SkillConflictError("Нельзя активировать Skill без успешного test report.")
-        for reference in record.get("proposal", {}).get("available_capabilities", []):
+        self._verify_proposal_artifact(record)
+        candidate = self._verify_candidate_artifact(record)
+        proposal_capabilities = record.get("proposal", {}).get("available_capabilities", [])
+        if candidate.get("capability_refs") != proposal_capabilities:
+            raise SkillConflictError("Skill candidate capability refs do not match the Integration Proposal.")
+        for reference in proposal_capabilities:
             if available.get(reference["capability_id"]) != reference["version"]:
                 raise SkillConflictError("Версия capability изменилась после approval.")
         active_path = self._safe_path(
             self.active_dir / record["id"] / record["version"] / source_path.name
         )
-        manifest_path = active_path.parent / "active.json"
+        manifest_path = self._safe_path(active_path.parent / "active.json")
         source_existed = active_path.exists()
         manifest_existed = manifest_path.exists()
         if source_existed and active_path.read_bytes() != raw:
