@@ -24,6 +24,10 @@ _EVENT_LABELS = {
     "logic.formula_classified": "РЕЗУЛЬТАТ",
     "reasoning.horn_closure_computed": "РЕЗУЛЬТАТ",
     "math.graph_path_searched": "РЕЗУЛЬТАТ",
+    "agent.execution_started": "АГЕНТ",
+    "agent.execution_completed": "АГЕНТ ГОТОВ",
+    "agent.execution_failed": "АГЕНТ ОШИБКА",
+    "agent.output_contract_failed": "КОНТРАКТ",
 }
 
 
@@ -85,6 +89,11 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     node_id = payload.get("node_id")
     capability = payload.get("capability_id") or payload.get("capability")
     version = payload.get("version") or payload.get("capability_version")
+    agent_id = payload.get("agent_id")
+    agent_version = payload.get("agent_version")
+    if agent_id:
+        suffix = f"@{_clean(agent_version)}" if agent_version else ""
+        parts.append(f"агент={_clean(agent_id)}{suffix}")
     if node_id:
         parts.append(f"узел={_clean(node_id)}")
     if capability:
@@ -93,11 +102,14 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     status = payload.get("operation_status")
     if status:
         parts.append(f"операция={_STATUS_LABELS.get(str(status), _clean(status))}")
+    agent_status = payload.get("status")
+    if agent_status:
+        parts.append(f"статус={_STATUS_LABELS.get(str(agent_status), _clean(agent_status))}")
     verification_status = payload.get("verification_status")
     if verification_status:
         parts.append(f"проверка={_STATUS_LABELS.get(str(verification_status), _clean(verification_status))}")
     input_hash = payload.get("input_sha256")
-    result_hash = payload.get("result_sha256")
+    result_hash = payload.get("result_sha256") or payload.get("output_sha256")
     if input_hash:
         parts.append(f"вход={_short_hash(input_hash)[:8]}")
     if result_hash:
