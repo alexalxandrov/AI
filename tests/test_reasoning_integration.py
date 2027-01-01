@@ -64,7 +64,7 @@ class ReasoningExecutionTests(unittest.TestCase):
             self.assertEqual(len(result.operations), 5)
             self.assertEqual(len(result.verifications), 5)
             self.assertTrue(all(item.status.value == "passed" for item in result.verifications))
-            self.assertEqual(result.outputs["arithmetic"]["value"], {"numerator": 20, "denominator": 1, "canonical": "20"})
+            self.assertEqual(result.outputs["arithmetic"], {"numerator": 20, "denominator": 1, "canonical": "20"})
             self.assertEqual(result.outputs["equation"]["value"], "4")
             self.assertTrue(result.outputs["logic"]["tautology"])
             self.assertEqual(result.outputs["path"]["path"], ["a", "b", "c"])
