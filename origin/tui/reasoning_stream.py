@@ -120,6 +120,9 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
         selected_ids = [str(item.get("agent_id", "")) for item in selections if isinstance(item, Mapping)]
         if selected_ids:
             parts.append(f"агенты={_truncate(','.join(_clean(item) for item in selected_ids), 48)}")
+    rationale = payload.get("rationale")
+    if rationale:
+        parts.append(f"почему={_truncate(_clean(rationale), 48)}")
     plan_hash = payload.get("plan_sha256")
     if plan_hash:
         parts.append(f"plan_sha256={_short_hash(plan_hash)}")
