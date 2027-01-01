@@ -131,10 +131,11 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     version = payload.get("version") or payload.get("capability_version")
     hypothesis_id = payload.get("hypothesis_id")
     branch_id = payload.get("branch_id")
-    if hypothesis_id:
-        parts.append(f"гипотеза={_clean(hypothesis_id)[:20]}")
-    if branch_id:
-        parts.append(f"ветвь={_clean(branch_id)[:20]}")
+    if not event_type.startswith("agent.workflow_verification_"):
+        if hypothesis_id:
+            parts.append(f"гипотеза={_clean(hypothesis_id)[:20]}")
+        if branch_id:
+            parts.append(f"ветвь={_clean(branch_id)[:20]}")
     proposal_id = payload.get("proposal_id")
     if proposal_id:
         parts.append(f"proposal={_clean(proposal_id)}")
