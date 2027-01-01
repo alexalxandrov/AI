@@ -54,6 +54,7 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 SKILL_REQUIRED_FIELDS = ("id", "name", "version", "description")
 SKILL_OPTIONAL_FIELDS = ("language", "compatibility", "requested_capabilities")
 SKILL_ALLOWED_FIELDS = set(SKILL_REQUIRED_FIELDS + SKILL_OPTIONAL_FIELDS)
+SKILL_CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9._-]{0,127}$")
 MAX_SKILL_BYTES = 1_000_000
 
 
@@ -278,8 +279,11 @@ def parse_skill_markdown(content: str) -> tuple[dict[str, str], str]:
         if (
             not isinstance(capabilities, list)
             or len(capabilities) > 32
-            or any(not isinstance(item, str) or not item.strip() for item in capabilities)
-            or len(set(capabilities)) != len(capabilities)
+            or any(
+                not isinstance(item, str) or not SKILL_CAPABILITY_RE.fullmatch(item.strip())
+                for item in capabilities
+            )
+            or len({item.strip() for item in capabilities if isinstance(item, str)}) != len(capabilities)
         ):
             raise ValueError("requested_capabilities должен содержать до 32 уникальных непустых строк.")
         metadata["requested_capabilities"] = json.dumps(capabilities, ensure_ascii=False)
