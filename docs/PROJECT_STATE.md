@@ -1,6 +1,6 @@
 # Состояние проекта ORIGIN
 
-Дата актуализации: 2026-12-31.
+Дата актуализации: 2027-01-01.
 Канонический репозиторий: https://github.com/alexalxandrov/AI
 Каноническая ветка: main.
 Текущая разработка ведётся последовательными ветками/PR поверх предыдущих. Незлитые ветки не считать частью main.
@@ -28,11 +28,13 @@
 - origin/core/storage.py: SQLiteStore, schema version 2, migration ledger, transactional writes, graph/provenance foreign keys, append-only records, event journal and durable consumer-delivery ledger.
 - origin/math/rational.py и parser.py: собственная точная рациональная арифметика и безопасный arithmetic parser; PR #8.
 - origin/math/equations.py: решатель линейных уравнений одной переменной на Rational; PR #9.
-- origin/math/logic.py: ограниченный parser/AST, полный truth-table evaluator, SAT/UNSAT classification; PR #10, CI pending.
+- origin/math/logic.py: ограниченный parser/AST, полный truth-table evaluator, SAT/UNSAT classification; PR #10, CI passed 240/240.
 - origin/math/logic_audit.py: независимый semantic evaluator поверх того же AST и связанные in-memory audit records.
-- origin/math/deduction.py: bounded forward-chaining engine для typed positive Horn facts/rules; round-based, deterministic, range-restricted, set semantics; лимиты на facts/rules/premises/arity/total terms/rounds/matches/applications/derivations; PR #11, CI pending.
+- origin/math/deduction.py: bounded forward-chaining engine для typed positive Horn facts/rules; round-based, deterministic, range-restricted, set semantics; PR #11, CI passed 281/281.
 - origin/math/deduction_audit.py: независимая проверка derivation steps, premise provenance и fixed-point closure; in-memory audit bundle.
 - Audit paths создают связанные OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord в памяти; SQLite/DurableEventBus интеграция ещё не подключена.
+- origin/math/graph.py: typed immutable Graph/Edge, BFS для unweighted, Dijkstra для non-negative weighted, deterministic lexical tie-breaking; PR #12, CI pending.
+- origin/math/graph_audit.py: edge certificate, exact cost and independent Bellman-Ford-style optimality verification; in-memory audit bundle.
 - Публичные API моделей, EventBus и SQLiteStore экспортируются через origin.core; математические API экспортируются через origin.math.
 - Core использует только стандартную библиотеку Python; сторонних зависимостей не добавлено.
 - Computer Control остаётся выключенным по умолчанию.
@@ -53,6 +55,7 @@
 | Simple Equations v0 | Implemented in PR #9; 202/202 tests passed in CI on Python 3.11–3.14 |
 | Propositional Logic v0 | Implemented in PR #10; 240/240 tests passed in CI on Python 3.11–3.14 |
 | Explicit Rule Deduction v0 | Implemented in PR #11; 281/281 tests passed in CI on Python 3.11–3.14 |
+| Graph Path Search v0 | Implemented in PR #12; CI pending |
 | Потоковая трассировка TUI | Planned |
 | Agent Factory / Self-Improvement | Planned |
 | Linux X11 / Wayland adapters, macOS adapter | Planned |
@@ -86,4 +89,4 @@
 - Первая baseline включает точную арифметику/рациональные числа, expression parsing, простые уравнения, propositional logic, explicit-rule deduction и graph path search.
 
 ## Следующий шаг
-После проверки PR #11 реализовать Graph Path Search v0: bounded graph, детерминированный BFS/Dijkstra, path/cost output, независимая проверка и versioned benchmark. После этого связать математические/логические solvers, deduction и graph search с TaskRuntime в отдельном PR.
+PR #12 Graph Path Search v0 реализован, CI pending. Следующий этап после проверки — PR #13 Reasoning Integration v0: typed capability registry, deterministic plan/DAG, sequential TaskRuntime executor, persisted audit/provenance, verification gates и end-to-end benchmark. Полный контракт — docs/NEXT_TASK.md.
