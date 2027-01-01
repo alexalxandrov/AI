@@ -329,6 +329,16 @@ class SkillManagerTests(unittest.TestCase):
         with self.assertRaisesRegex(SkillConflictError, "SHA-256"):
             self.manager.analyze_skill("math-helper")
 
+
+    def test_tampered_analysis_snapshot_cannot_produce_an_integration_proposal(self):
+        self.manager.analyze_skill("math-helper")
+        registry_path = self.root / "skills" / "registry.json"
+        records = json.loads(registry_path.read_text(encoding="utf-8"))
+        records[0]["analysis"]["missing_required_sections"] = []
+        registry_path.write_text(json.dumps(records), encoding="utf-8")
+        with self.assertRaisesRegex(SkillConflictError, "analysis snapshot"):
+            self.manager.propose_integration("math-helper")
+
     def test_candidate_source_tampering_blocks_static_tests(self):
         self.run_to_candidate()
         path = self.root / self.imported["stored_path"]
