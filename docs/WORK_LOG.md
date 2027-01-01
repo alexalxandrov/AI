@@ -242,3 +242,16 @@
 - Markdown fence closing marker must match opening character and be at least as long. Policy scan includes explicit Russian-language indicators and capability identifiers are syntax/length checked.
 - Added tests for import event/provenance, import transaction rollback, multiple versions, hash/tamper at analysis/proposal/candidate/report gates, durable status tampering, Russian policy indicators, max-length IDs and mismatched fence markers.
 - CI is still pending; no pass is claimed until PR #17 matrix and smoke checks complete.
+
+
+## 2027-01-01 — Skill audit hardening follow-up after PR #17 merge
+
+- PR #17 Safe Skill Analysis / Integration v0 was merged to main in commit `af9a53e2a82f87e59b6059ce12413631733b02dbfa547bf9131e3158cf581a09`; main push CI run `53145975026` succeeded.
+- Created clean follow-up branch `agent/gpt6/skill-audit-hardening-v0` from that exact main head. Work is not in main yet.
+- Ported only the non-duplicate deltas from the parallel extension: strict ASCII control-character rejection in bounded Skill text/actors, export of `REQUIRED_SKILL_SECTIONS`, and strict CLI `skills validate` output with missing section reporting, external-link/HTML/fence metadata and inert-content flags.
+- Kept the merged main proposal classification: missing required sections/unsupported capabilities produce `incompatible`; critical/high policy findings produce `blocked`. Did not port an experimental simplification that classified all blockers as `blocked`.
+- Kept main's stronger durable event/provenance handling and legacy inbox compatibility. Added tests verifying a record marked `durable_import=true` cannot silently lose its `skill.imported` event, and that the marker must be a boolean.
+- Added CLI coverage proving incomplete Skills return code 1 with a structured list of missing required sections and no executed content.
+- Main test files before the follow-up: 33 Skill Manager unit tests and 2 CLI tests; follow-up adds 2 unit tests and 1 CLI test. Current test count: 35 unit + 3 CLI for Skill Manager, in addition to the full existing suite.
+- PR #18 is an earlier competing branch based on the pre-merge base and is not the target for further development. This follow-up branch is based directly on the merged main commit.
+- CI for this follow-up branch is pending; no test pass is claimed yet.
