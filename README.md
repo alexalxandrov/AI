@@ -33,6 +33,10 @@
 
     python -m origin.math.deduction_benchmark --manifest benchmarks/deduction-v0/manifest.json
 
+Поиск кратчайшего пути в типизированном графе (BFS/Dijkstra) с независимой проверкой оптимальности:
+
+    python -m origin.math.graph_benchmark --manifest benchmarks/graph-path-v0/manifest.json
+
 Форматы, грамматики, ограничения и статусы реализации описаны в docs/MATH_SYMBOLIC_BASELINE.md, docs/SIMPLE_EQUATIONS_V0.md и docs/PROPOSITIONAL_LOGIC_V0.md. Дедукция и графовый поиск добавляются отдельными проверяемыми этапами.
 
 ## Интерфейс
@@ -78,7 +82,7 @@ Kali Linux — основная Linux-среда разработки и пер�
 - CONSTITUTION.md — конституция.
 - REQUIREMENTS.md — технические требования.
 - ARCHITECTURE.md — архитектура.
-- MATH_SYMBOLIC_BASELINE.md, SIMPLE_EQUATIONS_V0.md, PROPOSITIONAL_LOGIC_V0.md и EXPLICIT_RULE_DEDUCTION_V0.md — математика, уравнения, логика, дедукция, грамматики и benchmarks.
+- MATH_SYMBOLIC_BASELINE.md, SIMPLE_EQUATIONS_V0.md, PROPOSITIONAL_LOGIC_V0.md EXPLICIT_RULE_DEDUCTION_V0.md и GRAPH_PATH_SEARCH_V0.md — математика, уравнения, логика, дедукция, графовый поиск, грамматики и benchmarks.
 - REASONING_PROTOCOL.md — протокол рассуждения.
 - TUI_SPEC.md — спецификация TUI.
 - ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.
