@@ -351,6 +351,66 @@ class SkillManagerTests(unittest.TestCase):
         finally:
             outside.unlink(missing_ok=True)
 
+
+    def test_active_html_includes_are_blocked_without_loading_them(self):
+        content = skill_markdown(extra_body=(
+            "## Embedded reference",
+            "<script>alert('not executed')</script>",
+        ))
+        self.add_skill(content)
+        self.manager = SkillManager(self.root, self.store)
+        analysis = self.manager.analyze_skill("math-helper")["analysis"]
+        self.assertTrue(analysis["embedded_html"])
+        self.assertIn("embedded_active_html", {
+            item["rule_id"] for item in analysis["policy_conflicts"]
+        })
+        proposal = self.manager.propose_integration("math-helper")["proposal"]
+        self.assertEqual(proposal["status"], "blocked")
+
+    def test_proposal_candidate_and_activation_artifacts_roll_back_on_journal_failure(self):
+        self.manager.analyze_skill("math-helper")
+        proposal_path = self.root / "skills" / "proposals" / "math-helper" / "1.0.0" / "proposal.json"
+        with patch.object(self.manager.events, "publish", side_effect=OSError("proposal journal failed")):
+            with self.assertRaisesRegex(OSError, "proposal journal failed"):
+                self.manager.propose_integration("math-helper")
+        self.assertEqual(self.manager.show_skill("math-helper")["status"], "parsed")
+        self.assertFalse(proposal_path.exists())
+
+        self.manager.propose_integration("math-helper")
+        candidate_path = self.root / "skills" / "candidates" / "math-helper" / "1.0.0" / "candidate.json"
+        with patch.object(self.manager.events, "publish", side_effect=OSError("candidate journal failed")):
+            with self.assertRaisesRegex(OSError, "candidate journal failed"):
+                self.manager.build_candidate("math-helper")
+        self.assertEqual(self.manager.show_skill("math-helper")["status"], "integration_proposed")
+        self.assertFalse(candidate_path.exists())
+
+        self.manager.build_candidate("math-helper")
+        self.manager.test_candidate("math-helper")
+        self.manager.approve_candidate("math-helper", approved_by="reviewer", note="ok")
+        active_directory = self.root / "skills" / "active" / "math-helper" / "1.0.0"
+        with patch.object(self.manager.events, "publish", side_effect=OSError("activation journal failed")):
+            with self.assertRaisesRegex(OSError, "activation journal failed"):
+                self.manager.activate_skill("math-helper", activated_by="operator")
+        self.assertEqual(self.manager.show_skill("math-helper")["status"], "approved")
+        self.assertFalse(active_directory.exists())
+
+    def test_blank_requested_capabilities_and_oversized_skill_are_rejected(self):
+        blank = skill_markdown().replace(
+            'requested_capabilities: ["math.evaluate"]',
+            "requested_capabilities:",
+        )
+        with self.assertRaisesRegex(SkillManagerError, "JSON-массивом"):
+            parse_skill_markdown(blank)
+        with self.assertRaisesRegex(SkillManagerError, "превышает лимит"):
+            parse_skill_markdown("x" * 1_000_001)
+
+    def test_registry_path_traversal_is_rejected_before_file_access(self):
+        records = json.loads((self.root / "skills" / "registry.json").read_text(encoding="utf-8"))
+        records[0]["stored_path"] = "../../outside.md"
+        (self.root / "skills" / "registry.json").write_text(json.dumps(records), encoding="utf-8")
+        with self.assertRaisesRegex(SkillManagerError, "за пределы project root"):
+            self.manager.analyze_skill("math-helper")
+
     def test_duplicate_json_keys_in_registry_are_rejected(self):
         (self.root / "skills" / "registry.json").write_text(
             '[{"id":"math-helper","id":"other","version":"1.0.0","sha256":"' + self.imported["sha256"]
