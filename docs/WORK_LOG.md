@@ -104,3 +104,17 @@
 - Push CI run 53051445689 и PR CI runs 53051450896 / 53051452027 завершились success на Python 3.11–3.14; 281/281 тестов подтверждены по Python 3.14 log, во всех четырёх jobs прошли setup, doctor, platform detection и TUI smoke test.
 - Audit records возвращаются в памяти; SQLite/DurableEventBus, TaskRuntime и TUI не интегрированы.
 - PR #11 строится поверх PR #10; main не изменён.
+
+
+## 2027-01-01 — Graph Path Search v0 (PR #12)
+- Создана ветка agent/gpt6/graph-path-search-v0 от точного HEAD PR #11 (b91ec17787f01cf64a05dfb2551cb61ed10f72394d4fd1b88a21706be42d7429); PR #11 остаётся незлитым.
+- Добавлены typed immutable Graph и Edge records; проверка идентификаторов, endpoints, уникальности, directed/undirected режима и однородности весов.
+- Реализован BFS для невзвешенных графов и Dijkstra для неотрицательных целочисленных весов; равные пути разрешаются лексикографически по полной последовательности узлов, затем edge IDs.
+- Поддерживаются параллельные рёбра, циклы, self-loops, нулевые веса, undirected traversal, source=target и unreachable без частичного пути.
+- Добавлены deterministic limits на nodes, edges и expanded nodes.
+- Добавлен независимый Bellman-Ford-style verifier: проверка edge certificate, точной стоимости, достижимости и оптимальности.
+- Добавлены in-memory OperationRecord, VerificationRecord, ProvenanceRecord и EventRecord.
+- Добавлен versioned benchmark format 1.0.0 / suite 0.1.0 с 20 кейсами; каждый кейс выполняется дважды.
+- Добавлены tests/test_graph_path.py, exports через origin.math и docs/GRAPH_PATH_SEARCH_V0.md.
+- Обновлены README, PROJECT_STATE и NEXT_TASK. Следующая задача — PR #13 Reasoning Integration v0; полный контракт и критерии приёмки записаны в NEXT_TASK.md.
+- CI для PR #12 ожидает запуска/завершения; тесты пока не объявляются пройденными.
