@@ -525,20 +525,28 @@ class SkillManager:
                 raise SkillConflictError("Skill registry lifecycle state has no durable SQLite event history.")
             return
         subject_id = _skill_subject_id(record["id"], record["version"])
-        provenance = self.store.list_provenance(subject_type="skill", subject_id=subject_id)
-        if len(events) != len(provenance) or len(events) != len(transitions) + 1:
+        provenance_records = self.store.list_provenance(
+            subject_type="skill", subject_id=subject_id,
+        )
+        if len(events) != len(provenance_records) or len(events) != len(transitions) + 1:
             raise SkillConflictError("Skill registry, event journal and provenance chain have different history lengths.")
-        for index, event in enumerate(events):
+        provenance_by_id = {item.provenance_id: item for item in provenance_records}
+        ordered_provenance: list[ProvenanceRecord] = []
+        for event in events:
             payload = event.payload
             if (
                 event.component != "skill_manager"
                 or payload.get("skill_id") != record["id"]
                 or payload.get("version") != record["version"]
                 or payload.get("sha256") != record["sha256"]
-                or event.provenance_ids != (provenance[index].provenance_id,)
-                or provenance[index].artifact_sha256 != record["sha256"]
+                or len(event.provenance_ids) != 1
+                or event.provenance_ids[0] not in provenance_by_id
             ):
                 raise SkillConflictError("Skill durable event/provenance identity mismatch.")
+            provenance_item = provenance_by_id[event.provenance_ids[0]]
+            if provenance_item.artifact_sha256 != record["sha256"]:
+                raise SkillConflictError("Skill provenance artifact hash mismatch.")
+            ordered_provenance.append(provenance_item)
         event_transitions = [
             event.payload["transition"]
             for event in events
@@ -550,7 +558,7 @@ class SkillManager:
         if latest.get("status") != record.get("status", "pending_review"):
             raise SkillConflictError("Skill registry status differs from its latest durable event.")
         provenance_transitions = [
-            item.details.get("to_status") for item in provenance[1:]
+            item.details.get("to_status") for item in ordered_provenance[1:]
         ]
         expected_statuses = [item.get("to") for item in transitions]
         if provenance_transitions != expected_statuses:
