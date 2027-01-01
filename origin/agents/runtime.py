@@ -17,6 +17,7 @@ from threading import RLock
 from typing import Any, Callable, Mapping
 from uuid import NAMESPACE_URL, uuid5
 
+from ..core.cancellation import CancellationToken
 from ..core.events import DurableEventBus
 from ..core.models import (
     EventRecord,
@@ -42,6 +43,7 @@ class AgentExecutionError(RuntimeError):
 class AgentExecutionStatus(str, Enum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,7 +314,7 @@ class AgentRuntime:
         for event in reversed(events):
             if event.event_type not in {
                 "agent.execution_completed", "agent.execution_failed",
-                "agent.output_contract_failed",
+                "agent.execution_cancelled", "agent.output_contract_failed",
             }:
                 continue
             payload = event.payload
@@ -380,6 +382,8 @@ class AgentRuntime:
         event_type = (
             "agent.execution_completed"
             if status is AgentExecutionStatus.SUCCEEDED
+            else "agent.execution_cancelled"
+            if status is AgentExecutionStatus.CANCELLED
             else "agent.output_contract_failed"
             if contract_failure
             else "agent.execution_failed"
@@ -512,12 +516,13 @@ class AgentRuntime:
         *,
         title: str | None = None,
         on_event: Callable[[StreamEvent], None] | None = None,
+        cancellation: CancellationToken | None = None,
     ) -> AgentExecutionResult:
         """Serialize invocations through this runtime instance."""
         with self._execution_lock:
             return self._execute(
                 agent_id, inputs, operations, output_bindings,
-                title=title, on_event=on_event,
+                title=title, on_event=on_event, cancellation=cancellation,
             )
 
     def _execute(
@@ -529,6 +534,7 @@ class AgentRuntime:
         *,
         title: str | None = None,
         on_event: Callable[[StreamEvent], None] | None = None,
+        cancellation: CancellationToken | None = None,
     ) -> AgentExecutionResult:
         """Run one active agent plan; all computation remains in ReasoningEngine."""
         active = self.factory.get_active_agent(agent_id)
@@ -600,14 +606,20 @@ class AgentRuntime:
             with self.store.transaction():
                 started_receipt = self.events.publish(started_event)
             if on_event is not None:
-                on_event(StreamEvent(started_receipt.sequence, started_event))
+                try:
+                    on_event(StreamEvent(started_receipt.sequence, started_event))
+                except Exception:
+                    pass
 
         def finish(**kwargs: Any) -> AgentExecutionResult:
             result = self._record_outcome(**kwargs)
             if on_event is not None:
                 persisted = self.store.get_event(result.event_id)
                 if persisted is not None and result.event_sequence is not None:
-                    on_event(StreamEvent(result.event_sequence, persisted))
+                    try:
+                        on_event(StreamEvent(result.event_sequence, persisted))
+                    except Exception:
+                        pass
             return result
 
         streamed: list[StreamEvent] = []
@@ -615,10 +627,15 @@ class AgentRuntime:
         def capture(item: StreamEvent) -> None:
             streamed.append(item)
             if on_event is not None:
-                on_event(item)
+                try:
+                    on_event(item)
+                except Exception:
+                    pass
 
         try:
-            execution = self.engine.execute(namespaced_request, on_event=capture)
+            execution = self.engine.execute(
+                namespaced_request, on_event=capture, cancellation=cancellation,
+            )
         except ReasoningError as exc:
             task_id = next((item.event.task_id for item in reversed(streamed) if item.event.task_id), None)
             return finish(
@@ -628,6 +645,16 @@ class AgentRuntime:
                 output=None, status=AgentExecutionStatus.FAILED,
                 verification_status=VerificationStatus.NOT_RUN,
                 error=f"{type(exc).__name__}: {str(exc)[:1000]}",
+            )
+
+        if execution.status.value == "cancelled":
+            return finish(
+                execution_id=execution_id, active=active, task_id=execution.task_id,
+                request_id=namespaced_request["request_id"], input_sha256=input_sha256,
+                request_sha256=request_sha256, node_id_map=node_id_map,
+                output=None, status=AgentExecutionStatus.CANCELLED,
+                verification_status=VerificationStatus.NOT_RUN,
+                error=cancellation.reason if cancellation is not None else "STOP requested.",
             )
 
         active_after_execution = self.factory.get_active_agent(agent_id)
