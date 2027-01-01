@@ -73,7 +73,7 @@
 - Не выводить скрытые мысли, не синтезировать прогресс и не приписывать отсутствующим записям статус.
 - Live callback синхронный в v0; non-TTY — plain text, long messages truncate, terminal control characters sanitize, broken pipe не должен прерывать вычисление.
 
-## Agent Factory и Skills
+## Agent Factory, Skills и Runtime
 
 - Agent specs — строго декларативный JSON; никакой код из candidate или Markdown не исполняется.
 - Candidate проходит draft → validation → tests → tested → явное human approval → active; blocked/rejected/rollback журналируются.
@@ -81,6 +81,10 @@
 - Capability scope и memory policy в Agent Factory v0 — метаданные, не runtime permissions и не memory implementation.
 - Candidate workspace и active artifacts разделены; active versions неизменяемые; активация и rollback выполняются только через AgentFactory.
 - Только фиксированные репозиторные regression suites; пользовательские benchmark paths, shell и произвольные тестовые команды запрещены.
+- Agent Runtime исполняет только typed JSON plans через существующий ReasoningEngine; входы/выходы проходят Agent Spec contracts, capability/version allowlist и budgets.
+- Output bindings — только явные `$ref`/`path` для уже созданных outputs; никаких выражений, eval, импортов или динамического кода.
+- Любой финальный agent output сохраняется вместе с VerificationRecord, ProvenanceRecord и durable event; структурную output-contract проверку нельзя называть независимой математической проверкой.
+- Invocation в одном runtime instance сериализуются; параллельное DAG execution и cross-process leases не заявляются.
 
 ## Завершение работы
 
