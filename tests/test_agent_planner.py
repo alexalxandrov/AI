@@ -264,6 +264,29 @@ class AgentPlannerTests(unittest.TestCase):
             with self.assertRaises(AgentPlannerError):
                 isolated_planner.approve(proposal.proposal_id, approved_by="local_user")
 
+    def test_agent_with_incompatible_input_contract_is_rejected(self):
+        isolated_root = self.root / "contract-mismatch"
+        with SQLiteStore(":memory:") as isolated_store:
+            isolated_factory = AgentFactory(isolated_root, isolated_store)
+            spec = executor_spec("contract-mismatch")
+            spec["input_contract"]["required"].append("mode")
+            spec["input_contract"]["properties"]["mode"] = {"type": "string"}
+            candidate = isolated_factory.create_candidate(spec)
+            with patch("origin.agents.factory.run_regression_suite", return_value=regression_success()):
+                tested = isolated_factory.validate_candidate(candidate.candidate_id)
+            self.assertEqual(tested.status, CandidateStatus.TESTED)
+            isolated_factory.approve_candidate(
+                candidate.candidate_id, approved_by="reviewer", note="Test only.",
+            )
+            isolated_factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+            isolated_planner = AgentPlanner(isolated_root, isolated_store, factory=isolated_factory)
+            proposal = isolated_planner.propose(
+                self.request(request_id="contract-mismatch-001", requires_verification=False),
+            )
+            self.assertEqual(proposal.status, AgentPlanStatus.BLOCKED)
+            self.assertIn("math.evaluate", proposal.missing_capabilities)
+            self.assertTrue(any("input contract" in item["reason"].lower() for item in proposal.rejections))
+
     def test_rejected_plan_cannot_be_approved_or_executed(self):
         proposal = self.planner.propose(self.request())
         rejected = self.planner.reject(
