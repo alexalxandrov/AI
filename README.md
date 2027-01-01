@@ -122,5 +122,6 @@ Kali Linux — основная Linux-среда разработки и пер�
 - REASONING_STREAM_TUI_V0.md — фактический контракт renderer для durable reasoning events и DAG.
 - ACTION_PROTOCOL.md и PLATFORM_SUPPORT.md — управление действиями и платформы.
 - SKILL_LIFECYCLE.md — жизненный цикл Skills.
-- AUTONOMY_MODEL.md — автономность и самоулучшение.\n- AGENT_FACTORY_V0.md и AGENT_RUNTIME_V0.md — создание, проверка, активация и исполнение декларативных агентов.
+- AUTONOMY_MODEL.md — автономность и самоулучшение.
+- AGENT_FACTORY_V0.md и AGENT_RUNTIME_V0.md — создание, проверка, активация и исполнение декларативных агентов.
 - PROJECT_STATE.md, DECISIONS.md, WORK_LOG.md, NEXT_TASK.md — текущее состояние и межагентная память.
