@@ -75,3 +75,10 @@ The first desktop integration stage exposes typed environment/capability reports
 
 ## DEC-021 — Agent planning requires explicit user approval
 Статус: пользовательское требование из предыдущего обсуждения ORIGIN. Система должна сначала предложить действие/план и объяснить его, запросить разрешение, а затем выполнить только одобренный неизменённый план. Недостающий агент/capability можно предложить создать, но нельзя автоматически создавать, одобрять или активировать кандидата. Формальная реализация — следующая задача Agent Planner & Explicit Approval Gate v0.
+
+
+## DEC-022 — Typed deterministic Agent Planner with explicit approval
+Статус: implemented in PR #30. Planner v0 не имитирует свободное natural-language reasoning: он принимает typed task recipe, подбирает active agents по capability/contracts/autonomy и строит bounded workflow. Proposal durable; исполнение невозможно до отдельного approval. Missing agents рекомендуются, но не создаются/не активируются автоматически.
+
+## DEC-023 — Approval binds immutable agent versions
+Статус: implemented in PR #30. Plan hash включает agent_pins для каждого агента: candidate ID, version, spec SHA-256 и capability IDs. Pins проверяются при approval и перед запуском; AgentCoordinator проверяет их ещё раз до workflow start. Изменение активной версии после proposal/approval требует нового proposal и нового approval.

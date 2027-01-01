@@ -33,13 +33,15 @@ ORIGIN — независимая русскоязычная система ра
 
 ## Текущий Git
 
-- Main HEAD: `39439fa265a93d661a17526acdacfec216241f87ccf6a1b4b776a92dba7f9764`.
+- Main HEAD: `39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0`.
 - PR #23: продуктовые приоритеты — merged.
 - PR #24: поток жизненного цикла агента — merged.
 - PR #25: AgentCoordinator / multi-agent workflow v0 — merged.
 - PR #26: актуализация handoff/docs — merged.
 - PR #27: независимая rational verification capability — merged.
 - PR #28: независимый verifier gate — merged.
+- PR #29: актуализация состояния и handoff — merged.
+- PR #30: Agent Planner & Explicit Approval Gate v0 — merged; PR/push/post-merge CI Python 3.11–3.14 success.
 - PR #28 PR/push/post-merge CI: Python 3.11–3.14 success.
 - PR #21 desktop observation и PR #22 skill hardening остаются открытыми и не включены в main; проверяй актуальность и CI отдельно.
 
@@ -53,14 +55,18 @@ ORIGIN — независимая русскоязычная система ра
 - Coordinator проверяет verdict, exact output SHA-256, evidence и method ID. Только passed считается подтверждением; failed/inconclusive блокируют workflow.
 - Первая независимая capability: `math.verify_rational` с Fraction oracle.
 - Workflow v0: `docs/AGENT_WORKFLOW_V0.md`.
+- Agent Planner v0: typed recipe `math.evaluate`, deterministic selection by capabilities/contracts/autonomy, Russian live selection stream, durable proposal/approval lifecycle.
+- Plan hash includes exact agent pins: candidate ID, version, spec SHA-256 and capability IDs. Active pins are rechecked at approval and before execution; Coordinator checks them again before workflow start.
+- Proposal execution requires explicit approval; missing agents are recommended, never auto-created/activated.
+- Reference specs and request are in `examples/agents/` and `examples/tasks/math-evaluate.json`; planner commands and limits are in `docs/AGENT_PLANNER_V0.md`.
 
 ## Следующая задача
 
-Agent Planner & Explicit Approval Gate v0. Planner выбирает активных агентов по typed task/capabilities/contracts, строит bounded workflow, объясняет выбор и запрашивает явное разрешение. Исполнять можно только неизменённый approved plan hash. См. `docs/NEXT_TASK.md`.
+Independent STOP & Workflow Cancellation v0. STOP должен находиться в host/runtime control plane, быть независимым от reasoning и agent callbacks, блокировать новые шаги и сохранять durable cancellation на безопасной границе. Planner v0 сейчас умеет отменять только proposed/approved, но не прерывает running workflow. См. `docs/NEXT_TASK.md`.
 
 ## Текущее состояние Computer Observation
 
-Пользовательская проверка на Kali XFCE/X11 подтвердила нативное подключение и получение 17 оконных записей, но выявила дефекты EWMH/focus/visibility/window metadata. Исправить их после P0 Agent Planner/approval. Все действия мышью/клавиатурой и мутации окон пока disabled_by_policy.
+Пользовательская проверка на Kali XFCE/X11 подтвердила нативное подключение и получение 17 оконных записей, но выявила дефекты EWMH/focus/visibility/window metadata. Исправить их после P0 STOP и расширения agent reasoning. Все действия мышью/клавиатурой и мутации окон пока disabled_by_policy.
 
 ## Git workflow
 

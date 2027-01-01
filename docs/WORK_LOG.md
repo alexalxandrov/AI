@@ -319,3 +319,18 @@
 - PR #28 merged: `39439fa265a93d661a17526acdacfec216241f87ccf6a1b4b776a92dba7f9764`.
 - PR CI `53155890859`, push CI `53155888788`, post-merge main CI `53155969631`: success Python 3.11–3.14.
 - Next: Agent Planner & Explicit Approval Gate v0. См. `docs/NEXT_TASK.md`.
+
+
+## 2027-01-01 — Agent Planner & Explicit Approval Gate v0 (PR #30)
+- Добавлен deterministic typed planner для recipe math.evaluate; свободный natural-language decomposition не имитируется, LLM не используется.
+- Planner выбирает только ACTIVE candidates по declared capabilities, input/output contracts, autonomy level и deterministic tie-break.
+- По умолчанию строится executor + отдельный math.verify_rational verifier; missing candidates дают рекомендацию, но не создаются/активируются автоматически.
+- Proposal lifecycle: proposed, blocked, approved, rejected, cancelled, running, completed, failed. Approval/rejection/cancellation имеют durable events и provenance.
+- Plan hash включает exact agent_pins (candidate ID, version, spec SHA-256, capability IDs). Pins проверяются при approval и непосредственно перед запуском; Coordinator повторно проверяет их до workflow start.
+- Исполнение proposal заблокировано до explicit approval, привязанного к тому же plan hash.
+- Добавлены русскоязычные события реального подбора: scan started, candidate contract checks, agent selection, DAG built, proposal/approval/execution.
+- CLI: agents plan, show-plan, approve-plan, reject-plan, cancel-plan, execute-plan.
+- Добавлены reference agent specs, typed task request, docs и тесты выбора, contract mismatch, version drift, approval, cancellation boundary, replay/resume/idempotency и CLI.
+- PR #30 squash-merged: 39ab98977e08c1f283f1b3f188e3e40c80fbd8a9c946f58fc02c768d89033dd0.
+- PR CI 53158005715, push CI 53158003555, post-merge main CI 53158080740: success Python 3.11–3.14.
+- Next: Independent STOP & Workflow Cancellation v0.
