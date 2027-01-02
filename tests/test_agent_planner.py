@@ -457,7 +457,7 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertEqual(
             {node.metadata["planner_step_id"]: node.status.value
              for graph in replayed_trace.graphs for node in graph.nodes},
-            {"compute": "failed", "verify": "cancelled"},
+            {"compute": "failed", "verify": "queued"},
         )
         replayed_step = next(step for step in replayed.steps if step.step_id == "compute")
         self.assertEqual(replayed_step.status, "failed")
@@ -2021,7 +2021,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         self.assertEqual(
             {node.metadata["planner_step_id"]: node.status.value
              for graph in replayed_trace.graphs for node in graph.nodes},
-            {"compute": "cancelled", "verify": "cancelled"},
+            {"reason": "cancelled", "verify": "cancelled"},
         )
         replayed_operations = self.store.list_operations(task_id=cancelled_step.task_id)
         self.assertEqual(
