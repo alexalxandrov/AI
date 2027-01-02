@@ -230,3 +230,12 @@ PR #40 добавил append-only evidence для каждой сохранён�
 Последний проверенный commit до инкремента: cf25872dc16b5b1507c20f2b8722dde4570415048cb2867143e1810ff0d7b0c6; CI #53285154234 успешно прошёл на Python 3.11–3.14, включая unit tests, bootstrap, diagnostics, platform detection и TUI smoke.
 
 Новый инкремент добавляет независимую проверку AgentRuntime max_operations, Coordinator per-step budget preflight и суммарный workflow cap 64 reasoning operations. Добавлены прямые runtime и coordinator regression tests. Текущий набор изменений ожидает полного CI; main не изменяется, PR/merge не создаются.
+
+
+## 2027-01-02 — P0 failed-workflow SQLite replay (CI pending)
+
+Рабочая ветка: agent/gpt6/p0-graph-horn-branch-evidence-v1.
+
+База: commit 7b023a7e (CI #53285973727 — success на Python 3.11–3.14; все unit/bootstrap/diagnostics/platform/TUI checks зелёные).
+
+Следующий regression increment расширяет end-to-end Graph output-budget failure case: reasoning operations уже durable и succeeded, но итоговый output отклонён Agent Spec. После file-backed SQLite restart повторный вызов должен восстановить terminal FAILED как duplicate, не создавая новых operation IDs, workflow/execution events и не меняя result hashes. Производственный код и лимиты не менялись. Тест ожидает CI; P0 остаётся открытым.

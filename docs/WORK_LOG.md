@@ -597,3 +597,12 @@
 - AgentCoordinator preflight-проверяет лимит каждой операции шага относительно pinned active agent до workflow start, включая replay/resume.
 - Добавлен общий hard cap 64 reasoning operations на весь workflow DAG (сумма всех steps), проверяемый при нормализации до любых durable workflow events.
 - Добавлены тесты превышения step budget и aggregate workflow budget; ожидается полный CI Python 3.11–3.14. P0 остаётся открытым до проверки CI и следующих failure/cancellation recovery cases.
+
+
+## 2027-01-02 — Failed workflow terminal replay after output-budget rejection (CI pending)
+
+- Расширен Graph workflow integration test: реальный reasoning execution успешно фиксирует операции, но Agent Spec отклоняет trace-rich output по max_output_bytes до verifier handoff.
+- Проверяется, что durable operation IDs/status/result_hash остаются неизменными после закрытия SQLite и создания новых Store/Factory/Planner.
+- Повторное выполнение approved proposal обязано вернуть duplicate terminal FAILED с тем же workflow event, тем же execution ID/task ID и без новых workflow/execution events.
+- Проверяются единичные execution-start/output-contract-failure events и SQLite integrity/foreign-key checks до и после replay.
+- Production code и budgets не менялись. Новый тест ожидает полного CI Python 3.11–3.14.

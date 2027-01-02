@@ -220,3 +220,8 @@ Input/operation budgets дополнительно остаются покрыт
 ## Текущий follow-up — P0 operation budgets (2027-01-02)
 
 В последнем инкременте добавлены независимая runtime-проверка max_operations, per-step preflight по immutable agent pins и aggregate limit 64 операции на весь workflow DAG. Тесты подтверждают fail-closed до reasoning dispatch и до durable workflow start. Commit и CI status обновляются в WORK_LOG/PROJECT_STATE. После полного зелёного CI продолжить failure/cancellation recovery и remaining P0 acceptance criteria; P0 не закрывать.
+
+
+## Текущий P0 follow-up — terminal FAILED replay after output-budget rejection (2027-01-02)
+
+Расширен Graph integration test на file-backed SQLite и новый Store/Factory/Planner после отказа max_output_bytes. Критерии: один durable agent.execution_started и agent.output_contract_failed; reasoning OperationRecords сохранены со статусом succeeded; replay возвращает тот же terminal FAILED как duplicate; workflow/execution event IDs и operation IDs/status/result_hash не меняются; integrity/foreign-key checks чистые. Новый тест ожидает полный CI Python 3.11–3.14. Следом продолжить verifier-disagreement failure replay и остальные failure/cancellation/budget acceptance criteria; P0 не закрывать.
