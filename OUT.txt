@@ -1,348 +1,117 @@
- python -c "from Xlib.display import Display; print('Xlib OK')"
-Xlib OK
-                                                                                
+cd AI
+                                                                             
 ┌──(oleg㉿kali)-[~/AI]
-└─$ python main.py desktop status
-python main.py desktop observe
-{
-  "adapter_id": "kali_linux_x11",
-  "adapter_version": "0.1.0",
-  "environment": {
-    "host": "linux",
-    "distribution_id": "kali",
-    "distribution_name": "Kali GNU/Linux Rolling",
-    "desktop_environment": "XFCE",
-    "session_type": "x11",
-    "graphical_session_detected": true,
-    "is_kali_linux": true,
-    "display_name": ":0.0",
-    "wayland_display_name": null,
-    "session_id": "2",
-    "session_bus_available": true
-  },
-  "capabilities": [
-    {
-      "capability_id": "window_list",
-      "status": "available",
-      "reason": "Read-only top-level X11 window metadata query is available.",
-      "evidence": [
-        "XDG_SESSION_TYPE=x11",
-        "DISPLAY=:0.0"
-      ]
-    },
-    {
-      "capability_id": "accessibility_tree",
-      "status": "unsupported",
-      "reason": "AT-SPI traversal is not implemented in v0.",
-      "evidence": []
-    },
-    {
-      "capability_id": "screen_capture",
-      "status": "disabled_by_policy",
-      "reason": "Pixel capture is disabled in v0.",
-      "evidence": []
-    },
-    {
-      "capability_id": "pointer_input",
-      "status": "disabled_by_policy",
-      "reason": "Input and window mutation are not implemented in read-only observation v0.",
-      "evidence": []
-    },
-    {
-      "capability_id": "keyboard_input",
-      "status": "disabled_by_policy",
-      "reason": "Input and window mutation are not implemented in read-only observation v0.",
-      "evidence": []
-    },
-    {
-      "capability_id": "window_mutation",
-      "status": "disabled_by_policy",
-      "reason": "Input and window mutation are not implemented in read-only observation v0.",
-      "evidence": []
-    }
-  ],
-  "limitations": [
-    "Only visible top-level window metadata is read.",
-    "No XTEST, screenshot, pointer or keyboard calls are made."
-  ],
-  "read_only": true,
-  "actions_enabled": false
-}
-{
-  "adapter_id": "kali_linux_x11",
-  "status": "available",
-  "observed_at": "2027-01-01T14:10:20+00:00",
-  "windows": [
-    {
-      "window_id": "0xa004a4",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1920,
-        "height": 1080
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa0046c",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 1080,
-        "width": 1920,
-        "height": 1080
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa0192d",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 35,
-        "width": 1920,
-        "height": 1045
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xba75c1",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 35,
-        "width": 1920,
-        "height": 1045
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa007de",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 1080,
-        "width": 1920,
-        "height": 1080
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa02647",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 35,
-        "width": 1920,
-        "height": 1045
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xb83a2d",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 86,
-        "y": 275,
-        "width": 690,
-        "height": 555
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa0037d",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1920,
-        "height": 35
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00039",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 2160,
-        "width": 1920,
-        "height": 1
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00038",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": -1,
-        "width": 1920,
-        "height": 1
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00037",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 1920,
-        "y": 0,
-        "width": 1,
-        "height": 2160
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00036",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": -1,
-        "y": 0,
-        "width": 1,
-        "height": 2160
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00032",
-      "title": "xfwm4",
-      "app_id": "Xfwm4",
-      "process_id": 2556,
-      "bounds": {
-        "x": -1000,
-        "y": -1000,
-        "width": 5,
-        "height": 5
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0x3a00002",
-      "title": "xfce4-screensaver",
-      "app_id": null,
-      "process_id": 3247,
-      "bounds": {
-        "x": -100,
-        "y": -100,
-        "width": 10,
-        "height": 10
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0x4a00001",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1920,
-        "height": 2160
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0x54003b5",
-      "title": "Firefox",
-      "app_id": "firefox-esr",
-      "process_id": 5388,
-      "bounds": {
-        "x": -99,
-        "y": -99,
-        "width": 1,
-        "height": 1
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0x4c230f7",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": -100,
-        "y": -100,
-        "width": 1,
-        "height": 1
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    }
-  ],
-  "active_window_id": "0x5600007",
-  "message": "Read 17 visible top-level X11 window record(s).",
-  "evidence": [
-    "XDG_SESSION_TYPE=x11",
-    "DISPLAY=:0.0",
-    "XQueryTree/GetWindowProperty"
-  ],
-  "limitations": [
-    "No screenshot pixels or input events were accessed."
-  ],
-  "read_only": true,
-  "actions_enabled": false
-}
-                                                                                
+└─$ git status --short --branch
+git fetch origin
+git switch agent/gpt6/p0-graph-horn-branch-evidence-v1
+git pull --ff-only origin agent/gpt6/p0-graph-horn-branch-evidence-v1
+## main...origin/main
+remote: Enumerating objects: 1714, done.
+remote: Counting objects: 100% (1687/1687), done.
+remote: Compressing objects: 100% (1638/1638), done.
+remote: Total 1638 (delta 1250), reused 0 (delta 0), pack-reused 0 (from 0)
+Receiving objects: 100% (1638/1638), 405.28 KiB | 55.00 KiB/s, done.
+Resolving deltas: 100% (1250/1250), completed with 28 local objects.
+From https://github.com/alexalxandrov/AI
+   aa171bb..1e2f4eb  main       -> origin/main
+ * [new branch]      agent/gpt6/agent-live-stream-v1 -> origin/agent/gpt6/agent-live-stream-v1
+ * [new branch]      agent/gpt6/agent-planner-approval-v0 -> origin/agent/gpt6/agent-planner-approval-v0
+ * [new branch]      agent/gpt6/coordinator-verification-gate-v0 -> origin/agent/gpt6/coordinator-verification-gate-v0
+ * [new branch]      agent/gpt6/coordinator-verification-hardening-v1 -> origin/agent/gpt6/coordinator-verification-hardening-v1
+ * [new branch]      agent/gpt6/coordinator-verification-integration-v2 -> origin/agent/gpt6/coordinator-verification-integration-v2
+ * [new branch]      agent/gpt6/current-state-agent-priorities -> origin/agent/gpt6/current-state-agent-priorities
+ * [new branch]      agent/gpt6/current-state-verifier-planner-handoff -> origin/agent/gpt6/current-state-verifier-planner-handoff
+   75673bf..6845e90  agent/gpt6/desktop-observation-v0 -> origin/agent/gpt6/desktop-observation-v0
+ * [new branch]      agent/gpt6/deterministic-reasoning-recipes-v0 -> origin/agent/gpt6/deterministic-reasoning-recipes-v0
+ * [new branch]      agent/gpt6/durable-hypothesis-branch-stream-v1 -> origin/agent/gpt6/durable-hypothesis-branch-stream-v1
+ * [new branch]      agent/gpt6/hypothesis-recipe-integration-v0 -> origin/agent/gpt6/hypothesis-recipe-integration-v0
+ * [new branch]      agent/gpt6/independent-agent-verification-v0 -> origin/agent/gpt6/independent-agent-verification-v0
+ * [new branch]      agent/gpt6/independent-stop-workflow-cancel-v0 -> origin/agent/gpt6/independent-stop-workflow-cancel-v0
+ * [new branch]      agent/gpt6/multi-agent-coordinator-v0 -> origin/agent/gpt6/multi-agent-coordinator-v0
+ * [new branch]      agent/gpt6/p0-branch-evidence-stream-v1 -> origin/agent/gpt6/p0-branch-evidence-stream-v1
+ * [new branch]      agent/gpt6/p0-graph-horn-branch-evidence-v1 -> origin/agent/gpt6/p0-graph-horn-branch-evidence-v1
+ * [new branch]      agent/gpt6/p0-hypothesis-workflow-integration-v1 -> origin/agent/gpt6/p0-hypothesis-workflow-integration-v1
+ * [new branch]      agent/gpt6/p0-real-branch-evidence-v1 -> origin/agent/gpt6/p0-real-branch-evidence-v1
+ * [new branch]      agent/gpt6/priority-streaming-agents -> origin/agent/gpt6/priority-streaming-agents
+ * [new branch]      agent/gpt6/reasoning-recipes-handoff-v0 -> origin/agent/gpt6/reasoning-recipes-handoff-v0
+ * [new branch]      agent/gpt6/reasoning-recipes-hardening-v1 -> origin/agent/gpt6/reasoning-recipes-hardening-v1
+ * [new branch]      agent/gpt6/reasoning-recipes-verifier-v0 -> origin/agent/gpt6/reasoning-recipes-verifier-v0
+ * [new branch]      agent/gpt6/reasoning-recipes-verifier-v1 -> origin/agent/gpt6/reasoning-recipes-verifier-v1
+ * [new branch]      agent/gpt6/reasoning-recipes-verifier-v2 -> origin/agent/gpt6/reasoning-recipes-verifier-v2
+ * [new branch]      agent/gpt6/repository-sync-cleanup-v1 -> origin/agent/gpt6/repository-sync-cleanup-v1
+ * [new branch]      agent/gpt6/stop-control-next-task-handoff -> origin/agent/gpt6/stop-control-next-task-handoff
+ * [new branch]      agent/gpt6/x11-observer-semantics-v1 -> origin/agent/gpt6/x11-observer-semantics-v1
+branch 'agent/gpt6/p0-graph-horn-branch-evidence-v1' set up to track 'origin/agent/gpt6/p0-graph-horn-branch-evidence-v1'.
+Switched to a new branch 'agent/gpt6/p0-graph-horn-branch-evidence-v1'
+From https://github.com/alexalxandrov/AI
+ * branch            agent/gpt6/p0-graph-horn-branch-evidence-v1 -> FETCH_HEAD
+Already up to date.
+                                                                             
+┌──(oleg㉿kali)-[~/AI]
+└─$ git switch --track origin/agent/gpt6/p0-graph-horn-branch-evidence-v1
+fatal: a branch named 'agent/gpt6/p0-graph-horn-branch-evidence-v1' already exists
+                                                                             
+┌──(oleg㉿kali)-[~/AI]
+└─$ python3 --version
+python3 main.py setup
+Python 3.14.10
+Созданы: config, data, logs, agents, experiments, skills/inbox, skills/active, skills/rejected, config/origin.json, skills/registry.json
+Системные пакеты и настройки ОС не изменялись.
+                                                                             
+┌──(oleg㉿kali)-[~/AI]
+└─$ python3 main.py doctor
+python3 main.py platform
+python3 main.py capabilities
+[OK] Python: 3.14.10 (требуется 3.11+)
+[OK] Конфигурация: config/origin.json
+[OK] Реестр скиллов: 0 записей
+[OK] Целевые платформы: Linux X11, Linux Wayland, macOS (цели конфигурации; адаптеры ещё не реализованы)
+[OK] Reasoning Engine: 10 зарегистрированных возможностей; последовательное исполнение
+[OK] Текущая среда: Linux / Kali GNU/Linux Rolling; DE=XFCE; сессия=x11; GUI=да
+[OK] Основная Linux-цель: Kali Linux; фактическая DE/session определяется автоматически
+[--] Управление ПК: выключено; OS adapters ещё не реализованы
+Linux / Kali GNU/Linux Rolling; DE=XFCE; сессия=x11; GUI=да
+Идентификатор ОС: linux
+Дистрибутив: kali
+Графическая сессия: x11
+Kali Linux: да
+Это только read-only обнаружение; управление ПК не запускалось.
+graph.shortest_path v0.1.0 — Кратчайший путь в типизированном графе; аргументы: graph, source, target
+graph.verify_shortest_path v0.1.0 — Независимая проверка кратчайшего пути; аргументы: graph, source, target, claimed_output, output_sha256
+logic.horn_deduction v0.1.0 — Дедукция по положительным Horn-правилам; аргументы: facts, rules
+logic.propositional v0.1.0 — Пропозициональная логика; аргументы: formula
+logic.verify_horn v0.1.0 — Независимая проверка Horn-дедукции; аргументы: facts, rules, claimed_output, output_sha256
+logic.verify_propositional v0.1.0 — Независимая проверка таблицы истинности; аргументы: formula, claimed_output, output_sha256
+math.evaluate v0.1.0 — Точная арифметика; аргументы: expression
+math.solve_equation v0.1.0 — Линейное уравнение с одной переменной; аргументы: equation
+math.verify_equation v0.1.0 — Независимая проверка решения линейного уравнения; аргументы: equation, claimed_output, output_sha256
+math.verify_rational v0.1.0 — Независимая проверка точного рационального результата; аргументы: expression, numerator, denominator, output_sha256
+                                                                             
+┌──(oleg㉿kali)-[~/AI]
+└─$ python3 main.py       
+
+ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ
+==========================================================
+Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном
+Состояние: reasoning + Agent Planner/Runtime; независимый STOP активен
+Трассировка: отображаются только реальные события программы
+Команды: помощь, статус, trace, skills, stop <workflow_id>, выполнить <request.json>, возможности, clear, выход
+----------------------------------------------------------
+ORIGIN> привет
+Неизвестная команда. Введите help.
+ORIGIN> возможности
+graph.shortest_path v0.1.0 — Кратчайший путь в типизированном графе; поля: graph, source, target
+graph.verify_shortest_path v0.1.0 — Независимая проверка кратчайшего пути; поля: graph, source, target, claimed_output, output_sha256
+logic.horn_deduction v0.1.0 — Дедукция по положительным Horn-правилам; поля: facts, rules
+logic.propositional v0.1.0 — Пропозициональная логика; поля: formula
+logic.verify_horn v0.1.0 — Независимая проверка Horn-дедукции; поля: facts, rules, claimed_output, output_sha256
+logic.verify_propositional v0.1.0 — Независимая проверка таблицы истинности; поля: formula, claimed_output, output_sha256
+math.evaluate v0.1.0 — Точная арифметика; поля: expression
+math.solve_equation v0.1.0 — Линейное уравнение с одной переменной; поля: equation
+math.verify_equation v0.1.0 — Независимая проверка решения линейного уравнения; поля: equation, claimed_output, output_sha256
+math.verify_rational v0.1.0 — Независимая проверка точного рационального результата; поля: expression, numerator, denominator, output_sha256              
+ORIGIN> выход                                                                
+Завершение ORIGIN.                                                           
+                                                                             
 ┌──(oleg㉿kali)-[~/AI]
 └─$ 
-
