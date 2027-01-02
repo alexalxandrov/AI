@@ -1,348 +1,57 @@
- python -c "from Xlib.display import Display; print('Xlib OK')"
-Xlib OK
-                                                                                
-┌──(oleg㉿kali)-[~/AI]
-└─$ python main.py desktop status
-python main.py desktop observe
-{
-  "adapter_id": "kali_linux_x11",
-  "adapter_version": "0.1.0",
-  "environment": {
-    "host": "linux",
-    "distribution_id": "kali",
-    "distribution_name": "Kali GNU/Linux Rolling",
-    "desktop_environment": "XFCE",
-    "session_type": "x11",
-    "graphical_session_detected": true,
-    "is_kali_linux": true,
-    "display_name": ":0.0",
-    "wayland_display_name": null,
-    "session_id": "2",
-    "session_bus_available": true
-  },
-  "capabilities": [
-    {
-      "capability_id": "window_list",
-      "status": "available",
-      "reason": "Read-only top-level X11 window metadata query is available.",
-      "evidence": [
-        "XDG_SESSION_TYPE=x11",
-        "DISPLAY=:0.0"
-      ]
-    },
-    {
-      "capability_id": "accessibility_tree",
-      "status": "unsupported",
-      "reason": "AT-SPI traversal is not implemented in v0.",
-      "evidence": []
-    },
-    {
-      "capability_id": "screen_capture",
-      "status": "disabled_by_policy",
-      "reason": "Pixel capture is disabled in v0.",
-      "evidence": []
-    },
-    {
-      "capability_id": "pointer_input",
-      "status": "disabled_by_policy",
-      "reason": "Input and window mutation are not implemented in read-only observation v0.",
-      "evidence": []
-    },
-    {
-      "capability_id": "keyboard_input",
-      "status": "disabled_by_policy",
-      "reason": "Input and window mutation are not implemented in read-only observation v0.",
-      "evidence": []
-    },
-    {
-      "capability_id": "window_mutation",
-      "status": "disabled_by_policy",
-      "reason": "Input and window mutation are not implemented in read-only observation v0.",
-      "evidence": []
-    }
-  ],
-  "limitations": [
-    "Only visible top-level window metadata is read.",
-    "No XTEST, screenshot, pointer or keyboard calls are made."
-  ],
-  "read_only": true,
-  "actions_enabled": false
-}
-{
-  "adapter_id": "kali_linux_x11",
-  "status": "available",
-  "observed_at": "2027-01-01T14:10:20+00:00",
-  "windows": [
-    {
-      "window_id": "0xa004a4",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1920,
-        "height": 1080
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa0046c",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 1080,
-        "width": 1920,
-        "height": 1080
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa0192d",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 35,
-        "width": 1920,
-        "height": 1045
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xba75c1",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 35,
-        "width": 1920,
-        "height": 1045
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa007de",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 1080,
-        "width": 1920,
-        "height": 1080
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa02647",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 35,
-        "width": 1920,
-        "height": 1045
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xb83a2d",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 86,
-        "y": 275,
-        "width": 690,
-        "height": 555
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa0037d",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1920,
-        "height": 35
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00039",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 2160,
-        "width": 1920,
-        "height": 1
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00038",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": -1,
-        "width": 1920,
-        "height": 1
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00037",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 1920,
-        "y": 0,
-        "width": 1,
-        "height": 2160
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00036",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": -1,
-        "y": 0,
-        "width": 1,
-        "height": 2160
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0xa00032",
-      "title": "xfwm4",
-      "app_id": "Xfwm4",
-      "process_id": 2556,
-      "bounds": {
-        "x": -1000,
-        "y": -1000,
-        "width": 5,
-        "height": 5
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0x3a00002",
-      "title": "xfce4-screensaver",
-      "app_id": null,
-      "process_id": 3247,
-      "bounds": {
-        "x": -100,
-        "y": -100,
-        "width": 10,
-        "height": 10
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0x4a00001",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1920,
-        "height": 2160
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0x54003b5",
-      "title": "Firefox",
-      "app_id": "firefox-esr",
-      "process_id": 5388,
-      "bounds": {
-        "x": -99,
-        "y": -99,
-        "width": 1,
-        "height": 1
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    },
-    {
-      "window_id": "0x4c230f7",
-      "title": "",
-      "app_id": null,
-      "process_id": null,
-      "bounds": {
-        "x": -100,
-        "y": -100,
-        "width": 1,
-        "height": 1
-      },
-      "visible": true,
-      "focused": false,
-      "evidence_source": "Xlib read-only X11 window metadata"
-    }
-  ],
-  "active_window_id": "0x5600007",
-  "message": "Read 17 visible top-level X11 window record(s).",
-  "evidence": [
-    "XDG_SESSION_TYPE=x11",
-    "DISPLAY=:0.0",
-    "XQueryTree/GetWindowProperty"
-  ],
-  "limitations": [
-    "No screenshot pixels or input events were accessed."
-  ],
-  "read_only": true,
-  "actions_enabled": false
-}
-                                                                                
+python3 main.py --help
+python3 main.py agents --help
+usage: main.py [-h]
+               {setup,doctor,platform,desktop,run,reason,capabilities,trace,agents,skills} ...
+
+ORIGIN — единая точка входа
+
+positional arguments:
+  {setup,doctor,platform,desktop,run,reason,capabilities,trace,agents,skills}
+    setup               подготовить локальные каталоги и конфигурацию
+    doctor              проверить окружение и состояние модулей
+    platform            показать обнаруженную ОС, дистрибутив и графическую
+                        сессию
+    desktop             read-only статус и наблюдение рабочего стола
+    run                 запустить TUI
+    reason              исполнить типизированный план рассуждения из JSON
+    capabilities        показать зарегистрированные reasoning-механизмы
+    trace               показать сохранённую трассу задачи
+    agents              фабрика декларативных агентов
+    skills              управление Markdown-скиллами
+
+options:
+  -h, --help            show this help message and exit
+usage: main.py agents [-h]
+                      {list,create,show,prepare,check-output,execute,validate,approve,activate,reject,rollback,benchmarks,plan,show-plan,approve-plan,reject-plan,cancel-plan,stop,execute-plan,coordinate} ...                        
+
+positional arguments:
+  {list,create,show,prepare,check-output,execute,validate,approve,activate,reject,rollback,benchmarks,plan,show-plan,approve-plan,reject-plan,cancel-plan,stop,execute-plan,coordinate}                                                
+    list                список кандидатов
+    create              создать изолированного кандидата из JSON
+    show                подробности кандидата
+    prepare             проверить вход и подготовить typed reasoning
+                        request
+    check-output        проверить выход по активному контракту
+    execute             исполнить активного агента через ReasoningEngine
+    validate            статически проверить и прогнать baseline
+    approve             явно одобрить проверенного кандидата
+    activate            активировать одобренную неизменяемую версию
+    reject              отклонить кандидата
+    rollback            вернуть ранее активную версию
+    benchmarks          запустить доверенные baseline suites
+    plan                подобрать агентов и предложить workflow без
+                        исполнения
+    show-plan           показать сохранённое предложение и его статус
+    approve-plan        явно одобрить неизменённое предложение workflow
+    reject-plan         отклонить предложение workflow
+    cancel-plan         отменить предложение до начала исполнения
+    stop                независимо запросить STOP для running workflow
+    execute-plan        исполнить только ранее одобренный workflow
+    coordinate          низкоуровневый запуск явно предоставленного
+                        workflow JSON
+
+options:
+  -h, --help            show this help message and exit
+                                                                             
 ┌──(oleg㉿kali)-[~/AI]
 └─$ 
-
