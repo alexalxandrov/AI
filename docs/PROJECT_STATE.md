@@ -259,3 +259,9 @@ CI #53286741131: новый recovery test неверно ожидал verifier w
 ### CI repair — HypothesisBranch status is a string (CI pending)
 
 CI #53286886153: Python 3.11–3.14 all failed only on the new verifier-disagreement replay case. HypothesisBranch.status is already a string, not an enum; both branch snapshot expressions now store item.status directly. OperationRecord.status remains an enum. Production behavior unchanged; rerun full matrix is required.
+
+## 2027-01-02 — P0 AgentRuntime reasoning failure replay (CI pending)
+
+CI #53289673803 подтвердил commit `726d010a`: все jobs Python 3.11–3.14 успешно прошли unit tests, bootstrap, diagnostics, runtime platform detection и TUI smoke.
+
+Следующий инкремент добавляет реальную ошибку вычисления `1/0` внутри ReasoningEngine: durable `reasoning.operation_failed` и `agent.execution_failed`, terminal workflow FAILED до verifier launch. После SQLite restart новые Store/Factory/Planner должны вернуть тот же FAILED как duplicate без изменения operation IDs/status/result_hash и event IDs. Production code и budgets не меняются. Полный CI pending; main не затронута, PR/merge не создаются.

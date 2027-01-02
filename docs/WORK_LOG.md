@@ -635,3 +635,11 @@
 - CI #53286886153 завершился failure на всех четырёх Python jobs с единственной ошибкой нового verifier-disagreement replay test: HypothesisBranch.status уже является строкой; тест ошибочно обращался к .value при построении двух snapshots.
 - В обоих местах snapshot/replay сравнения используется строковый item.status напрямую. OperationRecord.status остаётся enum и намеренно сохраняется как status.value.
 - Все 500 tests в каждом job дошли до тестового assertion; production code не менялся. Требуется повторный полный CI Python 3.11–3.14.
+
+## 2027-01-02 — AgentRuntime execution failure and SQLite terminal replay (CI pending)
+
+- Добавлен интеграционный approved workflow с реальной ошибкой вычисления `1/0` внутри ReasoningEngine.
+- Проверяются durable `reasoning.operation_failed`, ровно один `agent.execution_failed`, terminal `agent.workflow_failed` и отсутствие verifier start/completion.
+- После SQLite restart с новыми Store/Factory/Planner terminal replay обязан быть duplicate FAILED и сохранить execution/task identity, operation IDs/status/result_hash и event IDs.
+- Проверяются SQLite integrity_check и foreign_key_check до и после replay.
+- Изменения тестовые и документационные; production code и runtime budgets не менялись. Полный CI Python 3.11–3.14 обязателен.

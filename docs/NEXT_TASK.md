@@ -245,3 +245,13 @@ Input/operation budgets дополнительно остаются покрыт
 ### Исправление snapshot статуса ветвей
 
 CI #53286886153 подтвердил единственную ошибку в тесте: HypothesisBranch.status — строка, не Enum. Два выражения snapshot исправлены с .status.value на .status; OperationRecord.status по-прежнему Enum и сравнивается через .value. Следующий шаг — полный CI Python 3.11–3.14; P0 остаётся открытым.
+
+### AgentRuntime execution failure and terminal replay (2027-01-02)
+
+Добавлен интеграционный approved workflow с реальной ошибкой вычисления `1/0` внутри ReasoningEngine:
+- проверяются durable `reasoning.operation_failed` и ровно один `agent.execution_failed`;
+- Coordinator обязан завершить workflow как FAILED; verifier не запускается;
+- после закрытия file-backed SQLite используются новые Store/Factory/Planner; replay возвращает тот же terminal FAILED как duplicate;
+- operation IDs/status/result_hash, execution/workflow event IDs и terminal event counts не меняются; integrity и foreign-key checks чистые.
+
+Изменение тестовое и документационное; production code и budgets не меняются. Требуется полный CI Python 3.11–3.14. P0 остаётся открытым.

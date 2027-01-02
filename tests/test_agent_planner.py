@@ -224,6 +224,98 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertTrue(any(event.event_type == "agent.plan_approved" for event in events))
         self.assertTrue(any(event.event_type == "agent.plan_completed" for event in events))
 
+    def test_reasoning_execution_failure_is_durable_and_replays_after_sqlite_restart(self):
+        database_path = self.root / "reasoning-failure-replay.sqlite3"
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+
+        proposal = self.planner.propose(self.request(
+            request_id="reasoning-execution-failure-replay-001",
+            title="Ошибка вычисления с durable replay",
+            inputs={"expression": "1/0"},
+        ))
+        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+        self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        result = self.planner.execute_approved(proposal.proposal_id)
+
+        self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+        failed_step = next(step for step in result.steps if step.step_id == "compute")
+        self.assertEqual(failed_step.status, "failed")
+        self.assertIn("ReasoningExecutionError", failed_step.error or "")
+        self.assertIsNotNone(failed_step.execution_id)
+        self.assertIsNotNone(failed_step.task_id)
+
+        workflow_id = proposal.plan["workflow_id"]
+        execution_id = failed_step.execution_id
+        task_id = failed_step.task_id
+        workflow_events = self.store.list_events(correlation_id=workflow_id)
+        execution_events = self.store.list_events(correlation_id=execution_id)
+        task_events = self.store.list_events(task_id=task_id)
+        self.assertEqual(sum(event.event_type == "agent.workflow_failed" for event in workflow_events), 1)
+        self.assertFalse(any(event.event_type == "agent.workflow_completed" for event in workflow_events))
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_step_started"
+            and event.payload.get("role") == "verifier"
+            for event in workflow_events
+        ))
+        self.assertEqual(sum(event.event_type == "agent.execution_started" for event in execution_events), 1)
+        self.assertEqual(sum(event.event_type == "agent.execution_failed" for event in execution_events), 1)
+        self.assertFalse(any(
+            event.event_type in {"agent.execution_completed", "agent.output_contract_failed"}
+            for event in execution_events
+        ))
+        self.assertTrue(any(event.event_type == "reasoning.operation_failed" for event in task_events))
+
+        failed_operations = self.store.list_operations(task_id=task_id)
+        self.assertTrue(failed_operations)
+        self.assertTrue(any(item.status.value == "failed" for item in failed_operations))
+        operation_snapshot = tuple(
+            (item.operation_id, item.status.value, item.result_hash)
+            for item in failed_operations
+        )
+        workflow_event_ids = tuple(event.event_id for event in workflow_events)
+        execution_event_ids = tuple(event.event_id for event in execution_events)
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
+
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+        replayed = self.planner.execute_approved(proposal.proposal_id)
+        self.assertTrue(replayed.duplicate)
+        self.assertEqual(replayed.status, AgentWorkflowStatus.FAILED)
+        self.assertEqual(replayed.event_id, result.event_id)
+        replayed_step = next(step for step in replayed.steps if step.step_id == "compute")
+        self.assertEqual(replayed_step.status, "failed")
+        self.assertEqual(replayed_step.execution_id, execution_id)
+        self.assertEqual(replayed_step.task_id, task_id)
+        self.assertEqual(
+            tuple((item.operation_id, item.status.value, item.result_hash)
+                  for item in self.store.list_operations(task_id=task_id)),
+            operation_snapshot,
+        )
+        self.assertEqual(
+            tuple(event.event_id for event in self.store.list_events(correlation_id=workflow_id)),
+            workflow_event_ids,
+        )
+        self.assertEqual(
+            tuple(event.event_id for event in self.store.list_events(correlation_id=execution_id)),
+            execution_event_ids,
+        )
+        self.assertEqual(sum(
+            event.event_type == "agent.execution_failed"
+            for event in self.store.list_events(correlation_id=execution_id)
+        ), 1)
+        self.assertEqual(sum(
+            event.event_type == "agent.workflow_failed"
+            for event in self.store.list_events(correlation_id=workflow_id)
+        ), 1)
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
+
     def test_active_agent_version_drift_after_approval_blocks_execution(self):
         proposal = self.planner.propose(self.request(request_id="version-drift-001"))
         self.planner.approve(proposal.proposal_id, approved_by="local_user")
