@@ -172,3 +172,8 @@ CI #53279448429 выявил running → running при reconciliation Graph/Hor
 ### Terminal branch replay compatibility repair (2027-01-02)
 
 CI #53279695018 показал, что stale-snapshot fix слишком рано отклонял уже supported branches на повторной reconciliation. Поправка: перечитывать persisted state и переходить только open → running; не отклонять terminal states до вычисления expected verifier target. После evidence append прежняя fail-closed проверка продолжает разрешать только совпадающий terminal status и блокировать drift. Повторить полный CI.
+
+
+### Trace sequence scope repair (2027-01-02)
+
+CI #53279805429 выявил, что все validated trace rows повторно использовали final sequence от preflight loop, поэтому ветви разных решений коллидировали по одному branch ID. Теперь sequence заново задаётся как текущий 1-based index в processing loop; тест требует 128 уникальных detail branch IDs. Это и есть первопричина предыдущих running/status conflicts; terminal mismatch checks остаются fail-closed.

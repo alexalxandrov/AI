@@ -707,6 +707,9 @@ class AgentCoordinator:
         status_parents = tuple(dict.fromkeys((*parents, *verifier_parents)))[-32:]
         branches = {item.branch_id: item for item in manager.list_branches(task_id)}
         for index, record in enumerate(rows, start=1):
+            # The preflight loop validated a contiguous 1-based prefix; use this
+            # row's sequence rather than the final sequence left by preflight.
+            sequence = index
             if family == "graph":
                 decision = record.get("decision")
                 if decision == "queued":

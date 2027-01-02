@@ -198,3 +198,6 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 
 - CI #53279695018: stale status refresh исправил повторный running transition, но ранняя проверка ошибочно отклоняла уже terminal supported branches при обычном replay. Новый follow-up сохраняет refresh и переносит оценку terminal status на существующую проверку после evidence append относительно ожидаемого verifier verdict; status drift остаётся fail-closed.
+
+
+- CI #53279805429: один preflight-local sequence не переинициализировался в loop создания branches; все 128 решений сворачивались в одну ветвь и конфликтовали по terminal statuses. Добавлен per-row sequence assignment и проверка 128 уникальных branch IDs. Предыдущая stale-snapshot гипотеза была неполной; новый CI обязателен.

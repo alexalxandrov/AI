@@ -1076,6 +1076,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     item for item in branch_records if "_limit_" in item.branch_id
                 ]
                 self.assertEqual(len(detail_branches), 128)
+                self.assertEqual(len({item.branch_id for item in detail_branches}), 128)
                 self.assertEqual(len(limit_branches), 1)
                 self.assertTrue(all(
                     item.status in {"supported", "pruned"} for item in detail_branches

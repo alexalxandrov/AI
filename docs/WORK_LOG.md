@@ -541,3 +541,11 @@
 - CI #53279695018 завершился failure после предыдущей stale-snapshot правки: повторная reconciliation уже подтверждённых supported/pruned branches была ошибочно остановлена ранней pre-verification status check.
 - Оставлено безопасное перечитывание durable status перед переходом open → running; удалён только преждевременный отказ для terminal states. После append evidence существующая проверка сравнивает текущий terminal status с ожидаемым verdict: совпадающий status идемпотентно принимается, несовпадающий fail-closed. Аналогично для trace-limit branch.
 - Новый полный CI обязателен; предыдущая версия не считается проверенной.
+
+
+## 2027-01-02 — Fix: per-row sequence after trace preflight
+
+- CI #53279805429 показал 11 ошибок и одну fail: один durable branch переиспользовался для всех trace records, из-за чего разные решения (supported/pruned) конфликтовали; тест находил 1 detail branch вместо 128.
+- Первопричина — sequence оставался последним значением из отдельного preflight loop и не обновлялся при повторном обходе validated_rows. Теперь processing loop присваивает sequence = index для каждой строки. Добавлена явная проверка уникальности 128 detail branch IDs.
+- Это также объясняет предыдущие running → running/status conflict ошибки; stale-snapshot гипотеза из промежуточного follow-up была неполной. Существующие fail-closed terminal mismatch checks сохранены.
+- Требуется полный CI.
