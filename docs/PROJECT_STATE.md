@@ -278,3 +278,7 @@ CI #53293107089 выявил, что execution-failure test закрывал `:m
 ### P0 STOP terminal-failure boundary coverage (2027-01-02)
 
 Расширен StopController regression test: поздний STOP должен отклоняться не только после `agent.workflow_completed`, но и после durable `agent.workflow_failed`. Это дополняет проверку идемпотентного STOP и защищает terminal ordering от переопределения уже зафиксированного failure. Это проверка отказа после terminal commit, не полноценный конкурентный stress test; production code не менялся. Полный CI Python 3.11–3.14 обязателен; P0 остаётся открытым.
+
+### P0 STOP vs terminal workflow failure race (2027-01-02)
+
+Добавлен coordinator-level deterministic race regression: callback получает уже durable `agent.workflow_step_failed`, запрашивает внешний STOP до входа в `_finish_failed` и его terminal transaction. Ожидается, что STOP выигрывает: workflow получает ровно один `agent.workflow_cancelled`, а `agent.workflow_failed` не публикуется. Это проверяет ordering на реальной границе coordinator/event bus; это не многопоточный stress test и не заменяет отдельную SQLite concurrency проверку. Production code не менялся. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.

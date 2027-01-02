@@ -521,6 +521,39 @@ class AgentCoordinatorTests(unittest.TestCase):
             for event in events
         ))
 
+    def test_stop_wins_after_durable_step_failure_before_workflow_failed_commit(self):
+        workflow_id = "stop-before-failed-terminal"
+        plan = {
+            "workflow_id": workflow_id,
+            "title": "STOP между ошибкой шага и terminal failure",
+            "steps": [
+                {
+                    "step_id": "bad", "agent_id": "arithmetic-helper",
+                    "inputs": {"expression": 123}, "operations": operations(),
+                    "output_bindings": output_bindings(),
+                },
+            ],
+        }
+        controller = StopController(self.store)
+
+        def stop_after_durable_step_failure(item):
+            if item.event.event_type == "agent.workflow_step_failed":
+                accepted = controller.request_stop(
+                    workflow_id, requested_by="external_tui",
+                    reason="Остановить до фиксации terminal failure.",
+                )
+                self.assertTrue(accepted.accepted)
+
+        result = self.coordinator.execute(plan, on_event=stop_after_durable_step_failure)
+        self.assertEqual(result.status, AgentWorkflowStatus.CANCELLED)
+        events = self.store.list_events(correlation_id=workflow_id)
+        event_types = [event.event_type for event in events]
+        self.assertIn("agent.workflow_step_failed", event_types)
+        self.assertIn("agent.workflow_cancelled", event_types)
+        self.assertNotIn("agent.workflow_failed", event_types)
+        self.assertEqual(event_types.count("agent.workflow_cancelled"), 1)
+        self.assertEqual(event_types.count("agent.workflow_failed"), 0)
+        self.assertTrue(controller.is_stop_requested(workflow_id))
     def test_cycle_and_undeclared_reference_are_rejected_before_any_side_effect(self):
         plan = self.plan()
         plan["workflow_id"] = "cycle-workflow"
