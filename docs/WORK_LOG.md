@@ -549,3 +549,11 @@
 - Первопричина — sequence оставался последним значением из отдельного preflight loop и не обновлялся при повторном обходе validated_rows. Теперь processing loop присваивает sequence = index для каждой строки. Добавлена явная проверка уникальности 128 detail branch IDs.
 - Это также объясняет предыдущие running → running/status conflict ошибки; stale-snapshot гипотеза из промежуточного follow-up была неполной. Существующие fail-closed terminal mismatch checks сохранены.
 - Требуется полный CI.
+
+
+## 2027-01-02 — CI repair: isolate artifact hash mismatch from trace shape validation
+
+- CI #53279950869 завершился failure в одном regression assertion на всех Python matrix jobs. Тест hash corruption менял sequence на 999, одновременно создавая структурно некорректный trace.
+- Новый atomic preflight корректно остановил reconciliation на contiguous-sequence validation до проверки artifact SHA-256; это поведение fail-closed ожидаемо и не является дефектом production-кода.
+- Исправлен тест: trace sequence остаётся корректным, изменяется только поле reason без пересчёта executor output SHA-256. Теперь test изолированно проверяет mismatch между сохранённым output и executor hash.
+- Production code и runtime limits не менялись. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.

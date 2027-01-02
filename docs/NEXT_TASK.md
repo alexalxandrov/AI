@@ -177,3 +177,8 @@ CI #53279695018 показал, что stale-snapshot fix слишком ран�
 ### Trace sequence scope repair (2027-01-02)
 
 CI #53279805429 выявил, что все validated trace rows повторно использовали final sequence от preflight loop, поэтому ветви разных решений коллидировали по одному branch ID. Теперь sequence заново задаётся как текущий 1-based index в processing loop; тест требует 128 уникальных detail branch IDs. Это и есть первопричина предыдущих running/status conflicts; terminal mismatch checks остаются fail-closed.
+
+
+### CI repair — keep hash-corruption fixture structurally valid (2027-01-02)
+
+CI #53279950869 завершился failure только в ожидании теста artifact hash corruption: тест одновременно менял trace content и sequence=999, поэтому новый atomic preflight корректно отклонял non-contiguous sequence раньше проверки SHA-256. Исправлен только тест: sequence сохраняется валидным, изменяется поле reason без пересчёта executor output hash. Так проверка изолирует hash integrity и ожидает именно mismatch. Production-код не менялся. Требуется повторный полный CI; P0 остаётся открытым.

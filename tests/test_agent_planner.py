@@ -691,7 +691,9 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 artifact = dict(output["result"])
                 trace = [dict(item) for item in artifact[trace_key]]
                 if corruption == "hash":
-                    trace[0]["sequence"] = 999
+                    # Keep the trace structurally valid so preflight reaches the
+                    # independent executor-output hash integrity check.
+                    trace[0]["reason"] = "tampered without updating the executor hash"
                     artifact[trace_key] = trace
                     output["result"] = artifact
                     payload = dict(executor_event.payload)
