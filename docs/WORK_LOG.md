@@ -714,3 +714,7 @@ CI #53296027205 завершился failure на Python 3.11–3.14 из-за �
 - После SQLite close/reopen новые Store/Factory/Planner должны восстановить CANCELLED terminal, завершить reconciliation уже подтверждённого verdict без дублирования evidence, сохранить один executor completion и один verifier verdict, не публиковать workflow_completed.
 - Проверяются точное число evidence/trace records, уникальность evidence IDs, supported/pruned branch mapping, SQLite integrity и foreign keys, а также duplicate terminal replay.
 - Production code и runtime budgets не менялись. Полный CI Python 3.11–3.14 обязателен; P0 остаётся открытым.
+
+### CI repair — STOP during partial Graph/Horn reconciliation (2027-01-02)
+
+CI #53298487235 выявил неверную точку fault injection: coordinator сначала сохраняет algorithmic evidence с verdict=pending сразу после executor completion, ещё до запуска verifier. Поэтому первый вызов record_branch_evidence не мог сопровождаться durable verifier event. Тест исправлен: он пропускает pending phase и имитирует STOP только после появления durable independent verifier event, на первом последующем reconciliation evidence row. Это сохраняет реальную границу «verdict уже durable, reconciliation ещё не завершена». Production code не менялся; требуется повторный полный CI Python 3.11–3.14.

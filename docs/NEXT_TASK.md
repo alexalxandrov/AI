@@ -302,3 +302,7 @@ CI #53296027205 завершился failure на Python 3.11–3.14 из-за �
 ### STOP during partial Graph/Horn evidence reconciliation (2027-01-02)
 
 Следующий regression проверяет durable STOP после независимого verifier verdict и после commit первой branch-evidence записи, но до завершения reconciliation. Процесс прерывается сразу после фиксации STOP; после SQLite close/reopen новые Store/Factory/Planner должны восстановить тот же workflow как CANCELLED, завершить только уже подтверждённую evidence reconciliation без дубликатов, не запускать повторно executor/verifier и не публиковать workflow_completed. Проверяются все Graph/Horn evidence IDs, branch lifecycle, integrity и foreign keys. Требуется полный CI Python 3.11–3.14.
+
+### CI repair — STOP during partial Graph/Horn reconciliation (2027-01-02)
+
+CI #53298487235 выявил неверную точку fault injection: coordinator сначала сохраняет algorithmic evidence с verdict=pending сразу после executor completion, ещё до запуска verifier. Поэтому первый вызов record_branch_evidence не мог сопровождаться durable verifier event. Тест исправлен: он пропускает pending phase и имитирует STOP только после появления durable independent verifier event, на первом последующем reconciliation evidence row. Это сохраняет реальную границу «verdict уже durable, reconciliation ещё не завершена». Production code не менялся; требуется повторный полный CI Python 3.11–3.14.

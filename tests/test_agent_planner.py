@@ -1793,11 +1793,23 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
 
                 def stop_after_first_evidence(manager, *args, **kwargs):
                     result = original_record(manager, *args, **kwargs)
-                    writes["count"] += 1
-                    if writes["count"] == 1:
+                    # Executor completion records algorithmic evidence with a pending verdict.
+                    # Interrupt only when the durable independent verifier verdict exists and
+                    # reconciliation is replaying the first evidence row against that verdict.
+                    verifier_is_durable = any(
+                        event.event_type in {
+                            "agent.workflow_verification_completed",
+                            "agent.workflow_verification_failed",
+                            "agent.workflow_verification_inconclusive",
+                        } and event.payload.get("target_step_id") == "reason"
+                        for event in self.store.list_events(correlation_id=workflow_id)
+                    )
+                    if verifier_is_durable:
+                        writes["count"] += 1
+                    if verifier_is_durable and writes["count"] == 1:
                         accepted = self.planner.stop_controller.request_stop(
                             workflow_id, requested_by="test",
-                            reason="STOP after first durable branch evidence, during reconciliation.",
+                            reason="STOP after durable verifier verdict and first evidence reconciliation.",
                         )
                         self.assertTrue(accepted.accepted)
                         raise SystemExit("simulated process loss after STOP during reconciliation")
