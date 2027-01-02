@@ -1229,6 +1229,96 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
             event.event_type == "agent.workflow_completed" for event in events
         ))
 
+    def test_stop_inside_agent_runtime_preserves_committed_operation_and_replays_after_restart(self):
+        database_path = self.root / "runtime-stop-replay.sqlite3"
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+
+        task_type, inputs, executor_capability, verifier_capability = next(
+            item for item in self.SCENARIOS if item[0] == "graph_path"
+        )
+        self.activate(recipe_agent_spec(
+            "graph-runtime-stop-executor", executor_capability, task_type,
+        ))
+        self.activate(recipe_agent_spec(
+            "graph-runtime-stop-verifier", verifier_capability, task_type, verifier=True,
+        ))
+        proposal = self.planner.propose({
+            "request_id": "graph-runtime-stop-mid-execution-001",
+            "task_type": task_type,
+            "title": "STOP внутри AgentRuntime после durable operation",
+            "inputs": inputs,
+        })
+        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+        self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        workflow_id = proposal.plan["workflow_id"]
+        stopped = {"requested": False}
+
+        def stop_after_durable_operation(stream_event):
+            event = stream_event.event
+            if (
+                not stopped["requested"]
+                and event.event_type == "reasoning.operation_completed"
+                and event.payload.get("operation_status") == "succeeded"
+            ):
+                self.planner.stop_controller.request_stop(
+                    workflow_id, requested_by="test",
+                    reason="STOP after operation commit, before agent/workflow completion.",
+                )
+                stopped["requested"] = True
+
+        result = self.planner.execute_approved(
+            proposal.proposal_id, on_event=stop_after_durable_operation,
+        )
+        self.assertTrue(stopped["requested"])
+        self.assertEqual(result.status, AgentWorkflowStatus.CANCELLED)
+        cancelled_step = next(step for step in result.steps if step.step_id == "reason")
+        self.assertEqual(cancelled_step.status, "cancelled")
+        self.assertIsNotNone(cancelled_step.task_id)
+
+        committed = self.store.list_operations(task_id=cancelled_step.task_id)
+        self.assertTrue(committed)
+        self.assertTrue(any(item.status.value == "succeeded" for item in committed))
+        committed_snapshot = [
+            (item.operation_id, item.status.value, item.result_hash) for item in committed
+        ]
+        workflow_events = self.store.list_events(correlation_id=workflow_id)
+        self.assertTrue(any(event.event_type == "agent.workflow_cancelled" for event in workflow_events))
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_step_started"
+            and event.payload.get("role") == "verifier"
+            for event in workflow_events
+        ))
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_completed" for event in workflow_events
+        ))
+
+        # Reopen the same SQLite database. A terminal cancelled workflow must replay
+        # without rerunning or mutating its already-committed reasoning operation.
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
+        replayed = self.planner.execute_approved(proposal.proposal_id)
+        self.assertTrue(replayed.duplicate)
+        self.assertEqual(replayed.status, AgentWorkflowStatus.CANCELLED)
+        replayed_operations = self.store.list_operations(task_id=cancelled_step.task_id)
+        self.assertEqual(
+            [(item.operation_id, item.status.value, item.result_hash) for item in replayed_operations],
+            committed_snapshot,
+        )
+        replayed_events = self.store.list_events(correlation_id=workflow_id)
+        self.assertEqual(
+            sum(event.event_type == "agent.workflow_cancelled" for event in replayed_events), 1,
+        )
+        self.assertEqual(
+            sum(event.event_type == "agent.workflow_step_completed" for event in replayed_events), 0,
+        )
+
     def test_process_crash_at_graph_horn_handoffs_and_partial_evidence_recovers_after_sqlite_restart(self):
         database_path = self.root / "process-interruption-recovery.sqlite3"
         self.store.close()

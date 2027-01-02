@@ -207,3 +207,10 @@ CI #53282019316 подтвердил commit 33e85347: Python 3.11–3.14 — suc
 - AgentRuntime достигает output byte budget на реальном trace-rich Graph result; workflow обязан перейти FAILED до запуска verifier и без verification-completed/branch-supported событий.
 
 Input/operation budgets дополнительно остаются покрыты direct AgentFactory contract tests; этот инкремент проверяет выходной лимит именно через AgentCoordinator/AgentRuntime. Изменения ожидают CI.
+
+### Mid-execution STOP durability (2027-01-02)
+
+Добавлен regression test, который запрашивает STOP непосредственно после успешной reasoning operation, уже committed в SQLite, но до завершения AgentRuntime/verifier handoff. Проверяется CANCELLED terminal state, отсутствие verifier/completion, сохранность operation record после SQLite close/reopen и отсутствие повторного запуска при terminal replay. CI для этого теста ещё не запускался.
+
+Следующий инкремент: end-to-end operation budget enforcement через AgentRuntime/AgentCoordinator (не только AgentFactory contract validation), затем failure/cancellation recovery на оставшихся handoff boundaries. Сверять durable event/operation IDs и immutable committed outputs после restart. Не закрывать P0 до полного CI и всех acceptance criteria.
+

@@ -214,3 +214,7 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 - CI #53282701762 подтвердил process-interruption recovery: Python 3.11–3.14 success; Python 3.14 494/494 tests. New SystemExit crash injection test прошёл для Graph и Horn на executor/verifier handoff и частичной durable evidence записи, с SQLite restart/replay.
 - Следующий pending increment проверяет Graph verifier rejection of hash-consistent forged cost (FAILED workflow, inconclusive branches) и real AgentRuntime output-byte exhaustion before verifier start. P0 не закрыт; необходим следующий полный CI.
+
+## 2027-01-02 — P0 mid-execution cancellation test (CI pending)
+
+На рабочей ветке добавлен тест STOP внутри AgentRuntime сразу после успешной reasoning operation, уже записанной в SQLite. Ожидается CANCELLED workflow без verifier launch/completion; после SQLite restart terminal replay не должен повторно выполнять работу или менять operation IDs/status/result hashes. Новый тест ещё не подтверждён CI. Последний подтверждённый commit — fc06b348; CI #53284101214 success, 496/496 на Python 3.14 и вся matrix 3.11–3.14 зелёная. Следующий приоритет — coordinator-level operation budget exhaustion.

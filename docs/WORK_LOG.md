@@ -574,3 +574,12 @@
 - Добавлен workflow-level AgentRuntime output-budget exhaustion: preflight sample укладывается в 256 bytes, фактический Graph trace-rich output превышает этот предел. Проверяется, что исполнитель завершает шаг FAILED, verifier не стартует и workflow не может получить terminal SUCCEEDED.
 - Input/operation/output policy-level enforcement остаётся в tests/test_agent_factory.py; новый тест добавляет end-to-end проверку actual output budget через coordinator.
 - Новый инкремент ожидает полного CI Python 3.11–3.14.
+
+## 2027-01-02 — AgentRuntime mid-execution STOP and durable replay
+
+- Добавлен workflow-level fault injection: STOP запрашивается callback-ом сразу после успешной reasoning operation, уже записанной в SQLite, но до завершения AgentRuntime и до передачи управления независимому verifier.
+- Проверяется terminal workflow CANCELLED, отсутствие verifier launch и workflow completion, сохранение успешной operation record.
+- После закрытия и повторного открытия file-backed SQLite новый Factory/Planner воспроизводит CANCELLED без повторного запуска; operation IDs, statuses и result hashes остаются неизменными. Дополнительно проверяются integrity_check и foreign_key_check.
+- Предыдущий инкремент fc06b348 подтвердил verifier disagreement и workflow output budget exhaustion: CI #53284101214 success, Python 3.14 — 496/496 тестов, вся matrix 3.11–3.14 зелёная.
+- Новый test ожидает полного CI. Следом — coordinator-level operation budget exhaustion и восстановление после failure/cancellation на всех handoff boundaries; P0 открыт.
+
