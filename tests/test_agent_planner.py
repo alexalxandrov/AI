@@ -224,6 +224,75 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertTrue(any(event.event_type == "agent.plan_approved" for event in events))
         self.assertTrue(any(event.event_type == "agent.plan_completed" for event in events))
 
+    def test_planner_intake_persists_task_runtime_record_and_agent_dag(self):
+        proposal = self.planner.propose(self.request(
+            request_id="task-runtime-intake-001",
+        ))
+        proposal_event = next(
+            event for event in self.store.list_events(correlation_id=proposal.proposal_id)
+            if event.event_type == "agent.plan_proposed"
+        )
+        task_id = proposal_event.payload["task_id"]
+        trace = TaskRuntime(self.store).get_trace(task_id)
+
+        self.assertEqual(trace.task.status.value, "queued")
+        self.assertEqual(trace.task.correlation_id, proposal.proposal_id)
+        self.assertEqual(trace.task.task_type, "math.evaluate")
+        self.assertEqual(trace.task.inputs, {"expression": "2+2"})
+        self.assertEqual(len(trace.graphs), 1)
+        graph = trace.graphs[0]
+        self.assertEqual(set(graph.topological_order()), {"compute", "verify"})
+        nodes = {node.node_id: node for node in graph.nodes}
+        self.assertEqual(nodes["verify"].dependencies, ("compute",))
+        self.assertEqual(nodes["compute"].metadata["agent_id"], "math-specialist")
+        self.assertEqual(nodes["verify"].metadata["role"], "verifier")
+        task_event_types = [
+            stored.event.event_type for stored in trace.events
+        ]
+        self.assertIn("task.received", task_event_types)
+        self.assertIn("task.graph_saved", task_event_types)
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_started"
+            for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
+        ))
+
+    def test_task_runtime_tracks_approved_workflow_lifecycle_and_terminal_replay(self):
+        proposal = self.planner.propose(self.request(
+            request_id="task-runtime-lifecycle-001",
+        ))
+        proposal_event = next(
+            event for event in self.store.list_events(correlation_id=proposal.proposal_id)
+            if event.event_type == "agent.plan_proposed"
+        )
+        task_id = proposal_event.payload["task_id"]
+        runtime = TaskRuntime(self.store)
+        self.assertEqual(runtime.get_task(task_id).status.value, "queued")
+
+        self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        self.assertEqual(runtime.get_task(task_id).status.value, "queued")
+        result = self.planner.execute_approved(proposal.proposal_id)
+        self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+        self.assertEqual(runtime.get_task(task_id).status.value, "succeeded")
+
+        status_events = [
+            event for event in self.store.list_events(correlation_id=proposal.proposal_id)
+            if event.event_type == "task.status_changed"
+        ]
+        self.assertEqual(
+            [event.payload["to_status"] for event in status_events],
+            ["running", "succeeded"],
+        )
+        replay = self.planner.execute_approved(proposal.proposal_id)
+        self.assertEqual(replay.status, AgentWorkflowStatus.SUCCEEDED)
+        self.assertEqual(runtime.get_task(task_id).status.value, "succeeded")
+        self.assertEqual(
+            len([
+                event for event in self.store.list_events(correlation_id=proposal.proposal_id)
+                if event.event_type == "task.status_changed"
+            ]),
+            2,
+        )
+
     def test_reasoning_execution_failure_is_durable_and_replays_after_sqlite_restart(self):
         database_path = self.root / "reasoning-failure-replay.sqlite3"
         self.store.close()
