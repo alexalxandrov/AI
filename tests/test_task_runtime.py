@@ -241,6 +241,55 @@ class TaskRuntimeTests(unittest.TestCase):
             sorted(item.sequence for item in trace.events),
         )
 
+    def test_node_status_projection_survives_sqlite_reopen(self):
+        request = task()
+        self.runtime.submit_task(request)
+        planned = TaskGraph(
+            task_id=request.task_id,
+            graph_id="graph-reopen-state",
+            nodes=(TaskNode(
+                node_id="graph-reopen-state-compute",
+                node_type="operation",
+                title="Вычисление",
+                metadata={"planner_step_id": "compute"},
+            ),),
+        )
+        self.runtime.save_task_graph(planned)
+        self.runtime.record_node_status(
+            request.task_id, "graph-reopen-state-compute", "running",
+            source_event_id="worker-start",
+            source_event_type="agent.workflow_step_started",
+        )
+        self.runtime.record_node_status(
+            request.task_id, "graph-reopen-state-compute", "succeeded",
+            source_event_id="worker-complete",
+            source_event_type="agent.workflow_step_completed",
+        )
+
+        self.store.close()
+        self.store = SQLiteStore(self.path)
+        self.runtime = TaskRuntime(self.store)
+
+        trace = self.runtime.get_trace(request.task_id)
+        self.assertEqual(trace.graphs[0].nodes[0].status.value, "succeeded")
+        self.assertEqual(
+            [item.event.event_type for item in trace.events],
+            [
+                "task.received",
+                "task.graph_created",
+                "task.node_status_changed",
+                "task.node_status_changed",
+            ],
+        )
+        self.assertEqual(
+            [item.sequence for item in trace.events],
+            sorted(item.sequence for item in trace.events),
+        )
+        self.assertEqual(
+            self.store.list_task_graphs(request.task_id)[0].nodes[0].status.value,
+            "queued",
+        )
+
     def test_repeating_same_graph_does_not_duplicate_event_or_graph(self):
         request = task()
         self.runtime.submit_task(request)
