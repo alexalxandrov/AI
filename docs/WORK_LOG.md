@@ -510,3 +510,11 @@
 - Причина: один факт + 129 правил компактен в output, но список правил дублируется в исходных verifier inputs. Fixture заменена на девять минимальных фактов и одно правило с 16 несовпадающими premises: 16 × 9 = 144 реальных попытки сопоставления, 128 записей трассы и 16 omissions.
 - Расчёт canonical JSON fixture: executor output около 46,4 KiB; verifier inputs вместе с claimed output и hash около 47,4 KiB. Production byte budgets и trace limits не меняются.
 - Нужен новый полный CI; предыдущий run завершился failure только в Horn verifier input budget.
+
+
+## 2027-01-02 — Исправление семантики Horn trace-limit fixture
+
+- CI #53278769778: 491 из 492 тестов прошли; единственный fail — Horn trace содержала 9 записей вместо 128. Причина: mismatch на первой premise завершал рекурсивную ветвь и не проверял следующие premises.
+- Fixture заменена на 9 фактов p(x0..x8) и одно правило с premises p(?x), p(?y), q(?x). Первые две premises дают 9 + 81 успешных частичных сопоставлений; третья выполняет mismatch для 9 фактов в каждой из 81 ветви, всего ожидается 819 реальных matcher attempts. Вывод остаётся без derivations и содержит 128 detail entries + omissions.
+- Добавлена проверка, что metrics.rule_match_attempts == rule_match_trace_total_count и total > 128. Input/output byte budgets не увеличиваются.
+- Новый commit ожидает полного CI.

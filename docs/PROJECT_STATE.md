@@ -183,3 +183,6 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 
 - CI #53278454908: Graph trace-limit сценарий прошёл; остался один Horn subtest, где verifier input превысил штатные 65 536 bytes. Fixture уплотнена до 9 минимальных фактов × 16 premises одного правила = 144 реальных mismatch attempts. Ожидаемые canonical JSON размеры ~46.4 KiB executor output и ~47.4 KiB verifier input; runtime byte budgets сохранены. Новый CI ещё не выполнен.
+
+
+- CI #53278769778: Graph trace-limit case прошёл; Horn case не прошёл assertion из-за неудачной fixture семантики (9 attempts вместо ожидаемых 128). Следующий тестовый инкремент формирует реальное branching сопоставление 9 фактов через p(?x), p(?y), q(?x), ожидая 819 attempts, 128 detail rows и omissions; проверяет совпадение metrics/trace totals. Полный CI необходим.

@@ -152,3 +152,8 @@ CI #53278161490 подтвердил, что 4096 узлов недостато�
 ### Horn verifier input budget correction (2027-01-02)
 
 CI #53278454908: Graph bounded trace integration passed; Horn executor completed, but verifier input exceeded 65 536 bytes because request inputs and the claimed output were both passed to the verifier. Fixture теперь содержит 9 минимальных фактов и 1 правило с 16 mismatch premises, что создаёт 144 matcher attempts (128 detailed + 16 omitted) при компактных входе/выходе. Оценка canonical JSON: ~46.4 KiB executor output / ~47.4 KiB verifier inputs. Никакие runtime budgets не увеличиваются. Требуется полный повторный CI.
+
+
+### Horn trace traversal fixture correction (2027-01-02)
+
+CI #53278769778 показал, что fixture с 16 последовательными несовпадающими premises выполняла только 9 attempts: Horn matcher завершает ветвь при первом mismatch. Новая fixture использует 9 фактов и правило p(?x), p(?y), q(?x): две первые premises ветвятся (9 + 81 matches), третья даёт 729 mismatches, всего 819 реальных attempts. Проверяется равенство metrics attempts и trace total, более 128 решений, 128 записанных detail rows и omission branch. Byte budgets остаются прежними.

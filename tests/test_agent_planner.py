@@ -918,22 +918,23 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                         "target": "t",
                     }
                 else:
-                    # Sixteen premises are each compared with nine distinct facts:
-                    # 144 real mismatches, but only one compact rule and nine facts.
-                    # This exercises the 128-record cap while keeping executor and
-                    # verifier input/output below their unchanged 64 KiB budgets.
+                    # The first two premises match all nine facts (9 + 81
+                    # recursive attempts); the third premise mismatches all facts
+                    # for every partial binding (729 more attempts). This yields
+                    # 819 real attempts without derivations or a large output.
                     inputs = {
                         "facts": [
-                            {"predicate": f"p{index}", "arguments": []}
+                            {"predicate": "p", "arguments": [f"x{index}"]}
                             for index in range(9)
                         ],
                         "rules": [{
                             "rule_id": "r",
                             "premises": [
-                                {"predicate": "q", "arguments": []}
-                                for _ in range(16)
+                                {"predicate": "p", "arguments": ["?x"]},
+                                {"predicate": "p", "arguments": ["?y"]},
+                                {"predicate": "q", "arguments": ["?x"]},
                             ],
-                            "conclusion": {"predicate": "z", "arguments": []},
+                            "conclusion": {"predicate": "z", "arguments": ["?x"]},
                         }],
                     }
 
@@ -984,6 +985,9 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 )
                 self.assertEqual(len(artifact[trace_key]), 128)
                 self.assertEqual(artifact[total_key], len(artifact[trace_key]) + artifact[omitted_key])
+                if task_type == "horn_deduction":
+                    self.assertEqual(artifact["metrics"]["rule_match_attempts"], artifact[total_key])
+                    self.assertGreater(artifact[total_key], 128)
                 self.assertGreater(artifact[omitted_key], 0)
 
                 manager = HypothesisManager(TaskRuntime(self.store))
