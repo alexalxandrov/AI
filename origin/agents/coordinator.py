@@ -758,10 +758,7 @@ class AgentCoordinator:
                     task_id, branch_id, "running",
                     reason="Алгоритм выполнил конкретное решение; ожидается независимая проверка полного артефакта.",
                 )
-            elif branch.status not in {"running", "inconclusive"}:
-                raise AgentWorkflowError(
-                    f"Trace branch {branch_id} has an invalid pre-verification status {branch.status}."
-                )
+            # Terminal states are checked against the verifier target after evidence append.
             manager.record_branch_evidence(
                 task_id, branch_id,
                 {
@@ -832,10 +829,7 @@ class AgentCoordinator:
                     task_id, limit_id, "running",
                     reason="Достигнут лимит durable-записей трассы; пропущенные решения не представлены как проверенные.",
                 )
-            elif limit_branch.status not in {"running", "inconclusive"}:
-                raise AgentWorkflowError(
-                    f"Trace-limit branch has an invalid pre-verification status {limit_branch.status}."
-                )
+            # Terminal trace-limit state is checked after the expected verdict is known.
             manager.record_branch_evidence(
                 task_id, limit_id,
                 {

@@ -195,3 +195,6 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 
 - CI #53279448429: новая atomic trace preflight логика компиляционно прошла, но integration tests выявили 13 ошибок running → running из-за устаревающего branch snapshot. Coordinator теперь перечитывает актуальный durable status перед переходом и не повторяет переход для running/inconclusive; неожиданные состояния fail-closed. Изменение ожидает CI.
+
+
+- CI #53279695018: stale status refresh исправил повторный running transition, но ранняя проверка ошибочно отклоняла уже terminal supported branches при обычном replay. Новый follow-up сохраняет refresh и переносит оценку terminal status на существующую проверку после evidence append относительно ожидаемого verifier verdict; status drift остаётся fail-closed.

@@ -167,3 +167,8 @@ CI #53278769778 показал, что fixture с 16 последователь�
 ### Reconciliation stale branch status repair (2027-01-02)
 
 CI #53279448429 выявил running → running при reconciliation Graph/Horn detail branches и cancellation recovery. Причина — локальный snapshot статуса устаревал относительно durable event history. Перед переходом coordinator перечитывает branch record; переводит только open → running, оставляет уже running/inconclusive без повторного перехода, а иные состояния блокирует fail-closed. Применено также к trace-limit branch. Полный CI обязателен.
+
+
+### Terminal branch replay compatibility repair (2027-01-02)
+
+CI #53279695018 показал, что stale-snapshot fix слишком рано отклонял уже supported branches на повторной reconciliation. Поправка: перечитывать persisted state и переходить только open → running; не отклонять terminal states до вычисления expected verifier target. После evidence append прежняя fail-closed проверка продолжает разрешать только совпадающий terminal status и блокировать drift. Повторить полный CI.

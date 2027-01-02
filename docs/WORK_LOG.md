@@ -534,3 +534,10 @@
 - Причина: ветви читались в локальный snapshot, затем другой durable callback/replay path уже переводил запись в running до попытки transition. Coordinator полагался на устаревший объект.
 - Перед переходом теперь перечитывается фактический branch status из SQLite/event history. Переход выполняется только из open; running/inconclusive принимаются как уже начатые; любые другие неожиданные pre-verification statuses fail-closed. Аналогичная защита добавлена для trace-limit branch.
 - Следующий полный CI проверит fault cases; aggregate trace preflight сохраняется.
+
+
+## 2027-01-02 — CI repair: preserve terminal branch replay semantics
+
+- CI #53279695018 завершился failure после предыдущей stale-snapshot правки: повторная reconciliation уже подтверждённых supported/pruned branches была ошибочно остановлена ранней pre-verification status check.
+- Оставлено безопасное перечитывание durable status перед переходом open → running; удалён только преждевременный отказ для terminal states. После append evidence существующая проверка сравнивает текущий terminal status с ожидаемым verdict: совпадающий status идемпотентно принимается, несовпадающий fail-closed. Аналогично для trace-limit branch.
+- Новый полный CI обязателен; предыдущая версия не считается проверенной.
