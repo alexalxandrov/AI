@@ -398,15 +398,23 @@ class TaskRuntimeTests(unittest.TestCase):
     def test_trace_fails_closed_when_provenance_parent_is_missing(self):
         request = task()
         self.runtime.submit_task(request)
+        parent = ProvenanceRecord(
+            subject_type="reasoning_operation",
+            subject_id="operation-parent",
+            origin_type=ProvenanceType.USER_INPUT,
+            source="test",
+            provenance_id="provenance-parent",
+        )
         record = ProvenanceRecord(
             subject_type="reasoning_branch",
             subject_id="branch-missing-parent",
             origin_type=ProvenanceType.DERIVED_VALUE,
             source="test",
             provenance_id="provenance-child",
-            parent_ids=("provenance-parent-missing",),
+            parent_ids=(parent.provenance_id,),
             method="test.missing_parent",
         )
+        self.store.save_provenance(parent)
         self.store.save_provenance(record)
         self.runtime.events.publish(EventRecord(
             component="test",
@@ -415,6 +423,17 @@ class TaskRuntimeTests(unittest.TestCase):
             correlation_id=request.correlation_id,
             provenance_ids=(record.provenance_id,),
         ))
+        # Simulate on-disk corruption: normal writes are protected by FK
+        # constraints, so disable enforcement only around the corrupting DELETE.
+        self.store._connection.execute("PRAGMA foreign_keys = OFF")
+        try:
+            with self.store.transaction():
+                self.store._connection.execute(
+                    "DELETE FROM provenance WHERE provenance_id = ?",
+                    (parent.provenance_id,),
+                )
+        finally:
+            self.store._connection.execute("PRAGMA foreign_keys = ON")
 
         with self.assertRaisesRegex(
             TaskRuntimeConflictError, "lineage references missing parent"
