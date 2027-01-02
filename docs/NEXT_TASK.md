@@ -120,3 +120,7 @@ CI #53208766667 завершился failure из-за тестового JSON e
 3. Добавить process-interruption recovery между завершением executor и verifier, включая restart/replay.
 4. Расширить end-to-end checks failure, operation/input/output budgets, graph expansion и Horn match exhaustion; ни один limit/failure path не должен приводить к supported без независимого passed.
 5. Продолжить STOP/reconciliation fault injection после SQLite restart и закрыть все P0 acceptance criteria только после полного зелёного CI.
+
+### CI failure follow-up — Agent Factory test budget contract (2027-01-02)
+
+CI #53276962879 завершился failure во всех четырёх Python jobs до запуска новых сценариев: integration fixture превышала предельные 65 536 bytes на input/output, зафиксированные AgentFactory spec validator. Исправление: убрать незаконное увеличение тестовых бюджетов и оставить fixture в штатном диапазоне. Production limits не расширяются. Следующий CI должен подтвердить фактический размер graph/Horn outputs и прохождение restart/replay tests.

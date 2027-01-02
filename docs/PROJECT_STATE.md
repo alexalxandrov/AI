@@ -159,3 +159,8 @@ PR #40 добавил append-only evidence для каждой сохранён�
 - Commit `f4013aa2f348e02c0f6445ba9e970ad3a79604eae26caeb967d8a8b32eb03ca9` прошёл CI #53210863601 на Python 3.11–3.14 и все обязательные bootstrap/diagnostics/platform/TUI checks.
 - Следующий commit добавляет defensive byte-budget validation durable Graph/Horn traces, integration coverage для 128-record prefix + inconclusive overflow branch, max_expansions limit test и file-backed SQLite cancellation restart/replay test. Этот commit ещё не подтверждён CI.
 - P0 остаётся открытым: необходимы проверки mid-flight process recovery, failure/operation-budget paths, aggregate byte overflow и полный регрессионный CI.
+
+### P0 trace/replay CI correction (2027-01-02)
+
+- CI #53276962879 выявил только fixture configuration issue в двух подслучаях нового теста: 500000-byte limits против AgentFactory maximum 65536 bytes.
+- Fixture скорректирована; production Agent Factory limits не изменяются. Исправленный commit ожидает полного CI; branch P0 остаётся незавершённым.

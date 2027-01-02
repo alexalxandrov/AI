@@ -947,9 +947,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 verifier_spec = recipe_agent_spec(
                     f"{suffix}-verifier", verifier_capability, task_type, verifier=True,
                 )
-                for spec in (executor_spec, verifier_spec):
-                    spec["budgets"]["max_input_bytes"] = 500_000
-                    spec["budgets"]["max_output_bytes"] = 500_000
+                # Keep the test within the Agent Factory's published 64 KiB per-input/output caps.
                 self.activate(executor_spec)
                 self.activate(verifier_spec)
 

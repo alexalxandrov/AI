@@ -472,3 +472,9 @@
 - Добавлен негативный тест на чрезмерный размер durable trace record; добавлена явная проверка max_expansions в Graph limits.
 - STOP recovery test переведён на file-backed SQLite: после cancellation база закрывается/открывается заново, AgentPlanner восстанавливается, повторный execute возвращает duplicate CANCELLED, evidence IDs и branch statuses не меняются.
 - Реализация и новые тесты этого инкремента ожидают отдельный CI; P0 не закрыт. Следом — aggregate-byte corruption test, mid-flight process interruption/recovery и end-to-end failure/operation-budget cases.
+
+## 2027-01-02 — Исправление тестовой конфигурации P0 trace limits
+
+- CI #53276962879 выявил ошибку новой интеграционной fixture: она выставляла max_input_bytes/max_output_bytes = 500000, что превышает Agent Factory contract limit 65536.
+- Production-код не менялся; fixture приведена к опубликованным лимитам 64 KiB. Оба тестовых сценария (Graph и Horn) должны работать в штатном runtime budget.
+- Следующий CI обязателен; предыдущий run завершился failure на подготовке agent spec, новые trace/restart сценарии не были выполнены. Не считать инкремент проверенным.
