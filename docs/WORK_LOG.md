@@ -707,3 +707,10 @@ CI #53296027205 завершился failure на Python 3.11–3.14 из-за �
 - Добавлен недостающий STOP-wins-before-terminal-success тест с независимым SQLiteStore connection: STOP фиксируется после verifier step completion и до terminal success; ожидается CANCELLED без workflow_completed.
 - Исправлено описание матрицы: теперь все четыре направления success/failure действительно покрыты независимыми соединениями.
 - Production code не менялся. CI обязателен; P0 остаётся открытым.
+
+## 2027-01-02 — STOP during partial Graph/Horn reconciliation (CI pending)
+
+- Добавлен Graph/Horn integration regression: после durable independent verifier verdict первая branch-evidence запись коммитится, затем фиксируется STOP и имитируется потеря процесса до завершения reconciliation.
+- После SQLite close/reopen новые Store/Factory/Planner должны восстановить CANCELLED terminal, завершить reconciliation уже подтверждённого verdict без дублирования evidence, сохранить один executor completion и один verifier verdict, не публиковать workflow_completed.
+- Проверяются точное число evidence/trace records, уникальность evidence IDs, supported/pruned branch mapping, SQLite integrity и foreign keys, а также duplicate terminal replay.
+- Production code и runtime budgets не менялись. Полный CI Python 3.11–3.14 обязателен; P0 остаётся открытым.

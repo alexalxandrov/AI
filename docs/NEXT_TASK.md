@@ -298,3 +298,7 @@ CI #53296027205 завершился failure на Python 3.11–3.14 из-за �
 ### P0 — terminal failure versus concurrent STOP across SQLite connections (2027-01-02)
 
 Добавлен threaded coordinator regression с file-backed SQLite и двумя независимыми SQLiteStore connections. Terminal `agent.workflow_failed` transaction удерживает write lock, пока отдельный поток запрашивает STOP. Ожидается, что terminal failure фиксируется первым, а поздний STOP отклоняется с `terminal_event_type=agent.workflow_failed`; проверяются единственный terminal event, отсутствие STOP event, SQLite integrity и foreign keys. Это симметрично проверке terminal success против позднего STOP и дополняет сценарий STOP, выигрывающего до terminal failure. Production code не менялся; требуется полный CI Python 3.11–3.14.
+
+### STOP during partial Graph/Horn evidence reconciliation (2027-01-02)
+
+Следующий regression проверяет durable STOP после независимого verifier verdict и после commit первой branch-evidence записи, но до завершения reconciliation. Процесс прерывается сразу после фиксации STOP; после SQLite close/reopen новые Store/Factory/Planner должны восстановить тот же workflow как CANCELLED, завершить только уже подтверждённую evidence reconciliation без дубликатов, не запускать повторно executor/verifier и не публиковать workflow_completed. Проверяются все Graph/Horn evidence IDs, branch lifecycle, integrity и foreign keys. Требуется полный CI Python 3.11–3.14.

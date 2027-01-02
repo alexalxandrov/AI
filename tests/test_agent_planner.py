@@ -1761,6 +1761,146 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 self.assertTrue(duplicate.duplicate)
                 self.assertEqual(duplicate.status, AgentWorkflowStatus.SUCCEEDED)
 
+    def test_stop_during_partial_graph_horn_reconciliation_recovers_after_sqlite_restart(self):
+        database_path = self.root / "stop-during-reconciliation.sqlite3"
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+
+        for task_type, inputs, executor_capability, verifier_capability in self.SCENARIOS:
+            if task_type not in {"graph_path", "horn_deduction"}:
+                continue
+            with self.subTest(task_type=task_type):
+                suffix = "stop-reconcile"
+                self.activate(recipe_agent_spec(
+                    f"{task_type}-{suffix}-executor", executor_capability, task_type,
+                ))
+                self.activate(recipe_agent_spec(
+                    f"{task_type}-{suffix}-verifier", verifier_capability, task_type, verifier=True,
+                ))
+                proposal = self.planner.propose({
+                    "request_id": f"stop-reconcile-{task_type}-001",
+                    "task_type": task_type,
+                    "title": f"STOP во время reconciliation: {task_type}",
+                    "inputs": inputs,
+                })
+                self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+                self.planner.approve(proposal.proposal_id, approved_by="local_user")
+                workflow_id = proposal.plan["workflow_id"]
+                original_record = HypothesisManager.record_branch_evidence
+                writes = {"count": 0}
+
+                def stop_after_first_evidence(manager, *args, **kwargs):
+                    result = original_record(manager, *args, **kwargs)
+                    writes["count"] += 1
+                    if writes["count"] == 1:
+                        accepted = self.planner.stop_controller.request_stop(
+                            workflow_id, requested_by="test",
+                            reason="STOP after first durable branch evidence, during reconciliation.",
+                        )
+                        self.assertTrue(accepted.accepted)
+                        raise SystemExit("simulated process loss after STOP during reconciliation")
+                    return result
+
+                with patch.object(
+                    HypothesisManager, "record_branch_evidence", stop_after_first_evidence,
+                ):
+                    with self.assertRaisesRegex(SystemExit, "after STOP during reconciliation"):
+                        self.planner.execute_approved(proposal.proposal_id)
+
+                workflow_events = self.store.list_events(correlation_id=workflow_id)
+                verifier_events = [
+                    event for event in workflow_events
+                    if event.event_type == "agent.workflow_verification_completed"
+                ]
+                self.assertEqual(len(verifier_events), 1)
+                self.assertEqual(sum(
+                    event.event_type == "agent.workflow_stop_requested" for event in workflow_events
+                ), 1)
+                self.assertFalse(any(event.event_type in {
+                    "agent.workflow_completed", "agent.workflow_failed", "agent.workflow_cancelled",
+                } for event in workflow_events))
+                executor_event = next(
+                    event for event in workflow_events
+                    if event.event_type == "agent.workflow_step_completed"
+                    and event.payload.get("role") == "executor"
+                )
+                task_id = executor_event.payload["task_id"]
+                evidence_kind = (
+                    "graph_route_decision" if task_type == "graph_path" else "horn_rule_match"
+                )
+                partial = [
+                    event for event in self.store.list_events(task_id=task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") == evidence_kind
+                ]
+                self.assertEqual(len(partial), 1)
+
+                # Reopen the same durable database. The persisted STOP must win before
+                # workflow success, while reconciliation safely completes verified evidence.
+                self.store.close()
+                self.store = SQLiteStore(database_path)
+                self.factory = AgentFactory(self.root, self.store)
+                self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+                self.assertEqual(self.store.integrity_check(), ("ok",))
+                self.assertEqual(self.store.foreign_key_check(), ())
+                cancelled = self.planner.execute_approved(proposal.proposal_id)
+                self.assertEqual(cancelled.status, AgentWorkflowStatus.CANCELLED)
+
+                workflow_events = self.store.list_events(correlation_id=workflow_id)
+                self.assertEqual(sum(
+                    event.event_type == "agent.workflow_verification_completed"
+                    for event in workflow_events
+                ), 1)
+                self.assertEqual(sum(
+                    event.event_type == "agent.workflow_step_completed"
+                    and event.payload.get("role") == "executor"
+                    for event in workflow_events
+                ), 1)
+                self.assertEqual(sum(
+                    event.event_type == "agent.workflow_cancelled" for event in workflow_events
+                ), 1)
+                self.assertFalse(any(
+                    event.event_type == "agent.workflow_completed" for event in workflow_events
+                ))
+                artifact = executor_event.payload["output"]["result"]
+                trace_key = "route_trace" if task_type == "graph_path" else "rule_match_trace"
+                total_key = (
+                    "route_trace_total_count" if task_type == "graph_path"
+                    else "rule_match_trace_total_count"
+                )
+                trace = artifact[trace_key]
+                evidence = [
+                    event for event in self.store.list_events(task_id=task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") == evidence_kind
+                ]
+                evidence_ids = [event.payload["evidence_id"] for event in evidence]
+                self.assertEqual(len(evidence), artifact[total_key])
+                self.assertEqual(len(evidence), len(trace))
+                self.assertEqual(len(evidence_ids), len(set(evidence_ids)))
+                prefix = "br_graph_" if task_type == "graph_path" else "br_horn_"
+                branches = {
+                    item.branch_id: item.status
+                    for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
+                    if item.branch_id.startswith(prefix) and "_limit_" not in item.branch_id
+                }
+                self.assertEqual(len(branches), len(trace))
+                for item in evidence:
+                    decision = item.payload["evidence"]["decision"]
+                    expected = (
+                        "supported" if decision == "queued" else "pruned"
+                        if task_type == "graph_path"
+                        else "supported" if decision == "matched" else "pruned"
+                    )
+                    self.assertEqual(branches[item.payload["branch_id"]], expected)
+                replay = self.planner.execute_approved(proposal.proposal_id)
+                self.assertTrue(replay.duplicate)
+                self.assertEqual(replay.status, AgentWorkflowStatus.CANCELLED)
+                self.assertEqual(self.store.integrity_check(), ("ok",))
+                self.assertEqual(self.store.foreign_key_check(), ())
+
     def test_stop_after_executor_completion_leaves_graph_and_horn_branches_inconclusive_and_replayable(self):
         database_path = self.root / "stop-replay.sqlite3"
         self.store.close()

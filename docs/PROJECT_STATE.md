@@ -315,3 +315,7 @@ CI #53296027205 завершился failure на Python 3.11–3.14 из-за �
 - Добавлен недостающий STOP-wins-before-terminal-success тест с независимым SQLiteStore connection: STOP фиксируется после verifier step completion и до terminal success; ожидается CANCELLED без workflow_completed.
 - Исправлено описание матрицы: теперь все четыре направления success/failure действительно покрыты независимыми соединениями.
 - Production code не менялся. CI обязателен; P0 остаётся открытым.
+
+## STOP/reconciliation recovery — 2027-01-02
+
+Добавлен отдельный Graph/Horn fault-injection сценарий: STOP фиксируется после первой durable branch-evidence записи, затем моделируется прерывание процесса; после SQLite restart workflow должен восстановиться как CANCELLED с idempotent completion уже подтверждённой evidence reconciliation. Проверка ожидает CI Python 3.11–3.14; P0 остаётся открытым.
