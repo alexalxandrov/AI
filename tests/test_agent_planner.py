@@ -1856,8 +1856,9 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 self.assertEqual(len(partial), artifact[total_key])
                 self.assertEqual(len(partial), len(artifact[trace_key]))
                 # Pending reconciliation already persisted every algorithmic evidence row.
-                # The verifier replay has advanced exactly the first branch lifecycle; the
-                # remaining branches must still be running when the process is interrupted.
+                # Fault injection interrupts immediately after the first evidence append but
+                # before its branch lifecycle transition. Every branch must therefore remain
+                # running; restart must replay the evidence idempotently and finish reconciliation.
                 prefix = "br_graph_" if task_type == "graph_path" else "br_horn_"
                 partial_branches = [
                     item for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
@@ -1867,10 +1868,10 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     item for item in partial_branches
                     if item.status in {"supported", "pruned"}
                 ]
-                self.assertEqual(len(terminal_branches), 1)
+                self.assertEqual(terminal_branches, [])
                 self.assertEqual(
                     sum(item.status == "running" for item in partial_branches),
-                    len(partial_branches) - 1,
+                    len(partial_branches),
                 )
 
                 # Reopen the same durable database. The persisted STOP must win before

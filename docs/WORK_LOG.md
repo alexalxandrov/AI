@@ -2,6 +2,10 @@
 
 Журнал дополняется; старые записи не переписываются.
 
+## 2027-01-02 — Уточнение crash-window Graph/Horn reconciliation
+- CI #53299430753 выявил ошибочное ожидание: evidence append и branch lifecycle transition — два последовательных durable шага. После искусственного прерывания сразу за первым append все ветви должны оставаться `running`.
+- Исправлен regression test: он теперь фиксирует именно этот crash-window и проверяет восстановление после SQLite restart без дублирования evidence. Production code не менялся.
+
 ## 2026-12-31 — Bootstrap и документация v1
 - Создан root main.py с setup, doctor, базовым русским TUI и импортом Markdown Skills.
 - Добавлены конституция, архитектура, требования, security, provenance, reasoning/TUI, action protocol и roadmap.

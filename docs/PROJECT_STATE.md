@@ -327,3 +327,9 @@ CI #53298487235 выявил неверную точку fault injection: coordi
 ### CI repair — distinguish durable algorithmic evidence from partial verdict reconciliation (2027-01-02)
 
 CI #53299061459 подтвердил, что fault injection теперь попадает после durable verifier verdict, но тест ошибочно ожидал одну evidence-запись. Все Graph/Horn evidence rows закономерно сохраняются заранее при executor completion с verdict=pending; независимая проверка затем меняет lifecycle ветвей. Тест теперь проверяет полный неизменный набор evidence/trace rows и ровно одну уже переведённую в supported/pruned ветвь при остальных running. Это фиксирует частичную reconciliation по состояниям ветвей, а не по количеству уже durable algorithmic evidence. Production code не менялся; требуется повторный полный CI Python 3.11–3.14.
+
+## Текущая проверка рабочей ветки (2027-01-02)
+
+- Commit `50c9b745...` / CI #53299430753: все четыре Python matrix завершились failure на одном regression test `test_stop_during_partial_graph_horn_reconciliation_recovers_after_sqlite_restart`; причина — неверное ожидание одного уже terminal branch после fault injection между evidence append и branch status transition.
+- Исправление в следующем commit уточняет ожидаемое состояние crash-window: durable evidence уже записано, все branch lifecycle statuses ещё `running`; SQLite restart должен завершить reconciliation идемпотентно. Production code не менялся.
+- P0 не объявляется завершённым до зелёного CI и выполнения всех acceptance criteria.

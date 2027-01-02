@@ -10,6 +10,11 @@
 
 ### Текущий инкремент
 
+### Последняя проверка STOP/reconciliation
+
+CI #53299430753 выявил ошибочное ожидание теста: `record_branch_evidence` сначала фиксирует durable evidence, а переход ветви в `supported`/`pruned` выполняется следующим вызовом `transition_branch`. Fault injection после первого evidence append, следовательно, корректно оставляет все проверяемые ветви в `running`. Тест скорректирован: он теперь проверяет именно crash-window между durable evidence append и lifecycle transition, затем проверяет идемпотентное восстановление после SQLite restart. Production code не менялся; CI #53299430753 — failure на всех четырёх Python matrix только из-за этого assertion.
+
+
 Рабочая ветка: agent/gpt6/p0-graph-horn-branch-evidence-v1, создана от main выше.
 
 Реализация на commit `4833d606b454c0cecd6293d54eec72f3f732b63aa5388f3a4b1f533dd4f3aa0c` прошла push CI #53202378445 (success): Python 3.11–3.14, unit tests, bootstrap, diagnostics, platform detection и TUI smoke. Дополнительные изменения hardening ниже ожидают отдельного CI run.
