@@ -746,10 +746,21 @@ class AgentCoordinator:
                     parent_provenance_ids=tuple(parents),
                 )
                 branches[branch_id] = branch
+            # The in-memory snapshot can become stale when a durable callback or
+            # replay reconciler has already advanced this branch. Re-read persisted
+            # status immediately before transitioning; never attempt running -> running.
+            branch = next(
+                item for item in manager.list_branches(task_id)
+                if item.branch_id == branch_id
+            )
             if branch.status == "open":
                 branch = manager.transition_branch(
                     task_id, branch_id, "running",
                     reason="Алгоритм выполнил конкретное решение; ожидается независимая проверка полного артефакта.",
+                )
+            elif branch.status not in {"running", "inconclusive"}:
+                raise AgentWorkflowError(
+                    f"Trace branch {branch_id} has an invalid pre-verification status {branch.status}."
                 )
             manager.record_branch_evidence(
                 task_id, branch_id,
@@ -811,10 +822,19 @@ class AgentCoordinator:
                     branch_id=limit_id,
                     parent_provenance_ids=tuple(parents),
                 )
+            # Apply the same stale-snapshot protection to the trace-limit branch.
+            limit_branch = next(
+                item for item in manager.list_branches(task_id)
+                if item.branch_id == limit_id
+            )
             if limit_branch.status == "open":
                 limit_branch = manager.transition_branch(
                     task_id, limit_id, "running",
                     reason="Достигнут лимит durable-записей трассы; пропущенные решения не представлены как проверенные.",
+                )
+            elif limit_branch.status not in {"running", "inconclusive"}:
+                raise AgentWorkflowError(
+                    f"Trace-limit branch has an invalid pre-verification status {limit_branch.status}."
                 )
             manager.record_branch_evidence(
                 task_id, limit_id,

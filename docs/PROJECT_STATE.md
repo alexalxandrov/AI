@@ -192,3 +192,6 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 - CI #53279047360 прошёл на Python 3.11–3.14 вместе с unit tests, bootstrap, diagnostics, platform detection и TUI smoke; Graph/Horn truncation and cancellation replay включены в этот проверенный commit.
 - Следующий hardening preflights the complete durable trace before branch mutations, enforcing <=4 KiB/record, <=64 KiB aggregate and contiguous sequences. Negative corruption test asserts that aggregate overflow creates no partial evidence or status changes. Этот инкремент ещё ожидает CI.
+
+
+- CI #53279448429: новая atomic trace preflight логика компиляционно прошла, но integration tests выявили 13 ошибок running → running из-за устаревающего branch snapshot. Coordinator теперь перечитывает актуальный durable status перед переходом и не повторяет переход для running/inconclusive; неожиданные состояния fail-closed. Изменение ожидает CI.

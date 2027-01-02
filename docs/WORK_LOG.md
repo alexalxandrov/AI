@@ -526,3 +526,11 @@
 - Перенесена полная проверка durable trace в preflight до обращения к HypothesisManager: тип каждой строки, canonical JSON, предел 4 KiB на запись, суммарные 64 KiB и contiguous sequence проверяются для всего массива заранее.
 - Добавлен Graph corruption integration test: 20 записей каждая не превышает 4 KiB, сумма превышает 64 KiB; после fail-closed reconciliation проверяется отсутствие новых evidence IDs и изменения branch statuses.
 - Изменение ожидает полного CI; failure/interruption recovery и remaining budgets остаются открытыми.
+
+
+## 2027-01-02 — CI repair: stale branch snapshots during reconciliation
+
+- CI #53279448429 завершился failure: 493 tests, 13 errors; coordinator пытался выполнить переход running → running на Graph/Horn detail и cancellation branches.
+- Причина: ветви читались в локальный snapshot, затем другой durable callback/replay path уже переводил запись в running до попытки transition. Coordinator полагался на устаревший объект.
+- Перед переходом теперь перечитывается фактический branch status из SQLite/event history. Переход выполняется только из open; running/inconclusive принимаются как уже начатые; любые другие неожиданные pre-verification statuses fail-closed. Аналогичная защита добавлена для trace-limit branch.
+- Следующий полный CI проверит fault cases; aggregate trace preflight сохраняется.

@@ -162,3 +162,8 @@ CI #53278769778 показал, что fixture с 16 последователь�
 ### Atomic trace preflight / aggregate-byte corruption (2027-01-02)
 
 Полный trace теперь валидируется до создания/перехода child branches: row shape, canonical record size <=4 KiB, aggregate <=64 KiB и sequence prefix. Это предотвращает частичные durable mutations, если суммарный размер превышен после нескольких валидных записей. Добавлен negative integration case с 20 individually-valid records, aggregate >64 KiB, и assertions на неизменность evidence IDs/branch statuses. Следом: mid-flight process restart, independent verifier disagreement, workflow failure и operation/match/expansion budget exhaustion.
+
+
+### Reconciliation stale branch status repair (2027-01-02)
+
+CI #53279448429 выявил running → running при reconciliation Graph/Horn detail branches и cancellation recovery. Причина — локальный snapshot статуса устаревал относительно durable event history. Перед переходом coordinator перечитывает branch record; переводит только open → running, оставляет уже running/inconclusive без повторного перехода, а иные состояния блокирует fail-closed. Применено также к trace-limit branch. Полный CI обязателен.
