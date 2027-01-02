@@ -208,3 +208,9 @@ PR #40 добавил append-only evidence для каждой сохранён�
 - Branch agent/gpt6/p0-graph-horn-branch-evidence-v1, commit 33e85347ed899640521edb97f4410d3f02429c282b26089e647eee2d73c1617d прошёл CI #53282019316 на Python 3.11–3.14; Python 3.14 подтвердил 493/493 tests. Все matrix jobs также прошли bootstrap, diagnostics, runtime platform detection и TUI smoke.
 - Исправление hash-corruption regression fixture не меняло production coordinator.
 - Новый test-increment добавляет SystemExit crash injection на executor/verifier handoff и при частичной durable Graph/Horn evidence reconciliation, с несколькими SQLite restarts и replay. Он pending CI; P0 не закрыт.
+
+
+### P0 — coordinator verifier rejection and output-budget failure paths (2027-01-02)
+
+- CI #53282701762 подтвердил process-interruption recovery: Python 3.11–3.14 success; Python 3.14 494/494 tests. New SystemExit crash injection test прошёл для Graph и Horn на executor/verifier handoff и частичной durable evidence записи, с SQLite restart/replay.
+- Следующий pending increment проверяет Graph verifier rejection of hash-consistent forged cost (FAILED workflow, inconclusive branches) и real AgentRuntime output-byte exhaustion before verifier start. P0 не закрыт; необходим следующий полный CI.

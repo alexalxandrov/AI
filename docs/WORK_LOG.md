@@ -566,3 +566,11 @@
 - Между каждой попыткой создаются новые SQLiteStore, AgentFactory и AgentPlanner над одним file-backed DB. После перезапуска выполняются integrity_check и foreign_key_check.
 - Final replay обязан закончить approved workflow, сохранить один executor completion / один verifier completion / один verifier verdict, создать все ожидаемые evidence IDs ровно по одному, сохранить ожидаемые supported/pruned branch statuses и выдержать повторную reconciliation и terminal replay.
 - Изменения пока не проверены CI. Production code и runtime budgets не менялись.
+
+
+## 2027-01-02 — Coordinator failure-path and verifier disagreement tests (CI pending)
+
+- Добавлен workflow-level fault injection для Graph: перед AgentRuntime durable outcome в executor artifact меняется только total_cost; структура и новый output SHA-256 корректны. Независимый graph.verify_shortest_path должен выдать verdict failed. Проверяются terminal workflow FAILED, failed verifier event, inconclusive child branches и отсутствие supported.
+- Добавлен workflow-level AgentRuntime output-budget exhaustion: preflight sample укладывается в 256 bytes, фактический Graph trace-rich output превышает этот предел. Проверяется, что исполнитель завершает шаг FAILED, verifier не стартует и workflow не может получить terminal SUCCEEDED.
+- Input/operation/output policy-level enforcement остаётся в tests/test_agent_factory.py; новый тест добавляет end-to-end проверку actual output budget через coordinator.
+- Новый инкремент ожидает полного CI Python 3.11–3.14.

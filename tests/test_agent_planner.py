@@ -1092,6 +1092,143 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 )
                 self.assertEqual(limit_evidence["omitted_decisions"], artifact[omitted_key])
 
+    def test_independent_graph_verifier_rejection_fails_workflow_without_supporting_branches(self):
+        task_type, inputs, executor_capability, verifier_capability = next(
+            item for item in self.SCENARIOS if item[0] == "graph_path"
+        )
+        executor_id = "graph-disagreement-executor"
+        verifier_id = "graph-disagreement-verifier"
+        self.activate(recipe_agent_spec(executor_id, executor_capability, task_type))
+        self.activate(recipe_agent_spec(verifier_id, verifier_capability, task_type, verifier=True))
+        proposal = self.planner.propose({
+            "request_id": "graph-verifier-disagreement-001",
+            "task_type": task_type,
+            "title": "Независимый отказ на изменённой стоимости маршрута",
+            "inputs": inputs,
+        })
+        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+        self.planner.approve(proposal.proposal_id, approved_by="local_user")
+
+        # Inject a structurally valid but mathematically false executor artifact before
+        # AgentRuntime records it. Its output hash/provenance remain internally consistent.
+        runtime = self.planner.coordinator.runtime
+        original_record = runtime._record_outcome
+
+        def corrupt_executor_output(**kwargs):
+            active_agent_id = kwargs["active"]["artifact"]["spec"]["agent_id"]
+            output = kwargs.get("output")
+            if (
+                active_agent_id == executor_id
+                and kwargs["status"].value == "succeeded"
+                and isinstance(output, dict)
+            ):
+                corrupted = dict(output)
+                artifact = dict(corrupted["result"])
+                self.assertIsInstance(artifact.get("total_cost"), int)
+                artifact["total_cost"] += 1
+                corrupted["result"] = artifact
+                kwargs["output"] = corrupted
+            return original_record(**kwargs)
+
+        with patch.object(runtime, "_record_outcome", side_effect=corrupt_executor_output):
+            result = self.planner.execute_approved(proposal.proposal_id)
+
+        self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+        self.assertIn("Independent verification verdict: failed", result.error or "")
+        workflow_id = proposal.plan["workflow_id"]
+        events = self.store.list_events(correlation_id=workflow_id)
+        failed_verdicts = [
+            event for event in events
+            if event.event_type == "agent.workflow_verification_failed"
+        ]
+        self.assertEqual(len(failed_verdicts), 1)
+        self.assertEqual(failed_verdicts[0].payload["verdict"], "failed")
+        executor_event = next(
+            event for event in events
+            if event.event_type == "agent.workflow_step_completed"
+            and event.payload.get("role") == "executor"
+        )
+        self.assertEqual(
+            failed_verdicts[0].payload["checked_output_sha256"],
+            executor_event.payload["output_sha256"],
+        )
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_completed" for event in events
+        ))
+        self.assertTrue(any(
+            event.event_type == "agent.workflow_failed" for event in events
+        ))
+
+        task_id = executor_event.payload["task_id"]
+        branches = [
+            item for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
+            if item.branch_id.startswith("br_graph_")
+        ]
+        self.assertTrue(branches)
+        self.assertEqual({item.status for item in branches}, {"inconclusive"})
+        evidence_ids = [
+            event.payload["evidence_id"] for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == "graph_route_decision"
+        ]
+        self.assertTrue(evidence_ids)
+        self.assertEqual(len(evidence_ids), len(set(evidence_ids)))
+
+    def test_executor_output_budget_exhaustion_fails_workflow_before_verifier(self):
+        task_type, inputs, executor_capability, verifier_capability = next(
+            item for item in self.SCENARIOS if item[0] == "graph_path"
+        )
+        executor_spec = recipe_agent_spec(
+            "graph-output-budget-executor", executor_capability, task_type,
+        )
+        # The small preflight sample fits; the real bounded trace-rich output does not.
+        executor_spec["budgets"]["max_output_bytes"] = 256
+        self.activate(executor_spec)
+        self.activate(recipe_agent_spec(
+            "graph-output-budget-verifier", verifier_capability, task_type, verifier=True,
+        ))
+        proposal = self.planner.propose({
+            "request_id": "graph-output-budget-exhausted-001",
+            "task_type": task_type,
+            "title": "Отказ при исчерпании output budget",
+            "inputs": inputs,
+        })
+        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+        self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        result = self.planner.execute_approved(proposal.proposal_id)
+        self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+        self.assertTrue(result.steps)
+        executor_failure = result.steps[-1]
+        self.assertEqual(executor_failure.step_id, "reason")
+        self.assertEqual(executor_failure.status, "failed")
+        self.assertIn("max_output_bytes", executor_failure.error or "")
+
+        events = self.store.list_events(correlation_id=proposal.plan["workflow_id"])
+        self.assertTrue(any(
+            event.event_type == "agent.workflow_step_failed"
+            and event.payload.get("step_id") == "reason"
+            for event in events
+        ))
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_step_started"
+            and event.payload.get("role") == "verifier"
+            for event in events
+        ))
+        self.assertFalse(any(
+            event.event_type in {
+                "agent.workflow_verification_completed",
+                "agent.workflow_verification_failed",
+                "agent.workflow_verification_inconclusive",
+            }
+            for event in events
+        ))
+        self.assertTrue(any(
+            event.event_type == "agent.workflow_failed" for event in events
+        ))
+        self.assertFalse(any(
+            event.event_type == "agent.workflow_completed" for event in events
+        ))
+
     def test_process_crash_at_graph_horn_handoffs_and_partial_evidence_recovers_after_sqlite_restart(self):
         database_path = self.root / "process-interruption-recovery.sqlite3"
         self.store.close()

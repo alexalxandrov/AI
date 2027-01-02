@@ -196,3 +196,14 @@ CI #53282019316 подтвердил commit 33e85347: Python 3.11–3.14 — suc
 - повторная reconciliation и terminal replay должны сохранять неизменные branch statuses и integrity/foreign-key checks.
 
 Этот новый test ещё не запускался в CI. Следующий шаг — проверить его полным matrix; P0 остаётся открытым до CI и оставшихся verifier-disagreement/budget/failure acceptance cases.
+
+
+### Сквозная проверка verifier rejection и workflow output budget (2027-01-02)
+
+После CI #53282701762 commit ec18eea45175566e92b4856daf71eea78c42f1206222975e99a20c76ca14f68d подтверждён на Python 3.11–3.14; Python 3.14: 494/494 tests, все bootstrap/diagnostics/platform/TUI smoke checks пройдены.
+
+Следующий тестовый инкремент закрывает два coordinator-level failure path:
+- Graph executor выдаёт structurally-valid артефакт с намеренно изменённой total_cost; собственный output hash и provenance согласованы, но отдельный Graph verifier должен записать verdict failed, workflow обязан завершиться FAILED, все algorithmic child branches — inconclusive, ни одна — supported.
+- AgentRuntime достигает output byte budget на реальном trace-rich Graph result; workflow обязан перейти FAILED до запуска verifier и без verification-completed/branch-supported событий.
+
+Input/operation budgets дополнительно остаются покрыты direct AgentFactory contract tests; этот инкремент проверяет выходной лимит именно через AgentCoordinator/AgentRuntime. Изменения ожидают CI.
