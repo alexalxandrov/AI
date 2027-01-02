@@ -333,3 +333,10 @@ CI #53299061459 подтвердил, что fault injection теперь поп
 - Commit `50c9b745...` / CI #53299430753: все четыре Python matrix завершились failure на одном regression test `test_stop_during_partial_graph_horn_reconciliation_recovers_after_sqlite_restart`; причина — неверное ожидание одного уже terminal branch после fault injection между evidence append и branch status transition.
 - Исправление в следующем commit уточняет ожидаемое состояние crash-window: durable evidence уже записано, все branch lifecycle statuses ещё `running`; SQLite restart должен завершить reconciliation идемпотентно. Production code не менялся.
 - P0 не объявляется завершённым до зелёного CI и выполнения всех acceptance criteria.
+
+## Подтверждение CI и текущий increment (2027-01-02)
+
+- CI #53300034676 / commit `5fc7cdb0...` завершился success на Python 3.11–3.14; все unit, bootstrap, diagnostics, platform detection и TUI smoke jobs прошли.
+- STOP во время частичной Graph/Horn reconciliation после исправления crash-window проверен зелёным CI.
+- Следующий test-only increment проверяет end-to-end fail-closed поведение при исчерпании Graph expansion и Horn match budgets: workflow FAILED, verifier не запускается.
+- P0 остаётся открытым до полного покрытия acceptance criteria и зелёного CI каждого increment.

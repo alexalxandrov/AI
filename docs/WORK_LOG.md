@@ -2,6 +2,12 @@
 
 Журнал дополняется; старые записи не переписываются.
 
+## 2027-01-02 — End-to-end algorithm budget exhaustion
+- Добавлен integration test для реального Graph executor с `max_expansions=1` и Horn executor с `max_rule_matches=1` через audited capability path.
+- Проверяется durable workflow FAILED, ровно один terminal failure, один executor failure и отсутствие verifier dispatch/verdict/completion.
+- Лимиты задаются только fault-injection wrapper внутри теста; production defaults, input/output contracts и budgets не изменяются.
+- Требуется полный CI Python 3.11–3.14.
+
 ## 2027-01-02 — Уточнение crash-window Graph/Horn reconciliation
 - CI #53299430753 выявил ошибочное ожидание: evidence append и branch lifecycle transition — два последовательных durable шага. После искусственного прерывания сразу за первым append все ветви должны оставаться `running`.
 - Исправлен regression test: он теперь фиксирует именно этот crash-window и проверяет восстановление после SQLite restart без дублирования evidence. Production code не менялся.

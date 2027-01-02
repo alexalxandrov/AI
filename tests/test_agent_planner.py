@@ -2173,6 +2173,70 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         self.assertIsNone(proposal.plan)
 
 
+    def test_graph_expansion_and_horn_match_budget_exhaustion_fail_closed_before_verifier(self):
+        from origin.math.deduction import DeductionLimits
+        from origin.math.graph import GraphSearchLimits
+        import origin.core.reasoning as reasoning
+
+        for task_type in ("graph_path", "horn_deduction"):
+            with self.subTest(task_type=task_type):
+                scenario = next(item for item in self.SCENARIOS if item[0] == task_type)
+                _, inputs, executor_capability, verifier_capability = scenario
+                executor_id = f"{task_type}-budget-executor"
+                verifier_id = f"{task_type}-budget-verifier"
+                self.activate(recipe_agent_spec(executor_id, executor_capability, task_type))
+                self.activate(recipe_agent_spec(verifier_id, verifier_capability, task_type, verifier=True))
+                proposal = self.planner.propose({
+                    "request_id": f"{task_type}-algorithm-budget-001",
+                    "task_type": task_type,
+                    "title": f"Проверка исчерпания лимита: {task_type}",
+                    "inputs": inputs,
+                })
+                self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+                self.planner.approve(proposal.proposal_id, approved_by="local_user")
+                workflow_id = proposal.plan["workflow_id"]
+
+                if task_type == "graph_path":
+                    original = reasoning.search_path_audited
+                    def exhaust_graph(*args, **kwargs):
+                        kwargs["limits"] = GraphSearchLimits(max_expansions=1)
+                        return original(*args, **kwargs)
+                    patcher = patch.object(reasoning, "search_path_audited", side_effect=exhaust_graph)
+                    expected_error = "node expansions exceed limit 1"
+                else:
+                    original = reasoning.deduce_audited
+                    def exhaust_horn(*args, **kwargs):
+                        kwargs["limits"] = DeductionLimits(max_rule_matches=1)
+                        return original(*args, **kwargs)
+                    patcher = patch.object(reasoning, "deduce_audited", side_effect=exhaust_horn)
+                    expected_error = "rule match attempts exceed limit 1"
+
+                with patcher:
+                    result = self.planner.execute_approved(proposal.proposal_id)
+
+                self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+                self.assertIn(expected_error, result.error or "")
+                events = self.store.list_events(correlation_id=workflow_id)
+                self.assertEqual(sum(event.event_type == "agent.workflow_failed" for event in events), 1)
+                self.assertFalse(any(event.event_type in {
+                    "agent.workflow_verification_completed",
+                    "agent.workflow_verification_failed",
+                    "agent.workflow_verification_inconclusive",
+                } for event in events))
+                self.assertFalse(any(
+                    event.event_type == "agent.workflow_step_started"
+                    and event.payload.get("role") == "verifier"
+                    for event in events
+                ))
+                executor_failures = [
+                    event for event in events
+                    if event.event_type == "agent.execution_failed"
+                    and event.payload.get("agent_id") == executor_id
+                ]
+                self.assertEqual(len(executor_failures), 1)
+                self.assertFalse(any(event.event_type == "agent.workflow_completed" for event in events))
+
+
 
 if __name__ == "__main__":
     unittest.main()

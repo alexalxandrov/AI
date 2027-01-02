@@ -10,6 +10,12 @@
 
 ### Текущий инкремент
 
+### Последний подтверждённый CI и следующий P0 increment (2027-01-02)
+
+CI #53300034676 для commit `5fc7cdb0bd933fc95472d001fad0cca1a93b4635debc9d1ca3c1fa1a976a88d5` завершился success: Python 3.11, 3.12, 3.13 и 3.14; unit tests, bootstrap, diagnostics, runtime platform detection и TUI smoke test — все зелёные. Исправленный STOP/reconciliation crash-window подтверждён.
+
+Следующий increment добавляет coordinator-level end-to-end проверки исчерпания алгоритмических бюджетов: Graph `max_expansions` и Horn `max_rule_matches`. При достижении лимита executor обязан завершиться failed, workflow — durable FAILED, verifier не должен запускаться, ни один неподтверждённый результат не может стать supported. Лимиты инжектируются только в тестах через реальные audited search/deduction вызовы; production defaults и контракты не расширяются. Требуется полный CI Python 3.11–3.14.
+
 ### Последняя проверка STOP/reconciliation
 
 CI #53299430753 выявил ошибочное ожидание теста: `record_branch_evidence` сначала фиксирует durable evidence, а переход ветви в `supported`/`pruned` выполняется следующим вызовом `transition_branch`. Fault injection после первого evidence append, следовательно, корректно оставляет все проверяемые ветви в `running`. Тест скорректирован: он теперь проверяет именно crash-window между durable evidence append и lifecycle transition, затем проверяет идемпотентное восстановление после SQLite restart. Production code не менялся; CI #53299430753 — failure на всех четырёх Python matrix только из-за этого assertion.
