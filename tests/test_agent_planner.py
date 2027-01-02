@@ -988,6 +988,8 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 trace = []
                 for sequence in range(1, record_count + 1):
                     record = dict(original_trace[0])
+                    # Artifact records are immutable and may contain nested mappingproxy values.
+                    record["bindings_after"] = dict(record["bindings_after"])
                     record["sequence"] = sequence
                     record["reason"] = "x" * (5000 if corruption == "record" else 3300)
                     encoded = json.dumps(
