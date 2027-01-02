@@ -365,9 +365,16 @@ class HypothesisManager:
 
     def list_branches(self, task_id: str) -> tuple[BranchRecord, ...]:
         task_id = _identifier(task_id, "task_id")
-        hypotheses = {item.hypothesis_id: item for item in self.list_hypotheses(task_id)}
+        self.list_hypotheses(task_id)  # Validate the complete hypothesis history first.
+        hypothesis_status: dict[str, str] = {}
         state: dict[str, dict[str, Any]] = {}
         for event in self.store.list_events(task_id=task_id):
+            if event.event_type == "reasoning.hypothesis_created":
+                hypothesis_status[event.payload["hypothesis_id"]] = "proposed"
+                continue
+            if event.event_type == "reasoning.hypothesis_status_changed":
+                hypothesis_status[event.payload["hypothesis_id"]] = event.payload["status"]
+                continue
             if event.event_type not in {
                 "reasoning.branch_created",
                 "reasoning.branch_status_changed",
@@ -407,8 +414,8 @@ class HypothesisManager:
                 if identifier in state:
                     raise HypothesisError("duplicate branch creation event.")
                 hypothesis_id = _identifier(payload.get("hypothesis_id"), "hypothesis_id")
-                hypothesis = hypotheses.get(hypothesis_id)
-                if hypothesis is None or hypothesis.status in {"rejected", "superseded"}:
+                hypothesis_status_at_creation = hypothesis_status.get(hypothesis_id)
+                if hypothesis_status_at_creation in {None, "rejected", "superseded"}:
                     raise HypothesisError("branch creation references an unavailable hypothesis.")
                 title = _required_text(payload.get("title"), "title", 160)
                 condition = _required_text(payload.get("condition"), "condition")
