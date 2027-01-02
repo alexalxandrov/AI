@@ -684,3 +684,8 @@ CI follow-up (2027-01-02): первый прогон нового теста в�
 - Проверяются terminal event cardinality, SQLite integrity и foreign keys.
 - Вместе с STOP-before-terminal test и concurrent duplicate STOP test покрыты обе стороны commit ordering и конкурентная идемпотентность.
 - Production code не менялся; полный CI Python 3.11–3.14 обязателен.
+
+
+### CI repair — shared approved-workflow fixture for cross-connection STOP race (2027-01-02)
+
+CI #53296027205 завершился failure на Python 3.11–3.14 из-за ошибки тестовой организации: новый cross-connection test вызывал `self._prepared()` из `StopControllerTests`, хотя fixture method находился в другом TestCase. Подготовка approved workflow вынесена в общий module-level helper и используется обоими test classes. Сценарий гонки, assertions и production code не менялись. Требуется повторный полный CI Python 3.11–3.14; P0 остаётся открытым.

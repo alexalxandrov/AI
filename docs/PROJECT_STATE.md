@@ -292,3 +292,8 @@ CI #53293107089 выявил, что execution-failure test закрывал `:m
 ## 2027-01-02 — STOP versus terminal commit across SQLite connections
 
 Добавлен реальный threaded coordinator test: пока workflow удерживает write transaction перед `agent.workflow_completed`, отдельное SQLite-соединение пытается записать STOP. SQLite сериализует commit: terminal success выигрывает, STOP отклоняется с terminal_event_type. Проверяются отсутствие STOP event, единственный terminal event и SQLite integrity/foreign keys. Это дополняет STOP-before-terminal deterministic ordering test и конкурентную идемпотентность запросов STOP. Production code не менялся; полный CI Python 3.11–3.14 обязателен.
+
+
+### CI repair — shared approved-workflow fixture for cross-connection STOP race (2027-01-02)
+
+CI #53296027205 завершился failure на Python 3.11–3.14 из-за ошибки тестовой организации: новый cross-connection test вызывал `self._prepared()` из `StopControllerTests`, хотя fixture method находился в другом TestCase. Подготовка approved workflow вынесена в общий module-level helper и используется обоими test classes. Сценарий гонки, assertions и production code не менялись. Требуется повторный полный CI Python 3.11–3.14; P0 остаётся открытым.

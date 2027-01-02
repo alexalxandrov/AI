@@ -284,3 +284,8 @@ CI follow-up (2027-01-02): первый прогон нового теста в�
 ### P0 — STOP versus terminal success across independent SQLite connections (2027-01-02)
 
 Добавлен конкурентный coordinator regression: terminal success transaction удерживает SQLite write lock, пока второй поток через отдельный SQLiteStore connection запрашивает STOP. После освобождения terminal transaction фиксирует `agent.workflow_completed`; ожидается, что STOP дождётся сериализации и будет отклонён как поздний с `terminal_event_type=agent.workflow_completed`. Проверяются единственный terminal event, отсутствие durable STOP event, SQLite integrity и foreign keys. В сочетании с тестом STOP-before-terminal и concurrent duplicate STOP это проверяет обе стороны commit ordering на независимых connections. Production code не менялся; требуется полный CI Python 3.11–3.14.
+
+
+### CI repair — shared approved-workflow fixture for cross-connection STOP race (2027-01-02)
+
+CI #53296027205 завершился failure на Python 3.11–3.14 из-за ошибки тестовой организации: новый cross-connection test вызывал `self._prepared()` из `StopControllerTests`, хотя fixture method находился в другом TestCase. Подготовка approved workflow вынесена в общий module-level helper и используется обоими test classes. Сценарий гонки, assertions и production code не менялись. Требуется повторный полный CI Python 3.11–3.14; P0 остаётся открытым.

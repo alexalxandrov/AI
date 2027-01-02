@@ -48,6 +48,15 @@ def math_request(request_id: str) -> dict:
     }
 
 
+def _prepared_agent_workflow(test_case, temporary, store, request_id):
+    root = Path(temporary)
+    factory, planner = activate_reference_agents(root, store)
+    proposal = planner.propose(math_request(request_id))
+    test_case.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+    planner.approve(proposal.proposal_id, approved_by="test")
+    return planner, proposal
+
+
 class CancellationTokenTests(unittest.TestCase):
     def test_token_is_thread_safe_and_checker_failure_fails_closed(self):
         token = CancellationToken()
@@ -69,8 +78,8 @@ class StopControllerTests(unittest.TestCase):
             store = SQLiteStore(database_path)
             stop_store = None
             try:
-                planner, proposal = self._prepared(
-                    temporary, store, "workflow-terminal-stop-cross-connection",
+                planner, proposal = _prepared_agent_workflow(
+                    self, temporary, store, "workflow-terminal-stop-cross-connection",
                 )
                 workflow_id = proposal.plan["workflow_id"]
                 stop_store = SQLiteStore(database_path)
@@ -279,12 +288,7 @@ class ReasoningCancellationTests(unittest.TestCase):
 
 class AgentWorkflowStopTests(unittest.TestCase):
     def _prepared(self, temporary, store, request_id):
-        root = Path(temporary)
-        factory, planner = activate_reference_agents(root, store)
-        proposal = planner.propose(math_request(request_id))
-        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
-        planner.approve(proposal.proposal_id, approved_by="test")
-        return planner, proposal
+        return _prepared_agent_workflow(self, temporary, store, request_id)
 
     def test_external_stop_before_workflow_start_prevents_all_agent_steps(self):
         with tempfile.TemporaryDirectory() as temporary, SQLiteStore(":memory:") as store:
