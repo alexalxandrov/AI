@@ -643,6 +643,13 @@ class AgentCoordinator:
             sequence = record.get("sequence")
             if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence != index:
                 raise AgentWorkflowError(f"{family} trace sequence is not a contiguous prefix; workflow stopped fail-closed.")
+            # Validate every row's semantic discriminator before the first durable
+            # branch/evidence write. This also protects the pending-verdict path,
+            # where no verifier replay preflight has run yet.
+            if family == "graph" and record.get("decision") not in {"queued", "pruned", "stale"}:
+                raise AgentWorkflowError("Unknown graph route decision; workflow stopped fail-closed.")
+            if family == "horn" and not isinstance(record.get("matched"), bool):
+                raise AgentWorkflowError("Horn trace matched flag is malformed; workflow stopped fail-closed.")
             validated_rows.append(record)
         rows = validated_rows
 

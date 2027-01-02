@@ -983,6 +983,67 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
             evidence_before,
         )
 
+    def test_pending_graph_trace_validates_all_rows_before_branch_evidence_writes(self):
+        workflow_id, task_id = self._run_algorithmic_recipe(
+            "graph_path", "pending-malformed-late-row",
+        )
+        executor_event = next(
+            event for event in self.store.list_events(correlation_id=workflow_id)
+            if event.event_type == "agent.workflow_step_completed"
+            and event.payload.get("role") == "executor"
+        )
+        output = dict(executor_event.payload["output"])
+        artifact = dict(output["result"])
+        original = dict(artifact["route_trace"][0])
+        first = dict(original)
+        first["sequence"] = 1
+        first["reason"] = "late-row-preflight-regression"
+        second = dict(original)
+        second["sequence"] = 2
+        second["decision"] = "invalid-late-decision"
+        artifact["route_trace"] = [first, second]
+        artifact["route_trace_total_count"] = 2
+        artifact["route_trace_omitted_count"] = 0
+        output["result"] = artifact
+        payload = dict(executor_event.payload)
+        payload["output"] = output
+        payload["output_sha256"] = _digest(output)
+        self._replace_event_payload(self.store, executor_event, payload)
+        refreshed_event = next(
+            event for event in self.store.list_events(correlation_id=workflow_id)
+            if event.event_id == executor_event.event_id
+        )
+
+        evidence_before = tuple(sorted(
+            event.payload["evidence_id"]
+            for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == "graph_route_decision"
+        ))
+        branches_before = tuple(sorted(
+            (item.branch_id, item.status)
+            for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
+            if item.branch_id.startswith("br_graph_")
+        ))
+        with self.assertRaisesRegex(AgentWorkflowError, "Unknown graph route decision"):
+            self.planner.coordinator._sync_nontruth_table_branches(
+                workflow_id, "reason", task_id, refreshed_event, artifact,
+                verdict="pending", on_event=None,
+            )
+        evidence_after = tuple(sorted(
+            event.payload["evidence_id"]
+            for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == "graph_route_decision"
+        ))
+        branches_after = tuple(sorted(
+            (item.branch_id, item.status)
+            for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
+            if item.branch_id.startswith("br_graph_")
+        ))
+        self.assertEqual(evidence_after, evidence_before)
+        self.assertEqual(branches_after, branches_before)
+
     def test_algorithmic_reconciliation_rejects_artifact_hash_and_malformed_trace(self):
         cases = (
             ("graph_path", "route_trace", "hash"),
