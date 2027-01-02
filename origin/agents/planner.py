@@ -294,6 +294,14 @@ class AgentPlanner:
         self.task_runtime.save_task_graph(graph)
 
     def _sync_task_node_status(self, proposal_id: str, source_event: EventRecord) -> None:
+        if source_event.event_type.startswith("agent.workflow_"):
+            task_id = _stable_id("planner_task", proposal_id)
+            try:
+                self.task_runtime.link_workflow_event(task_id, source_event)
+            except TaskRuntimeError as exc:
+                raise AgentPlannerError(
+                    f"Cannot link coordinator event {source_event.event_id!r} to task trace: {exc}"
+                ) from exc
         status_by_event = {
             "agent.workflow_step_started": TaskNodeStatus.RUNNING,
             "agent.workflow_step_completed": TaskNodeStatus.SUCCEEDED,
@@ -332,7 +340,7 @@ class AgentPlanner:
             return
         workflow_id = proposal.plan["workflow_id"]
         for event in self.store.list_events(correlation_id=workflow_id):
-            if event.event_type.startswith("agent.workflow_step_"):
+            if event.event_type.startswith("agent.workflow_"):
                 self._sync_task_node_status(proposal_id, event)
 
     def _transition_task_runtime(

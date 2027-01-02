@@ -16,6 +16,7 @@ from typing import Any, Iterable, TextIO
 _EVENT_LABELS = {
     "task.received": "ЗАДАЧА",
     "task.graph_created": "ГРАФ",
+    "task.workflow_event_linked": "СОБЫТИЕ АГЕНТА",
     "task.status_changed": "СТАТУС",
     "reasoning.operation_started": "ЗАПУСК",
     "reasoning.operation_failed": "ОШИБКА",
@@ -204,6 +205,9 @@ def format_event(sequence: int, event: Any, *, width: int = 180) -> str:
     plan_hash = payload.get("plan_sha256")
     if plan_hash and event.event_type.startswith("agent.plan_"):
         parts.append(f"plan_sha256={_short_hash(plan_hash)}")
+    source_event_type = payload.get("source_event_type")
+    if source_event_type:
+        parts.append(f"источник={_clean(source_event_type)}")
     workflow_id = payload.get("workflow_id")
     step_id = payload.get("step_id")
     if workflow_id:

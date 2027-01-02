@@ -316,6 +316,17 @@ class AgentPlannerTests(unittest.TestCase):
         }
         self.assertEqual(projected, {"compute": "succeeded", "verify": "succeeded"})
 
+        linked_events = [
+            event for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "task.workflow_event_linked"
+        ]
+        linked_types = {event.payload["source_event_type"] for event in linked_events}
+        self.assertIn("agent.workflow_step_started", linked_types)
+        self.assertIn("agent.workflow_step_completed", linked_types)
+        self.assertIn("agent.workflow_verification_completed", linked_types)
+        self.assertTrue(all(event.payload.get("source_event_id") for event in linked_events))
+        linked_ids_before_replay = tuple(event.event_id for event in linked_events)
+
         status_events = [
             event for event in self.store.list_events(correlation_id=proposal.proposal_id)
             if event.event_type == "task.status_changed"
@@ -327,6 +338,11 @@ class AgentPlannerTests(unittest.TestCase):
         replay = self.planner.execute_approved(proposal.proposal_id)
         self.assertEqual(replay.status, AgentWorkflowStatus.SUCCEEDED)
         self.assertEqual(runtime.get_task(task_id).status.value, "succeeded")
+        linked_ids_after_replay = tuple(
+            event.event_id for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "task.workflow_event_linked"
+        )
+        self.assertEqual(linked_ids_after_replay, linked_ids_before_replay)
         self.assertEqual(
             len([
                 event for event in self.store.list_events(correlation_id=proposal.proposal_id)

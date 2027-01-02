@@ -406,6 +406,69 @@ class TaskRuntime:
             ),
         )
 
+    def link_workflow_event(self, task_id: str, source_event: EventRecord) -> bool:
+        """Link a durable coordinator event into the task's unified event stream.
+
+        Only bounded identifying/status fields are copied; executor outputs and
+        arbitrary nested payloads remain in their original workflow event.
+        Replaying the same source event is idempotent and conflicting replay fails closed.
+        """
+        if not isinstance(source_event, EventRecord):
+            raise TypeError("source_event must be an EventRecord.")
+        if not source_event.event_type.startswith("agent.workflow_"):
+            raise ValueError("Only AgentCoordinator workflow events can be linked.")
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("task_id must be a non-empty string.")
+
+        source_payload = source_event.payload
+        payload = {
+            "source_event_id": source_event.event_id,
+            "source_event_type": source_event.event_type,
+            "source_component": source_event.component,
+            "workflow_id": source_event.correlation_id,
+        }
+        for key in (
+            "plan_sha256", "step_id", "agent_id", "agent_version", "candidate_id",
+            "role", "status", "error", "reason", "execution_id", "target_step_id",
+            "verdict", "verification_status", "output_sha256", "requested_by",
+            "verifier_agent_id", "target_execution_id", "independent",
+        ):
+            value = source_payload.get(key)
+            if isinstance(value, (str, bool, int)) and (not isinstance(value, str) or len(value) <= 1000):
+                payload[key] = value
+
+        event_id = _stable_id(
+            "task-workflow-event", f"{task_id}:{source_event.event_id}",
+        )
+        with self.store.transaction():
+            task = self.store.get_task(task_id)
+            if task is None:
+                raise TaskNotFoundError(f"Task {task_id!r} does not exist.")
+            existing = next(
+                (item for item in self.store.list_events(task_id=task_id)
+                 if item.event_id == event_id),
+                None,
+            )
+            if existing is not None:
+                if existing.event_type != "task.workflow_event_linked" or dict(existing.payload) != payload:
+                    raise TaskRuntimeConflictError(
+                        "A workflow-event link replay conflicts with its durable source event."
+                    )
+                return False
+            linked = EventRecord(
+                component="task_runtime",
+                event_type="task.workflow_event_linked",
+                event_id=event_id,
+                occurred_at=source_event.occurred_at,
+                task_id=task.task_id,
+                correlation_id=task.correlation_id,
+                message=source_event.message,
+                payload=payload,
+                provenance_ids=source_event.provenance_ids,
+            )
+            self.events.publish(linked)
+        return True
+
     def record_node_status(
         self,
         task_id: str,

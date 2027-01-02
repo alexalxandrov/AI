@@ -290,6 +290,47 @@ class TaskRuntimeTests(unittest.TestCase):
             "queued",
         )
 
+    def test_workflow_event_links_are_idempotent_and_task_scoped(self):
+        from origin.core.models import EventRecord
+
+        request = task()
+        self.runtime.submit_task(request)
+        source = EventRecord(
+            component="agent_coordinator",
+            event_type="agent.workflow_verification_completed",
+            correlation_id="workflow-1",
+            message="Независимая проверка пройдена.",
+            payload={
+                "workflow_id": "workflow-1",
+                "target_step_id": "compute",
+                "verdict": "passed",
+                "verification_status": "passed",
+                "output": {"must_not_be_copied": "large or sensitive"},
+            },
+        )
+
+        self.assertTrue(self.runtime.link_workflow_event(request.task_id, source))
+        self.assertFalse(self.runtime.link_workflow_event(request.task_id, source))
+        linked = [
+            item.event for item in self.runtime.get_trace(request.task_id).events
+            if item.event.event_type == "task.workflow_event_linked"
+        ]
+        self.assertEqual(len(linked), 1)
+        self.assertEqual(linked[0].payload["source_event_id"], source.event_id)
+        self.assertEqual(linked[0].payload["source_event_type"], source.event_type)
+        self.assertEqual(linked[0].payload["verdict"], "passed")
+        self.assertNotIn("output", linked[0].payload)
+
+        conflicting = EventRecord(
+            component="agent_coordinator",
+            event_type=source.event_type,
+            event_id=source.event_id,
+            correlation_id=source.correlation_id,
+            payload={"verdict": "failed"},
+        )
+        with self.assertRaises(TaskRuntimeConflictError):
+            self.runtime.link_workflow_event(request.task_id, conflicting)
+
     def test_repeating_same_graph_does_not_duplicate_event_or_graph(self):
         request = task()
         self.runtime.submit_task(request)
