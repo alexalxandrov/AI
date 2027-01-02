@@ -14,9 +14,13 @@ from uuid import NAMESPACE_URL, uuid5
 
 from ..core.cancellation import CancellationToken, StopController
 from ..core.events import DurableEventBus
-from ..core.models import EventRecord, ProvenanceRecord, ProvenanceType
+from ..core.models import (
+    EventRecord, ProvenanceRecord, ProvenanceType,
+    TaskEnvelope, TaskGraph, TaskNode, TaskStatus,
+)
 from ..core.reasoning import StreamEvent
 from ..core.storage import SQLiteStore
+from ..core.task_runtime import TaskRuntime, TaskRuntimeError
 from .coordinator import AgentCoordinator, AgentWorkflowResult, AgentWorkflowStatus
 from .factory import AgentFactory, AgentFactoryError, CandidateStatus
 from .recipes import (
@@ -210,7 +214,90 @@ class AgentPlanner:
         self.coordinator = coordinator or AgentCoordinator(root, store, factory=self.factory)
         self.events = DurableEventBus(store)
         self.stop_controller = StopController(store)
+        self.task_runtime = TaskRuntime(store)
         self._lock = RLock()
+
+    def _ensure_task_runtime_task(
+        self, request: Mapping[str, Any], proposal_id: str,
+    ) -> TaskEnvelope:
+        task_id = _stable_id("planner_task", proposal_id)
+        existing = self.task_runtime.get_task(task_id)
+        task = TaskEnvelope(
+            source_text=_canonical(request),
+            request_source="user",
+            task_type=request["task_type"],
+            goal=request["title"],
+            task_id=task_id,
+            correlation_id=proposal_id,
+            inputs=request["inputs"],
+            acceptance_criteria=(
+                "Исполнение возможно только после явного одобрения плана.",
+                "Результат должен пройти независимую проверку.",
+            ) if request["requires_verification"] else (
+                "Исполнение возможно только после явного одобрения плана.",
+            ),
+            budget={"max_plan_request_bytes": MAX_PLAN_REQUEST_BYTES},
+            created_at=existing.created_at if existing is not None else _now(),
+        )
+        if existing is not None:
+            stored = existing.to_dict()
+            requested = task.to_dict()
+            stored.pop("status", None)
+            requested.pop("status", None)
+            if stored != requested:
+                raise AgentPlannerError(
+                    "Planner task identity is already bound to different immutable request data."
+                )
+        self.task_runtime.submit_task(task)
+        return task
+
+    def _save_task_runtime_graph(
+        self, task: TaskEnvelope, plan: Mapping[str, Any],
+    ) -> None:
+        pins = plan.get("agent_pins", {})
+        nodes = []
+        for step in plan["steps"]:
+            pin = pins.get(step["agent_id"], {})
+            nodes.append(TaskNode(
+                node_id=step["step_id"],
+                node_type=f"agent_{step.get('role', 'executor')}",
+                title=step["step_id"],
+                objective=f"Выполнить шаг {step['step_id']} и передать результат по контракту.",
+                dependencies=tuple(step.get("depends_on", ())),
+                metadata={
+                    "agent_id": step["agent_id"],
+                    "role": step.get("role", "executor"),
+                    "candidate_id": pin.get("candidate_id"),
+                    "agent_version": pin.get("version"),
+                    "spec_sha256": pin.get("spec_sha256"),
+                    "capability_ids": list(pin.get("capability_ids", ())),
+                    "requires_verification": bool(step.get("requires_verification", False)),
+                    "operation_count": len(step.get("operations", ())),
+                },
+            ))
+        graph = TaskGraph(
+            task_id=task.task_id,
+            graph_id=_stable_id("planner_task_graph", task.task_id),
+            nodes=tuple(nodes),
+            created_at=task.created_at,
+        )
+        self.task_runtime.save_task_graph(graph)
+
+    def _transition_task_runtime(
+        self, proposal_id: str, status: TaskStatus, *, reason: str,
+    ) -> None:
+        task_id = _stable_id("planner_task", proposal_id)
+        try:
+            current = self.task_runtime.get_task(task_id)
+            if current is None:
+                raise AgentPlannerError("Planner task intake record is missing.")
+            if current.status is status:
+                return
+            self.task_runtime.transition_task(task_id, status, reason=reason)
+        except TaskRuntimeError as exc:
+            raise AgentPlannerError(
+                f"Cannot reconcile Planner task lifecycle to {status.value}: {exc}"
+            ) from exc
 
     def _publish(
         self,
@@ -720,11 +807,14 @@ class AgentPlanner:
                 prior_hash = event.payload.get("request_sha256")
                 if prior_hash is not None and prior_hash != request_sha256:
                     raise AgentPlannerError("request_id is already bound to a different in-progress task.")
+            task = self._ensure_task_runtime_task(normalized, proposal_id)
+            task_id = task.task_id
             self._publish(
                 proposal_id, "agent.plan_scan_started", "scan-start",
                 "Начата проверка активных агентов, capabilities и contracts.",
                 {
-                    "proposal_id": proposal_id, "request_sha256": request_sha256,
+                    "proposal_id": proposal_id, "task_id": task_id,
+                    "request_sha256": request_sha256,
                     "task_type": normalized["task_type"], "status": "scanning",
                 },
                 on_event=on_event,
@@ -755,6 +845,13 @@ class AgentPlanner:
                     on_event=on_event,
                 )
             blocked = plan is None
+            if plan is not None:
+                self._save_task_runtime_graph(task, plan)
+            else:
+                self._transition_task_runtime(
+                    proposal_id, TaskStatus.BLOCKED,
+                    reason="Не найдены совместимые активные агенты или независимый verifier.",
+                )
             provenance = ProvenanceRecord(
                 subject_type="agent_plan_proposal",
                 subject_id=proposal_id,
@@ -779,6 +876,7 @@ class AgentPlanner:
                 if blocked else "Сформировано предложение workflow; требуется явное одобрение.",
                 {
                     "proposal_id": proposal_id,
+                    "task_id": task_id,
                     "request_sha256": request_sha256,
                     "task_type": normalized["task_type"],
                     "title": normalized["title"],
@@ -885,6 +983,10 @@ class AgentPlanner:
                 details={"rejected_by": actor, "reason": rejection_reason},
                 created_at=_now(),
             )
+            self._transition_task_runtime(
+                proposal_id, TaskStatus.CANCELLED,
+                reason=f"Пользователь отклонил план: {rejection_reason}",
+            )
             self._publish(
                 proposal_id, "agent.plan_rejected", "rejection",
                 f"План отклонён: {actor}.",
@@ -948,6 +1050,10 @@ class AgentPlanner:
                 details={"cancelled_by": actor, "reason": cancellation_reason},
                 created_at=_now(),
             )
+            self._transition_task_runtime(
+                proposal_id, TaskStatus.CANCELLED,
+                reason=f"Пользователь отменил план: {cancellation_reason}",
+            )
             self._publish(
                 proposal_id, "agent.plan_cancelled", "cancellation",
                 f"План отменён до исполнения: {actor}.",
@@ -990,14 +1096,29 @@ class AgentPlanner:
             if _digest(plan_data) != proposal.plan_sha256:
                 raise AgentPlannerError("Approved plan hash has changed.")
             if proposal.status in {AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED}:
-                return self.coordinator.execute(plan_data, on_event=on_event)
+                result = self.coordinator.execute(plan_data, on_event=on_event)
+                target_status = (
+                    TaskStatus.SUCCEEDED if result.status is AgentWorkflowStatus.SUCCEEDED
+                    else TaskStatus.CANCELLED if result.status is AgentWorkflowStatus.CANCELLED
+                    else TaskStatus.FAILED
+                )
+                self._transition_task_runtime(
+                    proposal_id, target_status,
+                    reason=f"Восстановлен terminal workflow: {result.status.value}.",
+                )
+                return result
             if proposal.status is AgentPlanStatus.CANCELLED:
                 execution_cancelled = any(
                     event.event_type == "agent.plan_execution_cancelled"
                     for event in self.store.list_events(correlation_id=proposal_id)
                 )
                 if execution_cancelled:
-                    return self.coordinator.execute(plan_data, on_event=on_event)
+                    result = self.coordinator.execute(plan_data, on_event=on_event)
+                    self._transition_task_runtime(
+                        proposal_id, TaskStatus.CANCELLED,
+                        reason="Восстановлен отменённый workflow после SQLite replay.",
+                    )
+                    return result
                 raise AgentPlannerError("A proposal cancelled before execution cannot be executed.")
             if cancellation is not None and cancellation.is_cancelled():
                 if not self.stop_controller.is_stop_requested(plan_data["workflow_id"]):
@@ -1008,6 +1129,10 @@ class AgentPlanner:
                     )
             if not self.stop_controller.is_stop_requested(plan_data["workflow_id"]):
                 self._assert_active_pins(plan_data, phase="approval")
+            self._transition_task_runtime(
+                proposal_id, TaskStatus.RUNNING,
+                reason="Пользователь одобрил план; AgentCoordinator начинает workflow.",
+            )
             existing = self.store.list_events(correlation_id=proposal_id)
             if not any(event.event_type == "agent.plan_execution_started" for event in existing):
                 self._publish(
@@ -1021,6 +1146,10 @@ class AgentPlanner:
                     plan_data, on_event=on_event, cancellation=cancellation,
                 )
             except Exception as exc:
+                self._transition_task_runtime(
+                    proposal_id, TaskStatus.FAILED,
+                    reason=f"AgentCoordinator завершился исключением {type(exc).__name__}.",
+                )
                 self._publish(
                     proposal_id, "agent.plan_failed", "execution-terminal",
                     f"Исполнение плана завершилось ошибкой: {type(exc).__name__}.",
@@ -1032,6 +1161,15 @@ class AgentPlanner:
                     on_event=on_event,
                 )
                 raise
+            target_task_status = (
+                TaskStatus.SUCCEEDED if result.status is AgentWorkflowStatus.SUCCEEDED
+                else TaskStatus.CANCELLED if result.status is AgentWorkflowStatus.CANCELLED
+                else TaskStatus.FAILED
+            )
+            self._transition_task_runtime(
+                proposal_id, target_task_status,
+                reason=f"AgentCoordinator завершил workflow: {result.status.value}.",
+            )
             event_type = (
                 "agent.plan_completed" if result.status is AgentWorkflowStatus.SUCCEEDED
                 else "agent.plan_execution_cancelled" if result.status is AgentWorkflowStatus.CANCELLED
