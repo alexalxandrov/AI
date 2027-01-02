@@ -244,3 +244,8 @@ PR #40 добавил append-only evidence для каждой сохранён�
 ### Test placement correction — output-budget FAILED replay (CI pending)
 
 При review diff replay assertions были найдены в соседнем verifier-disagreement test из-за повторяющегося якоря; исправлено расположение блока внутри output-budget recovery test. Production code не изменялся. Commit и полный CI pending.
+
+
+## 2027-01-02 — P0 verifier-disagreement terminal recovery (CI pending)
+
+После успешного CI #53286378025 для output-budget FAILED replay добавлен следующий regression test: независимый Graph verifier отклоняет structurally-valid, hash-consistent, но математически ложную стоимость маршрута. Workflow FAILED, child branches inconclusive. После SQLite restart новый Planner обязан восстановить тот же terminal FAILED без повторного executor/verifier execution, изменения OperationRecords, event/evidence IDs или branch statuses. Новый инкремент CI pending; main не изменяется, PR/merge не создаются.

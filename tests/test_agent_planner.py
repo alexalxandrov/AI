@@ -1093,6 +1093,12 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 self.assertEqual(limit_evidence["omitted_decisions"], artifact[omitted_key])
 
     def test_independent_graph_verifier_rejection_fails_workflow_without_supporting_branches(self):
+        database_path = self.root / "verifier-disagreement-replay.sqlite3"
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+
         task_type, inputs, executor_capability, verifier_capability = next(
             item for item in self.SCENARIOS if item[0] == "graph_path"
         )
@@ -1174,6 +1180,86 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         ]
         self.assertTrue(evidence_ids)
         self.assertEqual(len(evidence_ids), len(set(evidence_ids)))
+        # Preserve the independent verifier's FAILED verdict across process restart.
+        executor_step = next(step for step in result.steps if step.role == "executor")
+        verifier_step = next(step for step in result.steps if step.role == "verifier")
+        self.assertEqual(executor_step.status, "succeeded")
+        self.assertEqual(verifier_step.status, "succeeded")
+        execution_ids = (executor_step.execution_id, verifier_step.execution_id)
+        task_ids = (executor_step.task_id, verifier_step.task_id)
+        self.assertTrue(all(execution_ids))
+        self.assertTrue(all(task_ids))
+        operation_snapshots = {
+            task_id: tuple(
+                (item.operation_id, item.status.value, item.result_hash)
+                for item in self.store.list_operations(task_id=task_id)
+            )
+            for task_id in task_ids
+        }
+        self.assertTrue(all(operation_snapshots.values()))
+        event_snapshots = {
+            execution_id: tuple(
+                event.event_id for event in self.store.list_events(correlation_id=execution_id)
+            )
+            for execution_id in execution_ids
+        }
+        workflow_event_ids = tuple(event.event_id for event in events)
+        evidence_snapshot = tuple(sorted(evidence_ids))
+        branch_snapshot = tuple(sorted(
+            (item.branch_id, item.status.value) for item in branches
+        ))
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
+
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+        replayed = self.planner.execute_approved(proposal.proposal_id)
+        self.assertTrue(replayed.duplicate)
+        self.assertEqual(replayed.status, AgentWorkflowStatus.FAILED)
+        self.assertEqual(replayed.event_id, result.event_id)
+        replayed_executor = next(step for step in replayed.steps if step.role == "executor")
+        replayed_verifier = next(step for step in replayed.steps if step.role == "verifier")
+        self.assertEqual(replayed_executor.execution_id, executor_step.execution_id)
+        self.assertEqual(replayed_verifier.execution_id, verifier_step.execution_id)
+
+        self.assertEqual(
+            tuple(event.event_id for event in self.store.list_events(correlation_id=workflow_id)),
+            workflow_event_ids,
+        )
+        for task_id in task_ids:
+            self.assertEqual(
+                tuple(
+                    (item.operation_id, item.status.value, item.result_hash)
+                    for item in self.store.list_operations(task_id=task_id)
+                ),
+                operation_snapshots[task_id],
+            )
+        for execution_id in execution_ids:
+            self.assertEqual(
+                tuple(event.event_id for event in self.store.list_events(correlation_id=execution_id)),
+                event_snapshots[execution_id],
+            )
+        replayed_evidence = tuple(sorted(
+            event.payload["evidence_id"]
+            for event in self.store.list_events(task_id=executor_step.task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == "graph_route_decision"
+        ))
+        self.assertEqual(replayed_evidence, evidence_snapshot)
+        replayed_branches = tuple(sorted(
+            (item.branch_id, item.status.value)
+            for item in HypothesisManager(TaskRuntime(self.store)).list_branches(executor_step.task_id)
+            if item.branch_id.startswith("br_graph_")
+        ))
+        self.assertEqual(replayed_branches, branch_snapshot)
+        replayed_events = self.store.list_events(correlation_id=workflow_id)
+        self.assertEqual(sum(
+            event.event_type == "agent.workflow_verification_failed" for event in replayed_events
+        ), 1)
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
 
     def test_executor_output_budget_exhaustion_fails_workflow_before_verifier(self):
         database_path = self.root / "output-budget-failure-replay.sqlite3"

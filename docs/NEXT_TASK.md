@@ -230,3 +230,8 @@ Input/operation budgets дополнительно остаются покрыт
 ### Test repair — output-budget FAILED replay
 
 Исправлено расположение SQLite restart/replay assertions: все assertions относятся к output-budget failure test, verifier-disagreement test не затронут. Требуется полный CI Python 3.11–3.14; production code не менялся.
+
+
+## Текущий P0 follow-up — verifier-disagreement FAILED replay (2027-01-02)
+
+Расширен Graph verifier-disagreement test: после independent verdict failed и inconclusive child branches выполняется SQLite close/reopen с новыми Store/Factory/Planner. Replay обязан вернуть тот же terminal FAILED как duplicate; execution/task IDs, OperationRecord IDs/status/result_hash, workflow/execution event IDs, branch-evidence IDs и inconclusive statuses неизменны; agent.workflow_verification_failed остаётся ровно один; integrity/foreign-key checks чистые. Полный CI 3.11–3.14 обязателен. P0 не закрывать.

@@ -612,3 +612,12 @@
 
 - Diff review обнаружил, что повторяющийся assertion anchor первоначально поместил FAILED replay assertions в соседний verifier-disagreement test.
 - Блок перенесён внутрь output-budget recovery test; production code не менялся. Повторный полный CI обязателен.
+
+
+## 2027-01-02 — Verifier-disagreement FAILED replay after SQLite restart (CI pending)
+
+- Расширен Graph verifier-disagreement integration test: математически ложный, но structurally-valid executor output с согласованным SHA-256 отклоняется независимым verifier; workflow terminal FAILED.
+- После перезапуска file-backed SQLite новые Store/Factory/Planner должны восстановить тот же FAILED verdict как duplicate.
+- Сверяются executor/verifier execution IDs, task IDs, все durable OperationRecord IDs/status/result_hash, event IDs, evidence IDs и inconclusive branch statuses; verifier failed event остаётся ровно один.
+- Проверяются integrity_check и foreign_key_check до и после replay. Production code и budgets не менялись.
+- Ожидается полный CI Python 3.11–3.14.
