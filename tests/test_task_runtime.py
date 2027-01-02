@@ -5,6 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from origin.core import (
+    EventRecord,
+    ProvenanceRecord,
     ProvenanceType,
     SQLiteStore,
     TaskEnvelope,
@@ -378,6 +380,46 @@ class TaskRuntimeTests(unittest.TestCase):
             (),
         )
         self.assertEqual(len(self.runtime.get_trace(request.task_id).events), 1)
+
+    def test_trace_fails_closed_when_event_provenance_is_missing(self):
+        request = task()
+        self.runtime.submit_task(request)
+        provenance_id = self.store.list_events(task_id=request.task_id)[0].provenance_ids[0]
+        with self.store.transaction():
+            self.store._connection.execute(
+                "DELETE FROM provenance WHERE provenance_id = ?", (provenance_id,)
+            )
+
+        with self.assertRaisesRegex(
+            TaskRuntimeConflictError, "event references missing provenance"
+        ):
+            self.runtime.get_trace(request.task_id)
+
+    def test_trace_fails_closed_when_provenance_parent_is_missing(self):
+        request = task()
+        self.runtime.submit_task(request)
+        record = ProvenanceRecord(
+            subject_type="reasoning_branch",
+            subject_id="branch-missing-parent",
+            origin_type=ProvenanceType.DERIVED_VALUE,
+            source="test",
+            provenance_id="provenance-child",
+            parent_ids=("provenance-parent-missing",),
+            method="test.missing_parent",
+        )
+        self.store.save_provenance(record)
+        self.runtime.events.publish(EventRecord(
+            component="test",
+            event_type="reasoning.branch_created",
+            task_id=request.task_id,
+            correlation_id=request.correlation_id,
+            provenance_ids=(record.provenance_id,),
+        ))
+
+        with self.assertRaisesRegex(
+            TaskRuntimeConflictError, "lineage references missing parent"
+        ):
+            self.runtime.get_trace(request.task_id)
 
     def test_retry_failed_task_creates_child_and_preserves_parent(self):
         parent = task("parent")

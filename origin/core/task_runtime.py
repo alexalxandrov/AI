@@ -648,8 +648,11 @@ class TaskRuntime:
         for stored in events:
             for provenance_id in stored.event.provenance_ids:
                 record = self.store.get_provenance(provenance_id)
-                if record is not None:
-                    provenance[record.provenance_id] = record
+                if record is None:
+                    raise TaskRuntimeConflictError(
+                        f"Task event references missing provenance record {provenance_id!r}."
+                    )
+                provenance[record.provenance_id] = record
 
         # Resolve provenance ancestors so a child task trace is self-contained
         # enough to inspect its input lineage without separately fetching IDs.
@@ -664,7 +667,9 @@ class TaskRuntime:
                 continue
             parent_record = self.store.get_provenance(parent_id)
             if parent_record is None:
-                continue
+                raise TaskRuntimeConflictError(
+                    f"Provenance lineage references missing parent record {parent_id!r}."
+                )
             provenance[parent_record.provenance_id] = parent_record
             pending_parent_ids.extend(parent_record.parent_ids)
 
