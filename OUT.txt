@@ -1,117 +1,57 @@
-cd AI
-                                                                             
-┌──(oleg㉿kali)-[~/AI]
-└─$ git status --short --branch
-git fetch origin
-git switch agent/gpt6/p0-graph-horn-branch-evidence-v1
-git pull --ff-only origin agent/gpt6/p0-graph-horn-branch-evidence-v1
-## main...origin/main
-remote: Enumerating objects: 1714, done.
-remote: Counting objects: 100% (1687/1687), done.
-remote: Compressing objects: 100% (1638/1638), done.
-remote: Total 1638 (delta 1250), reused 0 (delta 0), pack-reused 0 (from 0)
-Receiving objects: 100% (1638/1638), 405.28 KiB | 55.00 KiB/s, done.
-Resolving deltas: 100% (1250/1250), completed with 28 local objects.
-From https://github.com/alexalxandrov/AI
-   aa171bb..1e2f4eb  main       -> origin/main
- * [new branch]      agent/gpt6/agent-live-stream-v1 -> origin/agent/gpt6/agent-live-stream-v1
- * [new branch]      agent/gpt6/agent-planner-approval-v0 -> origin/agent/gpt6/agent-planner-approval-v0
- * [new branch]      agent/gpt6/coordinator-verification-gate-v0 -> origin/agent/gpt6/coordinator-verification-gate-v0
- * [new branch]      agent/gpt6/coordinator-verification-hardening-v1 -> origin/agent/gpt6/coordinator-verification-hardening-v1
- * [new branch]      agent/gpt6/coordinator-verification-integration-v2 -> origin/agent/gpt6/coordinator-verification-integration-v2
- * [new branch]      agent/gpt6/current-state-agent-priorities -> origin/agent/gpt6/current-state-agent-priorities
- * [new branch]      agent/gpt6/current-state-verifier-planner-handoff -> origin/agent/gpt6/current-state-verifier-planner-handoff
-   75673bf..6845e90  agent/gpt6/desktop-observation-v0 -> origin/agent/gpt6/desktop-observation-v0
- * [new branch]      agent/gpt6/deterministic-reasoning-recipes-v0 -> origin/agent/gpt6/deterministic-reasoning-recipes-v0
- * [new branch]      agent/gpt6/durable-hypothesis-branch-stream-v1 -> origin/agent/gpt6/durable-hypothesis-branch-stream-v1
- * [new branch]      agent/gpt6/hypothesis-recipe-integration-v0 -> origin/agent/gpt6/hypothesis-recipe-integration-v0
- * [new branch]      agent/gpt6/independent-agent-verification-v0 -> origin/agent/gpt6/independent-agent-verification-v0
- * [new branch]      agent/gpt6/independent-stop-workflow-cancel-v0 -> origin/agent/gpt6/independent-stop-workflow-cancel-v0
- * [new branch]      agent/gpt6/multi-agent-coordinator-v0 -> origin/agent/gpt6/multi-agent-coordinator-v0
- * [new branch]      agent/gpt6/p0-branch-evidence-stream-v1 -> origin/agent/gpt6/p0-branch-evidence-stream-v1
- * [new branch]      agent/gpt6/p0-graph-horn-branch-evidence-v1 -> origin/agent/gpt6/p0-graph-horn-branch-evidence-v1
- * [new branch]      agent/gpt6/p0-hypothesis-workflow-integration-v1 -> origin/agent/gpt6/p0-hypothesis-workflow-integration-v1
- * [new branch]      agent/gpt6/p0-real-branch-evidence-v1 -> origin/agent/gpt6/p0-real-branch-evidence-v1
- * [new branch]      agent/gpt6/priority-streaming-agents -> origin/agent/gpt6/priority-streaming-agents
- * [new branch]      agent/gpt6/reasoning-recipes-handoff-v0 -> origin/agent/gpt6/reasoning-recipes-handoff-v0
- * [new branch]      agent/gpt6/reasoning-recipes-hardening-v1 -> origin/agent/gpt6/reasoning-recipes-hardening-v1
- * [new branch]      agent/gpt6/reasoning-recipes-verifier-v0 -> origin/agent/gpt6/reasoning-recipes-verifier-v0
- * [new branch]      agent/gpt6/reasoning-recipes-verifier-v1 -> origin/agent/gpt6/reasoning-recipes-verifier-v1
- * [new branch]      agent/gpt6/reasoning-recipes-verifier-v2 -> origin/agent/gpt6/reasoning-recipes-verifier-v2
- * [new branch]      agent/gpt6/repository-sync-cleanup-v1 -> origin/agent/gpt6/repository-sync-cleanup-v1
- * [new branch]      agent/gpt6/stop-control-next-task-handoff -> origin/agent/gpt6/stop-control-next-task-handoff
- * [new branch]      agent/gpt6/x11-observer-semantics-v1 -> origin/agent/gpt6/x11-observer-semantics-v1
-branch 'agent/gpt6/p0-graph-horn-branch-evidence-v1' set up to track 'origin/agent/gpt6/p0-graph-horn-branch-evidence-v1'.
-Switched to a new branch 'agent/gpt6/p0-graph-horn-branch-evidence-v1'
-From https://github.com/alexalxandrov/AI
- * branch            agent/gpt6/p0-graph-horn-branch-evidence-v1 -> FETCH_HEAD
-Already up to date.
-                                                                             
-┌──(oleg㉿kali)-[~/AI]
-└─$ git switch --track origin/agent/gpt6/p0-graph-horn-branch-evidence-v1
-fatal: a branch named 'agent/gpt6/p0-graph-horn-branch-evidence-v1' already exists
-                                                                             
-┌──(oleg㉿kali)-[~/AI]
-└─$ python3 --version
-python3 main.py setup
-Python 3.14.10
-Созданы: config, data, logs, agents, experiments, skills/inbox, skills/active, skills/rejected, config/origin.json, skills/registry.json
-Системные пакеты и настройки ОС не изменялись.
-                                                                             
-┌──(oleg㉿kali)-[~/AI]
-└─$ python3 main.py doctor
-python3 main.py platform
-python3 main.py capabilities
-[OK] Python: 3.14.10 (требуется 3.11+)
-[OK] Конфигурация: config/origin.json
-[OK] Реестр скиллов: 0 записей
-[OK] Целевые платформы: Linux X11, Linux Wayland, macOS (цели конфигурации; адаптеры ещё не реализованы)
-[OK] Reasoning Engine: 10 зарегистрированных возможностей; последовательное исполнение
-[OK] Текущая среда: Linux / Kali GNU/Linux Rolling; DE=XFCE; сессия=x11; GUI=да
-[OK] Основная Linux-цель: Kali Linux; фактическая DE/session определяется автоматически
-[--] Управление ПК: выключено; OS adapters ещё не реализованы
-Linux / Kali GNU/Linux Rolling; DE=XFCE; сессия=x11; GUI=да
-Идентификатор ОС: linux
-Дистрибутив: kali
-Графическая сессия: x11
-Kali Linux: да
-Это только read-only обнаружение; управление ПК не запускалось.
-graph.shortest_path v0.1.0 — Кратчайший путь в типизированном графе; аргументы: graph, source, target
-graph.verify_shortest_path v0.1.0 — Независимая проверка кратчайшего пути; аргументы: graph, source, target, claimed_output, output_sha256
-logic.horn_deduction v0.1.0 — Дедукция по положительным Horn-правилам; аргументы: facts, rules
-logic.propositional v0.1.0 — Пропозициональная логика; аргументы: formula
-logic.verify_horn v0.1.0 — Независимая проверка Horn-дедукции; аргументы: facts, rules, claimed_output, output_sha256
-logic.verify_propositional v0.1.0 — Независимая проверка таблицы истинности; аргументы: formula, claimed_output, output_sha256
-math.evaluate v0.1.0 — Точная арифметика; аргументы: expression
-math.solve_equation v0.1.0 — Линейное уравнение с одной переменной; аргументы: equation
-math.verify_equation v0.1.0 — Независимая проверка решения линейного уравнения; аргументы: equation, claimed_output, output_sha256
-math.verify_rational v0.1.0 — Независимая проверка точного рационального результата; аргументы: expression, numerator, denominator, output_sha256
-                                                                             
-┌──(oleg㉿kali)-[~/AI]
-└─$ python3 main.py       
+python3 main.py --help
+python3 main.py agents --help
+usage: main.py [-h]
+               {setup,doctor,platform,desktop,run,reason,capabilities,trace,agents,skills} ...
 
-ORIGIN | ЛОКАЛЬНАЯ СРЕДА РАССУЖДЕНИЙ
-==========================================================
-Интерфейс: TUI  |  Язык: русский  |  Тема: белый на чёрном
-Состояние: reasoning + Agent Planner/Runtime; независимый STOP активен
-Трассировка: отображаются только реальные события программы
-Команды: помощь, статус, trace, skills, stop <workflow_id>, выполнить <request.json>, возможности, clear, выход
-----------------------------------------------------------
-ORIGIN> привет
-Неизвестная команда. Введите help.
-ORIGIN> возможности
-graph.shortest_path v0.1.0 — Кратчайший путь в типизированном графе; поля: graph, source, target
-graph.verify_shortest_path v0.1.0 — Независимая проверка кратчайшего пути; поля: graph, source, target, claimed_output, output_sha256
-logic.horn_deduction v0.1.0 — Дедукция по положительным Horn-правилам; поля: facts, rules
-logic.propositional v0.1.0 — Пропозициональная логика; поля: formula
-logic.verify_horn v0.1.0 — Независимая проверка Horn-дедукции; поля: facts, rules, claimed_output, output_sha256
-logic.verify_propositional v0.1.0 — Независимая проверка таблицы истинности; поля: formula, claimed_output, output_sha256
-math.evaluate v0.1.0 — Точная арифметика; поля: expression
-math.solve_equation v0.1.0 — Линейное уравнение с одной переменной; поля: equation
-math.verify_equation v0.1.0 — Независимая проверка решения линейного уравнения; поля: equation, claimed_output, output_sha256
-math.verify_rational v0.1.0 — Независимая проверка точного рационального результата; поля: expression, numerator, denominator, output_sha256              
-ORIGIN> выход                                                                
-Завершение ORIGIN.                                                           
+ORIGIN — единая точка входа
+
+positional arguments:
+  {setup,doctor,platform,desktop,run,reason,capabilities,trace,agents,skills}
+    setup               подготовить локальные каталоги и конфигурацию
+    doctor              проверить окружение и состояние модулей
+    platform            показать обнаруженную ОС, дистрибутив и графическую
+                        сессию
+    desktop             read-only статус и наблюдение рабочего стола
+    run                 запустить TUI
+    reason              исполнить типизированный план рассуждения из JSON
+    capabilities        показать зарегистрированные reasoning-механизмы
+    trace               показать сохранённую трассу задачи
+    agents              фабрика декларативных агентов
+    skills              управление Markdown-скиллами
+
+options:
+  -h, --help            show this help message and exit
+usage: main.py agents [-h]
+                      {list,create,show,prepare,check-output,execute,validate,approve,activate,reject,rollback,benchmarks,plan,show-plan,approve-plan,reject-plan,cancel-plan,stop,execute-plan,coordinate} ...                        
+
+positional arguments:
+  {list,create,show,prepare,check-output,execute,validate,approve,activate,reject,rollback,benchmarks,plan,show-plan,approve-plan,reject-plan,cancel-plan,stop,execute-plan,coordinate}                                                
+    list                список кандидатов
+    create              создать изолированного кандидата из JSON
+    show                подробности кандидата
+    prepare             проверить вход и подготовить typed reasoning
+                        request
+    check-output        проверить выход по активному контракту
+    execute             исполнить активного агента через ReasoningEngine
+    validate            статически проверить и прогнать baseline
+    approve             явно одобрить проверенного кандидата
+    activate            активировать одобренную неизменяемую версию
+    reject              отклонить кандидата
+    rollback            вернуть ранее активную версию
+    benchmarks          запустить доверенные baseline suites
+    plan                подобрать агентов и предложить workflow без
+                        исполнения
+    show-plan           показать сохранённое предложение и его статус
+    approve-plan        явно одобрить неизменённое предложение workflow
+    reject-plan         отклонить предложение workflow
+    cancel-plan         отменить предложение до начала исполнения
+    stop                независимо запросить STOP для running workflow
+    execute-plan        исполнить только ранее одобренный workflow
+    coordinate          низкоуровневый запуск явно предоставленного
+                        workflow JSON
+
+options:
+  -h, --help            show this help message and exit
                                                                              
 ┌──(oleg㉿kali)-[~/AI]
 └─$ 
