@@ -1449,6 +1449,64 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 self.assertEqual(len(evidence_after), len(evidence_before))
                 self.assertEqual(branches_after, branches_before)
 
+    def test_workflow_replay_rejects_conflicting_terminal_events(self):
+        proposal = self.planner.propose(self.request(
+            request_id="conflicting-terminal-workflow-001",
+        ))
+        self.planner.approve(proposal.proposal_id, approved_by="local_user")
+        result = self.planner.execute_approved(proposal.proposal_id)
+        self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+        workflow_id = proposal.plan["workflow_id"]
+        self.planner.coordinator._publish(
+            workflow_id,
+            "agent.workflow_failed",
+            "contradictory-terminal-workflow",
+            "Injected contradictory workflow terminal event.",
+            {
+                "workflow_id": workflow_id,
+                "plan_sha256": proposal.plan_sha256,
+                "title": proposal.plan["title"],
+                "status": "failed",
+                "failed_step_id": "compute",
+                "error": "Injected conflicting terminal history.",
+            },
+        )
+        events_before = tuple(
+            event.event_id for event in self.store.list_events(correlation_id=workflow_id)
+        )
+        task_id = result.steps[0].task_id
+        manager = HypothesisManager(TaskRuntime(self.store))
+        branches_before = tuple(sorted(
+            (item.branch_id, item.status) for item in manager.list_branches(task_id)
+        ))
+        evidence_before = tuple(sorted(
+            event.payload["evidence_id"]
+            for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+        ))
+
+        with self.assertRaisesRegex(AgentWorkflowError, "Multiple terminal workflow events"):
+            self.planner.execute_approved(proposal.proposal_id)
+
+        self.assertEqual(
+            tuple(event.event_id for event in self.store.list_events(correlation_id=workflow_id)),
+            events_before,
+        )
+        self.assertEqual(
+            tuple(sorted((item.branch_id, item.status) for item in manager.list_branches(task_id))),
+            branches_before,
+        )
+        self.assertEqual(
+            tuple(sorted(
+                event.payload["evidence_id"]
+                for event in self.store.list_events(task_id=task_id)
+                if event.event_type == "reasoning.branch_evidence_recorded"
+            )),
+            evidence_before,
+        )
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
+
     def test_reconciliation_rejects_contradictory_terminal_verifier_events(self):
         workflow_id = "contradictory-terminal-verifier-history"
         self._publish_reconciliation_fixture(workflow_id)

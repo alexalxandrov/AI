@@ -765,3 +765,17 @@ CI #53301230022 завершился failure на Python 3.11–3.14: тест �
 - Проверяется, что provenance результата проверки сохраняет причинные ссылки на последнюю запись executor step и отдельного verifier execution, а verifier output SHA-256 и ключевые details совпадают с durable verifier event.
 - Добавлен regression test: удаление provenance link из verifier event не должно менять branch statuses или evidence IDs.
 - Production change и test требуют полного CI Python 3.11–3.14; P0 остаётся открытым.
+
+
+## 2027-01-02 — Graph/Horn shared bounded trace validation
+
+- CI #53318589509 (run #910) completed successfully on Python 3.11–3.14 for commit `0af15520c61b5a1f8de7a62024a2e4e20c545202bdfbd6a7ffd0ee7d62f43626`.
+- CI #53319465467 (run #911) completed successfully on Python 3.11–3.14 for commit `f6dd94a2a489c07a229bdcc82c13f3038afe86644a562f8187910c6ce5421742`.
+- The bounded trace structural, size, sequence and Graph/Horn semantic checks are now shared by replay preflight and durable branch/evidence synchronization. No runtime budgets changed.
+
+## 2027-01-02 — Fail-closed workflow terminal history (CI pending)
+
+- Added one terminal-history query shared by Coordinator and StopController. More than one durable terminal event is rejected; replay no longer selects the latest event from contradictory history.
+- Coordinator validates terminal history before replay side effects and rechecks it inside success, failure and cancellation commit transactions.
+- Added regressions for contradictory completed/failed durable events: replay must not mutate branch statuses or evidence IDs, and StopController must refuse STOP processing for inconsistent terminal history.
+- Production and test changes require full CI Python 3.11–3.14. P0 remains open.

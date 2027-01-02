@@ -10,11 +10,14 @@
 
 ### Текущий инкремент
 
-### Последний подтверждённый CI и следующий P0 increment (2027-01-02)
+### Последние подтверждённые проверки CI (2027-01-02)
 
-CI #53300034676 для commit `5fc7cdb0bd933fc95472d001fad0cca1a93b4635debc9d1ca3c1fa1a976a88d5` завершился success: Python 3.11, 3.12, 3.13 и 3.14; unit tests, bootstrap, diagnostics, runtime platform detection и TUI smoke test — все зелёные. Исправленный STOP/reconciliation crash-window подтверждён.
+- CI #53318589509 (run #910), commit `0af15520c61b5a1f8de7a62024a2e4e20c545202bdfbd6a7ffd0ee7d62f43626`: success на Python 3.11–3.14. Подтверждён fail-closed preflight семантики Graph/Horn до первой записи branch/evidence.
+- CI #53319465467 (run #911), commit `f6dd94a2a489c07a229bdcc82c13f3038afe86644a562f8187910c6ce5421742`: success на Python 3.11–3.14. Общая bounded trace validation вынесена в `_validated_algorithmic_trace` и используется при replay и перед записью evidence.
 
-Следующий increment добавляет coordinator-level end-to-end проверки исчерпания алгоритмических бюджетов: Graph `max_expansions` и Horn `max_rule_matches`. При достижении лимита executor обязан завершиться failed, workflow — durable FAILED, verifier не должен запускаться, ни один неподтверждённый результат не может стать supported. Лимиты инжектируются только в тестах через реальные audited search/deduction вызовы; production defaults и контракты не расширяются. Требуется полный CI Python 3.11–3.14.
+### Следующий P0 increment — fail-closed workflow terminal history
+
+Replay и STOP должны принимать только одну durable terminal workflow запись из множества `agent.workflow_completed`, `agent.workflow_failed`, `agent.workflow_cancelled`. Несколько terminal events — повреждённая история: не выбирать последнее событие, не выполнять reconciliation и не добавлять новые evidence/provenance. Проверить и прямой replay через AgentCoordinator, и StopController.request_stop; отдельно проверить commit-time guard в terminal success/failure/cancelled paths против конкурентного terminal event. Полный CI Python 3.11–3.14 обязателен. P0 остаётся открытым.
 
 ### Последняя проверка STOP/reconciliation
 

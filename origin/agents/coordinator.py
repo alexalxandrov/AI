@@ -1556,10 +1556,23 @@ class AgentCoordinator:
         )
         return verdict, status
 
+    def _get_terminal_event(self, workflow_id: str) -> EventRecord | None:
+        try:
+            return self.stop_controller.get_terminal_event(workflow_id)
+        except ValueError as exc:
+            raise AgentWorkflowError(
+                f"Workflow {workflow_id} has inconsistent terminal history: {exc}"
+            ) from exc
+
     def _restore_terminal(
         self, workflow_id: str, plan_sha256: str, events: tuple[EventRecord, ...],
         terminal: EventRecord,
     ) -> AgentWorkflowResult:
+        durable_terminal = self._get_terminal_event(workflow_id)
+        if durable_terminal is None or durable_terminal.event_id != terminal.event_id:
+            raise AgentWorkflowError(
+                "Terminal workflow event does not match the unique durable terminal history."
+            )
         self._reconcile_workflow_hypotheses(workflow_id, on_event=None)
         step_results = [
             self._step_result(event)
@@ -1666,13 +1679,7 @@ class AgentCoordinator:
                 raise AgentWorkflowError(
                     "workflow_id is already bound to a different immutable plan; choose a new workflow_id."
                 )
-        terminal = next(
-            (event for event in reversed(prior_events)
-             if event.event_type in {
-                 "agent.workflow_completed", "agent.workflow_failed", "agent.workflow_cancelled",
-             }),
-            None,
-        )
+        terminal = self._get_terminal_event(workflow_id)
         if terminal is not None:
             return self._restore_terminal(workflow_id, plan_sha256, prior_events, terminal)
         started_record = next(
@@ -2216,6 +2223,10 @@ class AgentCoordinator:
             )
 
         with self.store.transaction():
+            prior = self.store.list_events(correlation_id=workflow_id)
+            terminal = self._get_terminal_event(workflow_id)
+            if terminal is not None:
+                return self._restore_terminal(workflow_id, plan_sha256, prior, terminal)
             if self._should_stop(workflow_id, token):
                 return self._finish_cancelled(
                     workflow_id, plan_sha256, normalized["title"], step_results, outputs,
@@ -2268,12 +2279,7 @@ class AgentCoordinator:
         self._reconcile_workflow_hypotheses(workflow_id, on_event=on_event)
         with self.store.transaction():
             prior = self.store.list_events(correlation_id=workflow_id)
-            terminal = next(
-                (event for event in reversed(prior) if event.event_type in {
-                    "agent.workflow_completed", "agent.workflow_failed", "agent.workflow_cancelled",
-                }),
-                None,
-            )
+            terminal = self._get_terminal_event(workflow_id)
             if terminal is not None:
                 return self._restore_terminal(workflow_id, plan_sha256, prior, terminal)
             if not self.stop_controller.is_stop_requested(workflow_id):
@@ -2351,6 +2357,10 @@ class AgentCoordinator:
     ) -> AgentWorkflowResult:
         self._reconcile_workflow_hypotheses(workflow_id, on_event=on_event)
         with self.store.transaction():
+            prior = self.store.list_events(correlation_id=workflow_id)
+            terminal = self._get_terminal_event(workflow_id)
+            if terminal is not None:
+                return self._restore_terminal(workflow_id, plan_sha256, prior, terminal)
             if self._should_stop(workflow_id, cancellation):
                 return self._finish_cancelled(
                     workflow_id, plan_sha256, title, step_results, outputs,

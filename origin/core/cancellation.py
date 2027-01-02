@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from threading import Event, RLock
@@ -137,6 +137,15 @@ def _stop_event_id(workflow_id: str) -> str:
     return str(uuid5(NAMESPACE_URL, f"origin:stop-controller:workflow-stop:{workflow_id}"))
 
 
+def _find_terminal_workflow_event(events: Iterable[EventRecord]) -> EventRecord | None:
+    terminal_events = tuple(event for event in events if event.event_type in _TERMINAL_EVENTS)
+    if len(terminal_events) > 1:
+        raise ValueError(
+            "Multiple terminal workflow events exist; workflow history is inconsistent."
+        )
+    return terminal_events[0] if terminal_events else None
+
+
 class StopController:
     """Durable STOP plane. It never calls reasoning, agent code or stream callbacks."""
 
@@ -158,16 +167,13 @@ class StopController:
         detail = _validate_text(reason, "reason", 500)
         with self.store.transaction():
             prior = self.store.list_events(correlation_id=workflow_id)
+            terminal = _find_terminal_workflow_event(prior)
             existing = next(
                 (event for event in prior if event.event_type == "agent.workflow_stop_requested"),
                 None,
             )
             if existing is not None:
                 return StopRequestResult(workflow_id, True, True, existing.event_id)
-            terminal = next(
-                (event for event in reversed(prior) if event.event_type in _TERMINAL_EVENTS),
-                None,
-            )
             if terminal is not None:
                 return StopRequestResult(
                     workflow_id, False, False, None, terminal.event_type,
@@ -204,6 +210,13 @@ class StopController:
             )
             self.events.publish(event)
             return StopRequestResult(workflow_id, True, False, event.event_id)
+
+    def get_terminal_event(self, workflow_id: str) -> EventRecord | None:
+        """Return the sole durable workflow terminal event or reject inconsistent history."""
+        workflow_id = _validate_workflow_id(workflow_id)
+        return _find_terminal_workflow_event(
+            self.store.list_events(correlation_id=workflow_id),
+        )
 
     def is_stop_requested(self, workflow_id: str) -> bool:
         workflow_id = _validate_workflow_id(workflow_id)

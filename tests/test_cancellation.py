@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from datetime import datetime, timezone
+from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
 from pathlib import Path
@@ -11,7 +13,7 @@ from origin.agents.factory import AgentFactory, load_agent_spec
 from origin.agents.planner import AgentPlanner, AgentPlanStatus
 from origin.agents.coordinator import AgentWorkflowStatus
 from origin.core.cancellation import CancellationToken, StopController
-from origin.core.models import OperationStatus, TaskStatus, VerificationStatus
+from origin.core.models import EventRecord, OperationStatus, TaskStatus, VerificationStatus
 from origin.core.reasoning import ReasoningEngine
 from origin.core.storage import SQLiteStore
 
@@ -277,6 +279,33 @@ class StopControllerTests(unittest.TestCase):
             self.assertEqual(
                 rejected_after_failure.terminal_event_type, "agent.workflow_failed",
             )
+
+
+    def test_conflicting_terminal_history_fails_closed_for_stop_requests(self):
+        with SQLiteStore(":memory:") as store:
+            controller = StopController(store)
+            workflow_id = "workflow-conflicting-terminal-history"
+            for event_type, status in (
+                ("agent.workflow_completed", "succeeded"),
+                ("agent.workflow_failed", "failed"),
+            ):
+                controller.events.publish(EventRecord(
+                    component="agent_coordinator",
+                    event_type=event_type,
+                    event_id=str(uuid4()),
+                    occurred_at=datetime.now(timezone.utc),
+                    correlation_id=workflow_id,
+                    message="Injected conflicting terminal history.",
+                    payload={"workflow_id": workflow_id, "status": status},
+                ))
+
+            with self.assertRaisesRegex(ValueError, "Multiple terminal workflow events"):
+                controller.get_terminal_event(workflow_id)
+            with self.assertRaisesRegex(ValueError, "Multiple terminal workflow events"):
+                controller.request_stop(
+                    workflow_id, requested_by="operator", reason="Reject inconsistent history.",
+                )
+            self.assertFalse(controller.is_stop_requested(workflow_id))
 
 
 class ReasoningCancellationTests(unittest.TestCase):

@@ -56,6 +56,7 @@ python main.py agents show-plan <proposal_id>
 - Если terminal workflow event уже зафиксирован раньше, новый STOP отклоняется.
 - Запрос STOP и terminal success/failure сериализуются через SQLite transaction. Если STOP commit произошёл первым, workflow не может завершиться succeeded/failed; он завершается cancelled.
 - Если terminal commit произошёл первым, STOP отклоняется как опоздавший.
+- Replay и STOP требуют не более одного durable terminal workflow event. Несколько `agent.workflow_completed`, `agent.workflow_failed` или `agent.workflow_cancelled` означают противоречивую историю и приводят к fail-closed отказу; система не выбирает последнее событие по времени/порядку.
 - Повторный STOP идемпотентен и возвращает существующий event ID.
 - После STOP не выполняются новые agent steps. Уже завершённые outputs и provenance сохраняются; незапущенные шаги получают отдельные cancelled events.
 - Нет автоматического restart. Повторный запуск требует нового явного решения пользователя.
