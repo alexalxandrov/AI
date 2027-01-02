@@ -345,3 +345,8 @@ CI #53299061459 подтвердил, что fault injection теперь поп
 ## CI repair — Graph/Horn budget failure evidence (2027-01-02)
 
 CI #53300682723 выявил ошибку только в новом тесте: `result.error` содержит обобщённый `ReasoningExecutionError`, а точная причина ограничения сохраняется в durable `reasoning.operation_failed` event. Assertion перенесён на `payload.error` task event log. Fail-closed assertions остаются без изменений; production code и runtime budgets не менялись. Требуется повторный полный CI Python 3.11–3.14; P0 остаётся открытым.
+
+
+## CI repair — coordinator executor failure event (2027-01-02)
+
+CI #53301230022 показал, что AgentCoordinator фиксирует сбой шага как `agent.workflow_step_failed`, а не `agent.execution_failed`. Тест теперь проверяет фактическое durable workflow event с executor `agent_id` и `role`. Production code не менялся; полный CI Python 3.11–3.14 обязателен; P0 остаётся открытым.

@@ -2240,8 +2240,9 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 ))
                 executor_failures = [
                     event for event in events
-                    if event.event_type == "agent.execution_failed"
+                    if event.event_type == "agent.workflow_step_failed"
                     and event.payload.get("agent_id") == executor_id
+                    and event.payload.get("role") == "executor"
                 ]
                 self.assertEqual(len(executor_failures), 1)
                 self.assertFalse(any(event.event_type == "agent.workflow_completed" for event in events))
