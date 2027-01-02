@@ -360,3 +360,10 @@ CI #53301230022 показал, что AgentCoordinator фиксирует сб�
 ## P0 — symmetric Graph/Horn trace corruption matrix (2027-01-02)
 
 Negative integration coverage expanded to Graph and Horn x (stale output SHA-256 after trace tampering, malformed trace with recomputed executor/verifier hashes). Each case asserts fail-closed reconciliation with unchanged branch-status snapshots and durable evidence IDs. Test/documentation-only change; full Python 3.11–3.14 CI pending. P0 remains open.
+
+
+## 2027-01-02 — Graph/Horn algorithmic budget failure replay
+
+- Расширен coordinator-level тест исчерпания Graph `max_expansions` и Horn `max_rule_matches`: каждый сценарий теперь использует file-backed SQLite и после durable FAILED выполняет close/reopen с новым Store/Factory/Planner.
+- Replay обязан вернуть тот же terminal FAILED как duplicate; task/execution/workflow event IDs и OperationRecord IDs/status/result_hash не меняются; verifier не запускается повторно и не появляется; SQLite integrity и foreign-key checks остаются чистыми.
+- Изменение тестовое и документационное; production code и лимиты не меняются. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.

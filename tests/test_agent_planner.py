@@ -2352,6 +2352,12 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
 
         for task_type in ("graph_path", "horn_deduction"):
             with self.subTest(task_type=task_type):
+                database_path = self.root / f"{task_type}-algorithm-budget-replay.sqlite3"
+                self.store.close()
+                self.store = SQLiteStore(database_path)
+                self.factory = AgentFactory(self.root, self.store)
+                self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+
                 scenario = next(item for item in self.SCENARIOS if item[0] == task_type)
                 _, inputs, executor_capability, verifier_capability = scenario
                 executor_id = f"{task_type}-budget-executor"
@@ -2388,6 +2394,8 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
 
                 self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
                 failed_step = next(step for step in result.steps if step.step_id == "reason")
+                self.assertIsNotNone(failed_step.task_id)
+                self.assertIsNotNone(failed_step.execution_id)
                 task_events = self.store.list_events(task_id=failed_step.task_id)
                 operation_failures = [
                     event for event in task_events
@@ -2419,6 +2427,62 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 self.assertEqual(len(executor_failures), 1)
                 self.assertFalse(any(event.event_type == "agent.workflow_completed" for event in events))
 
+                execution_id = failed_step.execution_id
+                task_id = failed_step.task_id
+                workflow_event_ids = tuple(event.event_id for event in events)
+                execution_event_ids = tuple(
+                    event.event_id for event in self.store.list_events(correlation_id=execution_id)
+                )
+                task_event_ids = tuple(event.event_id for event in task_events)
+                operation_snapshot = tuple(
+                    (item.operation_id, item.status.value, item.result_hash)
+                    for item in self.store.list_operations(task_id=task_id)
+                )
+                self.assertTrue(operation_snapshot)
+                self.assertEqual(self.store.integrity_check(), ("ok",))
+                self.assertEqual(self.store.foreign_key_check(), ())
+
+                # A new SQLite connection must replay the same FAILED terminal state
+                # without re-running the exhausted algorithm or duplicating durable records.
+                self.store.close()
+                self.store = SQLiteStore(database_path)
+                self.factory = AgentFactory(self.root, self.store)
+                self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+                replayed = self.planner.execute_approved(proposal.proposal_id)
+                self.assertTrue(replayed.duplicate)
+                self.assertEqual(replayed.status, AgentWorkflowStatus.FAILED)
+                self.assertEqual(replayed.event_id, result.event_id)
+                replayed_step = next(step for step in replayed.steps if step.step_id == "reason")
+                self.assertEqual(replayed_step.task_id, task_id)
+                self.assertEqual(replayed_step.execution_id, execution_id)
+                self.assertEqual(
+                    tuple(event.event_id for event in self.store.list_events(correlation_id=workflow_id)),
+                    workflow_event_ids,
+                )
+                self.assertEqual(
+                    tuple(event.event_id for event in self.store.list_events(correlation_id=execution_id)),
+                    execution_event_ids,
+                )
+                self.assertEqual(
+                    tuple(event.event_id for event in self.store.list_events(task_id=task_id)),
+                    task_event_ids,
+                )
+                self.assertEqual(
+                    tuple((item.operation_id, item.status.value, item.result_hash)
+                          for item in self.store.list_operations(task_id=task_id)),
+                    operation_snapshot,
+                )
+                replayed_events = self.store.list_events(correlation_id=workflow_id)
+                self.assertEqual(sum(
+                    event.event_type == "agent.workflow_failed" for event in replayed_events
+                ), 1)
+                self.assertFalse(any(
+                    event.event_type == "agent.workflow_step_started"
+                    and event.payload.get("role") == "verifier"
+                    for event in replayed_events
+                ))
+                self.assertEqual(self.store.integrity_check(), ("ok",))
+                self.assertEqual(self.store.foreign_key_check(), ())
 
 
 if __name__ == "__main__":

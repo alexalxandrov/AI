@@ -745,3 +745,9 @@ CI #53301230022 завершился failure на Python 3.11–3.14: тест �
 ### P0 — symmetric Graph/Horn trace corruption matrix (2027-01-02)
 
 Расширен negative integration test до полного cross-product: Graph и Horn каждый проверяются на (1) изменение trace при старом executor output SHA-256 и (2) структурно некорректную запись при согласованном новом output SHA-256 и соответствующем verifier checked hash. Graph shape corruption меняет decision на неизвестное значение; Horn — matched на строку вместо bool. Для всех четырёх случаев проверяется fail-closed до новых изменений: branch status snapshots и набор durable evidence IDs должны остаться неизменными. Production code не менялся. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.
+
+## 2027-01-02 — Graph/Horn algorithmic budget failure replay
+
+- Расширен coordinator-level тест исчерпания Graph `max_expansions` и Horn `max_rule_matches`: каждый сценарий теперь использует file-backed SQLite и после durable FAILED выполняет close/reopen с новым Store/Factory/Planner.
+- Replay обязан вернуть тот же terminal FAILED как duplicate; task/execution/workflow event IDs и OperationRecord IDs/status/result_hash не меняются; verifier не запускается повторно и не появляется; SQLite integrity и foreign-key checks остаются чистыми.
+- Изменение тестовое и документационное; production code и лимиты не меняются. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.
