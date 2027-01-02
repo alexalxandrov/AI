@@ -761,6 +761,79 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 workflow_id, on_event=None,
             )
 
+    def test_algorithmic_reconciliation_rejects_aggregate_trace_over_byte_budget_without_side_effects(self):
+        workflow_id, task_id = self._run_algorithmic_recipe(
+            "graph_path", "aggregate-trace-overflow",
+        )
+        executor_event = next(
+            event for event in self.store.list_events(correlation_id=workflow_id)
+            if event.event_type == "agent.workflow_step_completed"
+            and event.payload.get("role") == "executor"
+        )
+        output = dict(executor_event.payload["output"])
+        artifact = dict(output["result"])
+        original_trace = [dict(item) for item in artifact["route_trace"]]
+        self.assertTrue(original_trace)
+
+        # Keep every individual record under 4 KiB, but make the family exceed 64 KiB.
+        trace = []
+        for sequence in range(1, 21):
+            record = dict(original_trace[0])
+            record["sequence"] = sequence
+            record["reason"] = "x" * 3300
+            encoded = json.dumps(
+                record, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+            self.assertLessEqual(len(encoded), 4096)
+            trace.append(record)
+        aggregate_bytes = sum(len(json.dumps(
+            record, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")) for record in trace)
+        self.assertGreater(aggregate_bytes, 65_536)
+
+        artifact["route_trace"] = trace
+        artifact["route_trace_total_count"] = len(trace)
+        artifact["route_trace_omitted_count"] = 0
+        output["result"] = artifact
+        output_hash = _digest(output)
+        executor_payload = dict(executor_event.payload)
+        executor_payload["output"] = output
+        executor_payload["output_sha256"] = output_hash
+        self._replace_event_payload(self.store, executor_event, executor_payload)
+
+        verifier_event = next(
+            event for event in self.store.list_events(correlation_id=workflow_id)
+            if event.event_type == "agent.workflow_verification_completed"
+        )
+        verifier_payload = dict(verifier_event.payload)
+        verifier_payload["checked_output_sha256"] = output_hash
+        self._replace_event_payload(self.store, verifier_event, verifier_payload)
+
+        evidence_before = [
+            event.payload["evidence_id"] for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == "graph_route_decision"
+        ]
+        branches_before = {
+            item.branch_id: item.status for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
+            if item.branch_id.startswith("br_graph_")
+        }
+        with self.assertRaisesRegex(AgentWorkflowError, "trace total exceeds 65536 bytes"):
+            self.planner.coordinator._reconcile_workflow_hypotheses(
+                workflow_id, on_event=None,
+            )
+        evidence_after = [
+            event.payload["evidence_id"] for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == "graph_route_decision"
+        ]
+        branches_after = {
+            item.branch_id: item.status for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
+            if item.branch_id.startswith("br_graph_")
+        }
+        self.assertEqual(evidence_after, evidence_before)
+        self.assertEqual(branches_after, branches_before)
+
     def test_partial_algorithmic_reconciliation_is_idempotent_after_retry(self):
         workflow_id, task_id = self._run_algorithmic_recipe("graph_path", "partial-replay")
         evidence_kind = "graph_route_decision"

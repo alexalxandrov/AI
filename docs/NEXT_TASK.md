@@ -157,3 +157,8 @@ CI #53278454908: Graph bounded trace integration passed; Horn executor completed
 ### Horn trace traversal fixture correction (2027-01-02)
 
 CI #53278769778 показал, что fixture с 16 последовательными несовпадающими premises выполняла только 9 attempts: Horn matcher завершает ветвь при первом mismatch. Новая fixture использует 9 фактов и правило p(?x), p(?y), q(?x): две первые premises ветвятся (9 + 81 matches), третья даёт 729 mismatches, всего 819 реальных attempts. Проверяется равенство metrics attempts и trace total, более 128 решений, 128 записанных detail rows и omission branch. Byte budgets остаются прежними.
+
+
+### Atomic trace preflight / aggregate-byte corruption (2027-01-02)
+
+Полный trace теперь валидируется до создания/перехода child branches: row shape, canonical record size <=4 KiB, aggregate <=64 KiB и sequence prefix. Это предотвращает частичные durable mutations, если суммарный размер превышен после нескольких валидных записей. Добавлен negative integration case с 20 individually-valid records, aggregate >64 KiB, и assertions на неизменность evidence IDs/branch statuses. Следом: mid-flight process restart, independent verifier disagreement, workflow failure и operation/match/expansion budget exhaustion.

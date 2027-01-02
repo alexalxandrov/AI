@@ -186,3 +186,9 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 
 - CI #53278769778: Graph trace-limit case прошёл; Horn case не прошёл assertion из-за неудачной fixture семантики (9 attempts вместо ожидаемых 128). Следующий тестовый инкремент формирует реальное branching сопоставление 9 фактов через p(?x), p(?y), q(?x), ожидая 819 attempts, 128 detail rows и omissions; проверяет совпадение metrics/trace totals. Полный CI необходим.
+
+
+### P0 — atomic durable trace validation
+
+- CI #53279047360 прошёл на Python 3.11–3.14 вместе с unit tests, bootstrap, diagnostics, platform detection и TUI smoke; Graph/Horn truncation and cancellation replay включены в этот проверенный commit.
+- Следующий hardening preflights the complete durable trace before branch mutations, enforcing <=4 KiB/record, <=64 KiB aggregate and contiguous sequences. Negative corruption test asserts that aggregate overflow creates no partial evidence or status changes. Этот инкремент ещё ожидает CI.

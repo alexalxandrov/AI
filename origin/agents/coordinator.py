@@ -610,6 +610,35 @@ class AgentCoordinator:
                 f"{family} branch trace is malformed or exceeds its bounded contract; workflow stopped fail-closed."
             )
 
+        # Validate the complete persisted trace before creating any branches or evidence.
+        # This makes aggregate-byte rejection atomic from the perspective of branch state.
+        validated_rows: list[dict[str, Any]] = []
+        trace_total_bytes = 0
+        for index, row in enumerate(rows, start=1):
+            if not isinstance(row, Mapping):
+                raise AgentWorkflowError(f"{family} trace row is not an object; workflow stopped fail-closed.")
+            record = _clone_json(row)
+            encoded_record = json.dumps(
+                record, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+            record_bytes = len(encoded_record)
+            if record_bytes > MAX_ALGORITHMIC_TRACE_RECORD_BYTES:
+                raise AgentWorkflowError(
+                    f"{family} branch trace record exceeds {MAX_ALGORITHMIC_TRACE_RECORD_BYTES} bytes; "
+                    "workflow stopped fail-closed."
+                )
+            if trace_total_bytes + record_bytes > MAX_ALGORITHMIC_TRACE_TOTAL_BYTES:
+                raise AgentWorkflowError(
+                    f"{family} branch trace total exceeds {MAX_ALGORITHMIC_TRACE_TOTAL_BYTES} bytes; "
+                    "workflow stopped fail-closed."
+                )
+            trace_total_bytes += record_bytes
+            sequence = record.get("sequence")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence != index:
+                raise AgentWorkflowError(f"{family} trace sequence is not a contiguous prefix; workflow stopped fail-closed.")
+            validated_rows.append(record)
+        rows = validated_rows
+
         hypothesis_id, root_branch_id = self._hypothesis_ids(workflow_id, step_id)
         manager = HypothesisManager(TaskRuntime(self.store), on_event=on_event)
         hypothesis = next((
@@ -677,31 +706,7 @@ class AgentCoordinator:
             )
         status_parents = tuple(dict.fromkeys((*parents, *verifier_parents)))[-32:]
         branches = {item.branch_id: item for item in manager.list_branches(task_id)}
-        trace_total_bytes = 0
-
-        for index, row in enumerate(rows, start=1):
-            if not isinstance(row, Mapping):
-                raise AgentWorkflowError(f"{family} trace row is not an object; workflow stopped fail-closed.")
-            record = _clone_json(row)
-            encoded_record = json.dumps(
-                record, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False,
-            ).encode("utf-8")
-            record_bytes = len(encoded_record)
-            if record_bytes > MAX_ALGORITHMIC_TRACE_RECORD_BYTES:
-                raise AgentWorkflowError(
-                    f"{family} branch trace record exceeds {MAX_ALGORITHMIC_TRACE_RECORD_BYTES} bytes; "
-                    "workflow stopped fail-closed."
-                )
-            if trace_total_bytes + record_bytes > MAX_ALGORITHMIC_TRACE_TOTAL_BYTES:
-                raise AgentWorkflowError(
-                    f"{family} branch trace total exceeds {MAX_ALGORITHMIC_TRACE_TOTAL_BYTES} bytes; "
-                    "workflow stopped fail-closed."
-                )
-            trace_total_bytes += record_bytes
-            sequence = record.get("sequence")
-            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence != index:
-                raise AgentWorkflowError(f"{family} trace sequence is not a contiguous prefix; workflow stopped fail-closed.")
-
+        for index, record in enumerate(rows, start=1):
             if family == "graph":
                 decision = record.get("decision")
                 if decision == "queued":

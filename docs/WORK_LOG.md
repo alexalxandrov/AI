@@ -518,3 +518,11 @@
 - Fixture заменена на 9 фактов p(x0..x8) и одно правило с premises p(?x), p(?y), q(?x). Первые две premises дают 9 + 81 успешных частичных сопоставлений; третья выполняет mismatch для 9 фактов в каждой из 81 ветви, всего ожидается 819 реальных matcher attempts. Вывод остаётся без derivations и содержит 128 detail entries + omissions.
 - Добавлена проверка, что metrics.rule_match_attempts == rule_match_trace_total_count и total > 128. Input/output byte budgets не увеличиваются.
 - Новый commit ожидает полного CI.
+
+
+## 2027-01-02 — Atomic preflight для durable Graph/Horn trace
+
+- После зелёного CI #53279047360 следующий hardening закрывает aggregate-byte overflow. Ранее coordinator проверял суммарный размер по ходу записи ветвей: при превышении на поздней записи могли оставаться частичные новые branches/evidence.
+- Перенесена полная проверка durable trace в preflight до обращения к HypothesisManager: тип каждой строки, canonical JSON, предел 4 KiB на запись, суммарные 64 KiB и contiguous sequence проверяются для всего массива заранее.
+- Добавлен Graph corruption integration test: 20 записей каждая не превышает 4 KiB, сумма превышает 64 KiB; после fail-closed reconciliation проверяется отсутствие новых evidence IDs и изменения branch statuses.
+- Изменение ожидает полного CI; failure/interruption recovery и remaining budgets остаются открытыми.
