@@ -654,3 +654,8 @@
 ### CI repair — restore agent fixtures after SQLite replacement (2027-01-02)
 
 CI #53293107089 выявил, что execution-failure test закрывал `:memory:` Store, создавал новую file-backed SQLite и новый AgentFactory, но не переносил/не активировал в новой БД executor и verifier. Поэтому Planner корректно возвращал BLOCKED. Тест теперь повторно создаёт и активирует оба fixture-агента после открытия новой БД, сохраняя исходный сценарий approved execution-time fault injection и durable FAILED replay. Production code и budgets не меняются; требуется полный CI Python 3.11–3.14. P0 остаётся открытым.
+
+
+### P0 STOP terminal-failure boundary coverage (2027-01-02)
+
+Расширен StopController regression test: поздний STOP должен отклоняться не только после `agent.workflow_completed`, но и после durable `agent.workflow_failed`. Это дополняет проверку идемпотентного STOP и защищает terminal ordering от переопределения уже зафиксированного failure. Это проверка отказа после terminal commit, не полноценный конкурентный stress test; production code не менялся. Полный CI Python 3.11–3.14 обязателен; P0 остаётся открытым.

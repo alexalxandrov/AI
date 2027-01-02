@@ -95,6 +95,21 @@ class StopControllerTests(unittest.TestCase):
             self.assertFalse(rejected.accepted)
             self.assertEqual(rejected.terminal_event_type, "agent.workflow_completed")
 
+            failed_terminal = EventRecord(
+                component="agent_coordinator", event_type="agent.workflow_failed",
+                event_id=str(uuid4()), occurred_at=datetime.now(timezone.utc),
+                correlation_id="workflow_already_failed",
+                message="failed", payload={"status": "failed"},
+            )
+            DurableEventBus(store).publish(failed_terminal)
+            rejected_after_failure = controller.request_stop(
+                "workflow_already_failed", requested_by="operator", reason="Too late after failure.",
+            )
+            self.assertFalse(rejected_after_failure.accepted)
+            self.assertEqual(
+                rejected_after_failure.terminal_event_type, "agent.workflow_failed",
+            )
+
 
 class ReasoningCancellationTests(unittest.TestCase):
     def test_stop_between_operations_preserves_completed_output_and_cancels_pending_node(self):
