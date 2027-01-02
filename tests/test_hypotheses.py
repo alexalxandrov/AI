@@ -133,6 +133,91 @@ class HypothesisBranchStreamTests(unittest.TestCase):
                 title="Чужая ветвь", condition="Неверная связь",
             )
 
+
+    def test_hypothesis_replay_fails_closed_on_orphan_or_invalid_transition(self):
+        from dataclasses import replace
+
+        hypothesis = self.manager.propose(
+            self.task.task_id, "Проверить replay гипотезы",
+            rationale="История должна быть непротиворечивой.", hypothesis_id="hyp_replay",
+        )
+        transition = self.manager.transition_hypothesis(
+            self.task.task_id, hypothesis.hypothesis_id, "testing",
+            reason="Начата проверка.",
+        )
+        event = next(
+            item for item in self.store.list_events(task_id=self.task.task_id)
+            if item.event_type == "reasoning.hypothesis_status_changed"
+        )
+        payload = dict(event.payload)
+        payload["previous_status"] = "rejected"
+        with self.store.transaction():
+            self.store._connection.execute(
+                "UPDATE events SET record_json = ? WHERE event_id = ?",
+                (replace(event, payload=payload).to_json(), event.event_id),
+            )
+        with self.assertRaisesRegex(HypothesisError, "status mismatch"):
+            self.manager.list_hypotheses(self.task.task_id)
+
+    def test_branch_replay_fails_closed_on_invalid_evidence_identity(self):
+        from dataclasses import replace
+
+        hypothesis = self.manager.propose(
+            self.task.task_id, "Проверить evidence replay",
+            rationale="Проверить целостность ветви.", hypothesis_id="hyp_branch_replay",
+        )
+        branch = self.manager.fork_branch(
+            self.task.task_id, hypothesis.hypothesis_id,
+            title="Ветвь evidence", condition="Evidence должно быть неизменным.",
+            branch_id="branch_replay_evidence",
+        )
+        self.manager.record_branch_evidence(
+            self.task.task_id, branch.branch_id,
+            {"kind": "test_evidence", "decision": "supported", "value": 7},
+        )
+        event = next(
+            item for item in self.store.list_events(task_id=self.task.task_id)
+            if item.event_type == "reasoning.branch_evidence_recorded"
+        )
+        payload = dict(event.payload)
+        payload["evidence_id"] = "evidence_forged"
+        with self.store.transaction():
+            self.store._connection.execute(
+                "UPDATE events SET record_json = ? WHERE event_id = ?",
+                (replace(event, payload=payload).to_json(), event.event_id),
+            )
+        with self.assertRaisesRegex(HypothesisError, "evidence identity"):
+            self.manager.list_branches(self.task.task_id)
+
+    def test_branch_replay_fails_closed_on_orphan_transition(self):
+        from dataclasses import replace
+
+        hypothesis = self.manager.propose(
+            self.task.task_id, "Проверить orphan branch event",
+            rationale="Проверить ссылочную целостность.", hypothesis_id="hyp_orphan_branch",
+        )
+        branch = self.manager.fork_branch(
+            self.task.task_id, hypothesis.hypothesis_id,
+            title="Основная ветвь", condition="Состояние должно быть восстановлено.",
+            branch_id="branch_orphan",
+        )
+        self.manager.transition_branch(
+            self.task.task_id, branch.branch_id, "running", reason="Начата проверка.",
+        )
+        event = next(
+            item for item in self.store.list_events(task_id=self.task.task_id)
+            if item.event_type == "reasoning.branch_status_changed"
+        )
+        payload = dict(event.payload)
+        payload["branch_id"] = "branch_missing"
+        with self.store.transaction():
+            self.store._connection.execute(
+                "UPDATE events SET record_json = ? WHERE event_id = ?",
+                (replace(event, payload=payload).to_json(), event.event_id),
+            )
+        with self.assertRaisesRegex(HypothesisError, "missing branch"):
+            self.manager.list_branches(self.task.task_id)
+
     def test_rejected_hypothesis_cannot_spawn_new_branches(self):
         hypothesis = self.manager.propose(
             self.task.task_id, "Ложная гипотеза", rationale="Контрпример.",

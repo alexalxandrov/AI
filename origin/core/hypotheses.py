@@ -293,57 +293,201 @@ class HypothesisManager:
 
     def list_hypotheses(self, task_id: str) -> tuple[HypothesisRecord, ...]:
         task_id = _identifier(task_id, "task_id")
+        task = self._task(task_id)
         state: dict[str, dict[str, Any]] = {}
         for event in self.store.list_events(task_id=task_id):
-            payload = dict(event.payload)
-            identifier = payload.get("hypothesis_id")
-            if not isinstance(identifier, str):
+            if event.event_type not in {
+                "reasoning.hypothesis_created",
+                "reasoning.hypothesis_status_changed",
+            }:
                 continue
+            payload = dict(event.payload)
+            identifier = _identifier(payload.get("hypothesis_id"), "hypothesis_id")
+            if event.task_id != task_id or payload.get("task_id") != task_id:
+                raise HypothesisError("hypothesis event references a different task.")
+            if event.component != "reasoning_hypotheses" or len(event.provenance_ids) != 1:
+                raise HypothesisError("hypothesis event has malformed component or provenance.")
+            provenance = self.store.get_provenance(event.provenance_ids[0])
+            expected_method = (
+                "hypothesis.propose"
+                if event.event_type == "reasoning.hypothesis_created"
+                else "hypothesis.transition"
+            )
+            if (
+                provenance is None
+                or provenance.subject_type != "hypothesis"
+                or provenance.subject_id != identifier
+                or provenance.method != expected_method
+            ):
+                raise HypothesisError("hypothesis event provenance is missing or mismatched.")
+
             if event.event_type == "reasoning.hypothesis_created":
+                if identifier in state:
+                    raise HypothesisError("duplicate hypothesis creation event.")
+                statement = _required_text(payload.get("statement"), "statement")
+                rationale = _required_text(payload.get("rationale"), "rationale")
+                if payload.get("status") != "proposed":
+                    raise HypothesisError("new hypothesis must start in proposed status.")
+                parent_id = payload.get("parent_hypothesis_id")
+                if parent_id is not None:
+                    parent_id = _identifier(parent_id, "parent_hypothesis_id")
+                    if parent_id not in state:
+                        raise HypothesisError("hypothesis creation references a missing or later parent.")
                 state[identifier] = {
                     "hypothesis_id": identifier, "task_id": task_id,
-                    "statement": payload["statement"], "rationale": payload["rationale"],
-                    "parent_hypothesis_id": payload.get("parent_hypothesis_id"),
-                    "status": payload["status"], "created_at": event.occurred_at,
-                    "updated_at": event.occurred_at, "provenance_ids": list(event.provenance_ids),
+                    "statement": statement, "rationale": rationale,
+                    "parent_hypothesis_id": parent_id, "status": "proposed",
+                    "created_at": event.occurred_at, "updated_at": event.occurred_at,
+                    "provenance_ids": list(event.provenance_ids),
                 }
-            elif event.event_type == "reasoning.hypothesis_status_changed" and identifier in state:
-                state[identifier]["status"] = payload["status"]
-                state[identifier]["updated_at"] = event.occurred_at
-                state[identifier]["provenance_ids"].extend(event.provenance_ids)
-        return tuple(HypothesisRecord(**{**item, "provenance_ids": tuple(item["provenance_ids"])})
-                     for item in state.values())
+                continue
+
+            current = state.get(identifier)
+            if current is None:
+                raise HypothesisError("hypothesis transition references a missing hypothesis.")
+            previous_status = payload.get("previous_status")
+            status = payload.get("status")
+            if previous_status != current["status"]:
+                raise HypothesisError("hypothesis transition history has a status mismatch.")
+            if status not in _HYPOTHESIS_TRANSITIONS.get(current["status"], frozenset()):
+                raise HypothesisError("hypothesis history contains an invalid status transition.")
+            if payload.get("statement") != current["statement"]:
+                raise HypothesisError("hypothesis transition changes immutable statement data.")
+            _required_text(payload.get("reason"), "reason")
+            current["status"] = status
+            current["updated_at"] = event.occurred_at
+            current["provenance_ids"].extend(event.provenance_ids)
+
+        return tuple(
+            HypothesisRecord(**{**item, "provenance_ids": tuple(item["provenance_ids"])})
+            for item in state.values()
+        )
 
     def list_branches(self, task_id: str) -> tuple[BranchRecord, ...]:
         task_id = _identifier(task_id, "task_id")
+        hypotheses = {item.hypothesis_id: item for item in self.list_hypotheses(task_id)}
         state: dict[str, dict[str, Any]] = {}
         for event in self.store.list_events(task_id=task_id):
-            payload = dict(event.payload)
-            identifier = payload.get("branch_id")
-            if not isinstance(identifier, str):
+            if event.event_type not in {
+                "reasoning.branch_created",
+                "reasoning.branch_status_changed",
+                "reasoning.branch_evidence_recorded",
+            }:
                 continue
+            payload = dict(event.payload)
+            identifier = _identifier(payload.get("branch_id"), "branch_id")
+            if event.task_id != task_id or payload.get("task_id") != task_id:
+                raise HypothesisError("branch event references a different task.")
+            if event.component != "reasoning_hypotheses" or len(event.provenance_ids) != 1:
+                raise HypothesisError("branch event has malformed component or provenance.")
             if event.event_type == "reasoning.branch_created":
+                expected_method = "hypothesis.fork_branch"
+                expected_subject_type = "reasoning_branch"
+            elif event.event_type == "reasoning.branch_status_changed":
+                expected_method = "hypothesis.branch_transition"
+                expected_subject_type = "reasoning_branch"
+            else:
+                expected_method = "hypothesis.record_branch_evidence"
+                expected_subject_type = "reasoning_branch_evidence"
+            subject_id = (
+                payload.get("evidence_id")
+                if event.event_type == "reasoning.branch_evidence_recorded"
+                else identifier
+            )
+            provenance = self.store.get_provenance(event.provenance_ids[0])
+            if (
+                provenance is None
+                or provenance.subject_type != expected_subject_type
+                or provenance.subject_id != subject_id
+                or provenance.method != expected_method
+            ):
+                raise HypothesisError("branch event provenance is missing or mismatched.")
+
+            if event.event_type == "reasoning.branch_created":
+                if identifier in state:
+                    raise HypothesisError("duplicate branch creation event.")
+                hypothesis_id = _identifier(payload.get("hypothesis_id"), "hypothesis_id")
+                hypothesis = hypotheses.get(hypothesis_id)
+                if hypothesis is None or hypothesis.status in {"rejected", "superseded"}:
+                    raise HypothesisError("branch creation references an unavailable hypothesis.")
+                title = _required_text(payload.get("title"), "title", 160)
+                condition = _required_text(payload.get("condition"), "condition")
+                if payload.get("status") != "open":
+                    raise HypothesisError("new branch must start in open status.")
+                parent_branch_id = payload.get("parent_branch_id")
+                if parent_branch_id is not None:
+                    parent_branch_id = _identifier(parent_branch_id, "parent_branch_id")
+                    parent = state.get(parent_branch_id)
+                    if parent is None or parent["hypothesis_id"] != hypothesis_id:
+                        raise HypothesisError("branch creation references a missing or foreign parent branch.")
                 state[identifier] = {
                     "branch_id": identifier, "task_id": task_id,
-                    "hypothesis_id": payload["hypothesis_id"], "title": payload["title"],
-                    "condition": payload["condition"], "status": payload["status"],
-                    "parent_branch_id": payload.get("parent_branch_id"), "reason": None,
+                    "hypothesis_id": hypothesis_id, "title": title,
+                    "condition": condition, "status": "open",
+                    "parent_branch_id": parent_branch_id, "reason": None,
                     "created_at": event.occurred_at, "updated_at": event.occurred_at,
                     "provenance_ids": list(event.provenance_ids), "evidence_ids": [],
                 }
-            elif event.event_type == "reasoning.branch_status_changed" and identifier in state:
-                state[identifier]["status"] = payload["status"]
-                state[identifier]["reason"] = payload.get("reason")
-                state[identifier]["updated_at"] = event.occurred_at
-                state[identifier]["provenance_ids"].extend(event.provenance_ids)
-            elif event.event_type == "reasoning.branch_evidence_recorded" and identifier in state:
+                continue
+
+            current = state.get(identifier)
+            if current is None:
+                raise HypothesisError("branch event references a missing branch.")
+            if payload.get("hypothesis_id") != current["hypothesis_id"]:
+                raise HypothesisError("branch event changes its hypothesis identity.")
+
+            if event.event_type == "reasoning.branch_status_changed":
+                previous_status = payload.get("previous_status")
+                status = payload.get("status")
+                if previous_status != current["status"]:
+                    raise HypothesisError("branch transition history has a status mismatch.")
+                if status not in _BRANCH_TRANSITIONS.get(current["status"], frozenset()):
+                    raise HypothesisError("branch history contains an invalid status transition.")
+                if payload.get("title") != current["title"] or payload.get("condition") != current["condition"]:
+                    raise HypothesisError("branch transition changes immutable branch data.")
+                _required_text(payload.get("reason"), "reason")
+                current["status"] = status
+                current["reason"] = payload["reason"]
+            else:
+                evidence = payload.get("evidence")
+                if not isinstance(evidence, Mapping) or not evidence:
+                    raise HypothesisError("branch evidence payload is malformed.")
+                try:
+                    encoded = json.dumps(
+                        dict(evidence), ensure_ascii=False, sort_keys=True,
+                        separators=(",", ":"), allow_nan=False,
+                    )
+                except (TypeError, ValueError, RecursionError) as exc:
+                    raise HypothesisError(f"branch evidence payload is malformed: {exc}") from exc
+                if len(encoded.encode("utf-8")) > 8192:
+                    raise HypothesisError("branch evidence payload exceeds its byte budget.")
+                expected_id = "evidence_" + hashlib.sha256(
+                    f"{identifier}:{encoded}".encode("utf-8")
+                ).hexdigest()[:32]
                 evidence_id = payload.get("evidence_id")
-                if isinstance(evidence_id, str) and evidence_id not in state[identifier]["evidence_ids"]:
-                    state[identifier]["evidence_ids"].append(evidence_id)
-                state[identifier]["provenance_ids"].extend(event.provenance_ids)
-        return tuple(BranchRecord(**{**item, "provenance_ids": tuple(item["provenance_ids"]),
-                                     "evidence_ids": tuple(item["evidence_ids"])})
-                     for item in state.values())
+                if evidence_id != expected_id or evidence_id in current["evidence_ids"]:
+                    raise HypothesisError("branch evidence identity is invalid or duplicated.")
+                if current["status"] not in {"open", "running", "inconclusive"}:
+                    raise HypothesisError("branch evidence was appended after a terminal transition.")
+                expected_type = str(evidence.get("kind", "algorithmic_evidence"))[:64]
+                expected_decision = str(evidence.get("decision", "unclassified"))[:32]
+                expected_reason = str(evidence.get("reason", "Причина не указана"))[:512]
+                if (
+                    payload.get("evidence_type") != expected_type
+                    or payload.get("decision") != expected_decision
+                    or payload.get("reason") != expected_reason
+                ):
+                    raise HypothesisError("branch evidence summary does not match its payload.")
+                current["evidence_ids"].append(evidence_id)
+
+            current["updated_at"] = event.occurred_at
+            current["provenance_ids"].extend(event.provenance_ids)
+
+        return tuple(
+            BranchRecord(**{**item, "provenance_ids": tuple(item["provenance_ids"]),
+                            "evidence_ids": tuple(item["evidence_ids"])})
+            for item in state.values()
+        )
 
     def _validated_parent_ids(self, values: tuple[str, ...]) -> tuple[str, ...]:
         if not isinstance(values, (tuple, list)) or len(values) > 32:
