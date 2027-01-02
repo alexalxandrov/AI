@@ -255,16 +255,26 @@ class AgentPlanner:
         self, task: TaskEnvelope, plan: Mapping[str, Any],
     ) -> None:
         pins = plan.get("agent_pins", {})
+        # Task-node IDs are globally unique in SQLite, not scoped by graph_id.
+        # Planner step IDs (for example "compute") are recipe-local, so namespace
+        # them by the durable task identity and remap every dependency consistently.
+        node_ids = {
+            step["step_id"]: _stable_id(
+                "planner_task_node", f"{task.task_id}:{step['step_id']}"
+            )
+            for step in plan["steps"]
+        }
         nodes = []
         for step in plan["steps"]:
             pin = pins.get(step["agent_id"], {})
             nodes.append(TaskNode(
-                node_id=step["step_id"],
+                node_id=node_ids[step["step_id"]],
                 node_type=f"agent_{step.get('role', 'executor')}",
                 title=step["step_id"],
                 objective=f"Выполнить шаг {step['step_id']} и передать результат по контракту.",
-                dependencies=tuple(step.get("depends_on", ())),
+                dependencies=tuple(node_ids[item] for item in step.get("depends_on", ())),
                 metadata={
+                    "planner_step_id": step["step_id"],
                     "agent_id": step["agent_id"],
                     "role": step.get("role", "executor"),
                     "candidate_id": pin.get("candidate_id"),

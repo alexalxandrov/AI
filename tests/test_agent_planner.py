@@ -241,16 +241,32 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertEqual(trace.task.inputs, {"expression": "2+2"})
         self.assertEqual(len(trace.graphs), 1)
         graph = trace.graphs[0]
-        self.assertEqual(set(graph.topological_order()), {"compute", "verify"})
-        nodes = {node.node_id: node for node in graph.nodes}
-        self.assertEqual(nodes["verify"].dependencies, ("compute",))
+        nodes = {node.metadata["planner_step_id"]: node for node in graph.nodes}
+        self.assertEqual(
+            {node.metadata["planner_step_id"] for node in graph.nodes},
+            {"compute", "verify"},
+        )
+        self.assertEqual(nodes["verify"].dependencies, (nodes["compute"].node_id,))
         self.assertEqual(nodes["compute"].metadata["agent_id"], "math-specialist")
         self.assertEqual(nodes["verify"].metadata["role"], "verifier")
         task_event_types = [
             stored.event.event_type for stored in trace.events
         ]
         self.assertIn("task.received", task_event_types)
-        self.assertIn("task.graph_saved", task_event_types)
+        self.assertIn("task.graph_created", task_event_types)
+
+        # Recipe-local step names repeat across tasks; persisted node IDs must not.
+        second = self.planner.propose(self.request(request_id="task-runtime-intake-002"))
+        second_event = next(
+            event for event in self.store.list_events(correlation_id=second.proposal_id)
+            if event.event_type == "agent.plan_proposed"
+        )
+        second_graph = TaskRuntime(self.store).get_trace(second_event.payload["task_id"]).graphs[0]
+        self.assertTrue(
+            {node.node_id for node in graph.nodes}.isdisjoint(
+                node.node_id for node in second_graph.nodes
+            )
+        )
         self.assertFalse(any(
             event.event_type == "agent.workflow_started"
             for event in self.store.list_events(correlation_id=proposal.plan["workflow_id"])
