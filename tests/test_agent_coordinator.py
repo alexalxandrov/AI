@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from pathlib import Path
 from unittest.mock import patch
 
@@ -555,6 +557,79 @@ class AgentCoordinatorTests(unittest.TestCase):
         self.assertEqual(event_types.count("agent.workflow_cancelled"), 1)
         self.assertEqual(event_types.count("agent.workflow_failed"), 0)
         self.assertTrue(controller.is_stop_requested(workflow_id))
+    def test_terminal_failure_commit_wins_concurrent_stop_from_second_connection(self):
+        workflow_id = "terminal-failure-stop-cross-connection"
+        plan = {
+            "workflow_id": workflow_id,
+            "title": "Terminal failure против позднего STOP",
+            "steps": [
+                {
+                    "step_id": "bad", "agent_id": "arithmetic-helper",
+                    "inputs": {"expression": 123}, "operations": operations(),
+                    "output_bindings": output_bindings(),
+                },
+            ],
+        }
+        stop_store = SQLiteStore(self.root / "origin.sqlite3")
+        controller = StopController(stop_store)
+        terminal_transaction_entered = Event()
+        stop_attempting = Event()
+        release_terminal = Event()
+        original_publish = self.coordinator._publish
+
+        def pause_before_terminal_publish(
+            workflow_id_arg, event_type, key, message, payload, **kwargs,
+        ):
+            if event_type == "agent.workflow_failed":
+                terminal_transaction_entered.set()
+                if not stop_attempting.wait(timeout=5):
+                    raise TimeoutError("Concurrent STOP worker did not start.")
+                if not release_terminal.wait(timeout=5):
+                    raise TimeoutError("Terminal failure transaction release timed out.")
+            return original_publish(
+                workflow_id_arg, event_type, key, message, payload, **kwargs,
+            )
+
+        def request_stop():
+            stop_attempting.set()
+            return controller.request_stop(
+                workflow_id, requested_by="external_tui",
+                reason="Concurrent STOP while terminal failure commit holds SQLite write lock.",
+            )
+
+        try:
+            with patch.object(self.coordinator, "_publish", pause_before_terminal_publish):
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    workflow_future = executor.submit(self.coordinator.execute, plan)
+                    self.assertTrue(terminal_transaction_entered.wait(timeout=10))
+                    stop_future = executor.submit(request_stop)
+                    try:
+                        self.assertTrue(stop_attempting.wait(timeout=5))
+                    finally:
+                        release_terminal.set()
+                    result = workflow_future.result(timeout=15)
+                    stop_result = stop_future.result(timeout=15)
+
+            self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+            self.assertFalse(stop_result.accepted)
+            self.assertEqual(stop_result.terminal_event_type, "agent.workflow_failed")
+            events = self.store.list_events(correlation_id=workflow_id)
+            terminal_types = [
+                item.event_type for item in events
+                if item.event_type in {
+                    "agent.workflow_completed", "agent.workflow_failed",
+                    "agent.workflow_cancelled",
+                }
+            ]
+            self.assertEqual(terminal_types, ["agent.workflow_failed"])
+            self.assertFalse(any(
+                item.event_type == "agent.workflow_stop_requested" for item in events
+            ))
+            self.assertEqual(self.store.integrity_check(), ("ok",))
+            self.assertEqual(self.store.foreign_key_check(), ())
+        finally:
+            stop_store.close()
+
     def test_cycle_and_undeclared_reference_are_rejected_before_any_side_effect(self):
         plan = self.plan()
         plan["workflow_id"] = "cycle-workflow"
