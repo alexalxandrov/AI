@@ -665,3 +665,12 @@ CI #53293107089 выявил, что execution-failure test закрывал `:m
 Добавлен coordinator-level deterministic race regression: callback получает уже durable `agent.workflow_step_failed`, запрашивает внешний STOP до входа в `_finish_failed` и его terminal transaction. Ожидается, что STOP выигрывает: workflow получает ровно один `agent.workflow_cancelled`, а `agent.workflow_failed` не публикуется. Это проверяет ordering на реальной границе coordinator/event bus; это не многопоточный stress test и не заменяет отдельную SQLite concurrency проверку. Production code не менялся. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.
 
 CI follow-up (2027-01-02): первый прогон нового теста выявил ошибку самого тестового модуля — отсутствовал импорт `StopController` (`NameError`), одинаково на Python 3.11–3.14. Добавлен явный импорт из `origin.core.cancellation`; логика теста и production code не менялись. Требуется повторный полный CI.
+
+
+## 2027-01-02 — P0 concurrent STOP requests across SQLite connections
+
+- Добавлен многопоточный regression test: два независимых SQLiteStore connection стартуют `StopController.request_stop` одновременно через Barrier.
+- Контракт: оба caller получают accepted, ровно один результат отмечен duplicate, event ID одинаковый, в event log только одна STOP-запись и одна provenance-ссылка.
+- После гонки проверяются SQLite integrity_check и foreign_key_check.
+- Это проверяет сериализуемость и идемпотентность параллельных STOP requests между отдельными SQLite connections; это не заявляется как STOP-vs-terminal commit race.
+- Production code и runtime budgets не менялись. Требуется полный CI Python 3.11–3.14.

@@ -282,3 +282,8 @@ CI #53293107089 выявил, что execution-failure test закрывал `:m
 ### P0 STOP vs terminal workflow failure race (2027-01-02)
 
 Добавлен coordinator-level deterministic race regression: callback получает уже durable `agent.workflow_step_failed`, запрашивает внешний STOP до входа в `_finish_failed` и его terminal transaction. Ожидается, что STOP выигрывает: workflow получает ровно один `agent.workflow_cancelled`, а `agent.workflow_failed` не публикуется. Это проверяет ordering на реальной границе coordinator/event bus; это не многопоточный stress test и не заменяет отдельную SQLite concurrency проверку. Production code не менялся. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.
+
+
+## 2027-01-02 — Concurrent durable STOP request coverage
+
+Добавлен threaded тест с двумя независимыми SQLiteStore connections: конкурентные STOP requests одного workflow должны сериализоваться в одну durable запись с одним event ID и provenance; второй запрос возвращает duplicate. Проверяются SQLite integrity и foreign keys. Это реальная межсоединительная конкуренция для идемпотентности STOP, но не конкурентная гонка STOP против terminal commit. Production code не менялся; полный CI Python 3.11–3.14 ожидается.

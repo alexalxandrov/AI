@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from pathlib import Path
 from unittest.mock import patch
 
@@ -61,6 +63,43 @@ class CancellationTokenTests(unittest.TestCase):
 
 
 class StopControllerTests(unittest.TestCase):
+    def test_concurrent_stop_requests_from_independent_sqlite_connections_are_serializable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            database_path = Path(temporary) / "concurrent-stop.sqlite3"
+            first_store = SQLiteStore(database_path)
+            second_store = SQLiteStore(database_path)
+            try:
+                controllers = (StopController(first_store), StopController(second_store))
+                barrier = Barrier(2)
+
+                def request(controller, actor):
+                    barrier.wait(timeout=5)
+                    return controller.request_stop(
+                        "concurrent-stop-workflow", requested_by=actor,
+                        reason="Concurrent external STOP request.",
+                    )
+
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    futures = [
+                        executor.submit(request, controllers[0], "operator-a"),
+                        executor.submit(request, controllers[1], "operator-b"),
+                    ]
+                    results = [future.result(timeout=10) for future in futures]
+
+                self.assertTrue(all(item.accepted for item in results))
+                self.assertEqual(sorted(item.duplicate for item in results), [False, True])
+                self.assertEqual(len({item.event_id for item in results}), 1)
+                events = first_store.list_events(correlation_id="concurrent-stop-workflow")
+                stop_events = [
+                    item for item in events if item.event_type == "agent.workflow_stop_requested"
+                ]
+                self.assertEqual(len(stop_events), 1)
+                self.assertEqual(len(stop_events[0].provenance_ids), 1)
+                self.assertEqual(first_store.integrity_check(), ("ok",))
+                self.assertEqual(first_store.foreign_key_check(), ())
+            finally:
+                first_store.close()
+                second_store.close()
     def test_stop_request_is_durable_idempotent_and_rejected_after_terminal(self):
         from origin.core.events import DurableEventBus
         from origin.core.models import EventRecord
