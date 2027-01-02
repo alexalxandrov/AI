@@ -235,3 +235,8 @@ Input/operation budgets дополнительно остаются покрыт
 ## Текущий P0 follow-up — verifier-disagreement FAILED replay (2027-01-02)
 
 Расширен Graph verifier-disagreement test: после independent verdict failed и inconclusive child branches выполняется SQLite close/reopen с новыми Store/Factory/Planner. Replay обязан вернуть тот же terminal FAILED как duplicate; execution/task IDs, OperationRecord IDs/status/result_hash, workflow/execution event IDs, branch-evidence IDs и inconclusive statuses неизменны; agent.workflow_verification_failed остаётся ровно один; integrity/foreign-key checks чистые. Полный CI 3.11–3.14 обязателен. P0 не закрывать.
+
+
+### Исправление ожидания статуса verifier step
+
+После CI #53286741131 тест восстановление negative verifier verdict скорректирован: workflow step в роли verifier обязан иметь status failed при verdict failed, хотя собственный AgentRuntime invocation завершил вычисление. Снимки операций, executions, evidence и replay остаются без изменений. Новый полный CI обязателен.

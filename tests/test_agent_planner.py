@@ -1184,7 +1184,10 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         executor_step = next(step for step in result.steps if step.role == "executor")
         verifier_step = next(step for step in result.steps if step.role == "verifier")
         self.assertEqual(executor_step.status, "succeeded")
-        self.assertEqual(verifier_step.status, "succeeded")
+        # Coordinator correctly records the verifier workflow step as failed
+        # when the independent verdict rejects the executor's mathematically false output.
+        self.assertEqual(verifier_step.status, "failed")
+        self.assertIn("Independent verification verdict: failed", verifier_step.error or "")
         execution_ids = (executor_step.execution_id, verifier_step.execution_id)
         task_ids = (executor_step.task_id, verifier_step.task_id)
         self.assertTrue(all(execution_ids))

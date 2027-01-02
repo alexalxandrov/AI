@@ -621,3 +621,10 @@
 - Сверяются executor/verifier execution IDs, task IDs, все durable OperationRecord IDs/status/result_hash, event IDs, evidence IDs и inconclusive branch statuses; verifier failed event остаётся ровно один.
 - Проверяются integrity_check и foreign_key_check до и после replay. Production code и budgets не менялись.
 - Ожидается полный CI Python 3.11–3.14.
+
+
+## 2027-01-02 — CI repair: verifier workflow-step status in failure replay test
+
+- CI #53286741131 выявил неверное ожидание теста: execution самого verifier завершился успешно на уровне AgentRuntime, но coordinator корректно завершил его workflow step со статусом failed, потому что независимый verdict отклонил executor result.
+- Исправлено только ожидание теста и документирование причины; snapshot/replay критерии и production code не менялись.
+- Требуется повторный полный CI Python 3.11–3.14.

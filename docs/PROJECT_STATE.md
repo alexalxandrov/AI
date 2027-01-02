@@ -249,3 +249,8 @@ PR #40 добавил append-only evidence для каждой сохранён�
 ## 2027-01-02 — P0 verifier-disagreement terminal recovery (CI pending)
 
 После успешного CI #53286378025 для output-budget FAILED replay добавлен следующий regression test: независимый Graph verifier отклоняет structurally-valid, hash-consistent, но математически ложную стоимость маршрута. Workflow FAILED, child branches inconclusive. После SQLite restart новый Planner обязан восстановить тот же terminal FAILED без повторного executor/verifier execution, изменения OperationRecords, event/evidence IDs или branch statuses. Новый инкремент CI pending; main не изменяется, PR/merge не создаются.
+
+
+### CI repair — verifier failed step is expected after negative verdict (CI pending)
+
+CI #53286741131: новый recovery test неверно ожидал verifier workflow-step status succeeded. Runtime invocation может успешно вычислить verdict, но coordinator помечает verifier step failed, если verdict равен failed. Assertion исправлен на failed и проверяет диагностическую причину. Production behavior не менялся; повторный полный CI обязателен.
