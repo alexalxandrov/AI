@@ -1847,7 +1847,31 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     if event.event_type == "reasoning.branch_evidence_recorded"
                     and event.payload["evidence"].get("kind") == evidence_kind
                 ]
-                self.assertEqual(len(partial), 1)
+                artifact = executor_event.payload["output"]["result"]
+                trace_key = "route_trace" if task_type == "graph_path" else "rule_match_trace"
+                total_key = (
+                    "route_trace_total_count" if task_type == "graph_path"
+                    else "rule_match_trace_total_count"
+                )
+                self.assertEqual(len(partial), artifact[total_key])
+                self.assertEqual(len(partial), len(artifact[trace_key]))
+                # Pending reconciliation already persisted every algorithmic evidence row.
+                # The verifier replay has advanced exactly the first branch lifecycle; the
+                # remaining branches must still be running when the process is interrupted.
+                prefix = "br_graph_" if task_type == "graph_path" else "br_horn_"
+                partial_branches = [
+                    item for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
+                    if item.branch_id.startswith(prefix) and "_limit_" not in item.branch_id
+                ]
+                terminal_branches = [
+                    item for item in partial_branches
+                    if item.status in {"supported", "pruned"}
+                ]
+                self.assertEqual(len(terminal_branches), 1)
+                self.assertEqual(
+                    sum(item.status == "running" for item in partial_branches),
+                    len(partial_branches) - 1,
+                )
 
                 # Reopen the same durable database. The persisted STOP must win before
                 # workflow success, while reconciliation safely completes verified evidence.

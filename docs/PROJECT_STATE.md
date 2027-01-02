@@ -323,3 +323,7 @@ CI #53296027205 завершился failure на Python 3.11–3.14 из-за �
 ### CI repair — STOP during partial Graph/Horn reconciliation (2027-01-02)
 
 CI #53298487235 выявил неверную точку fault injection: coordinator сначала сохраняет algorithmic evidence с verdict=pending сразу после executor completion, ещё до запуска verifier. Поэтому первый вызов record_branch_evidence не мог сопровождаться durable verifier event. Тест исправлен: он пропускает pending phase и имитирует STOP только после появления durable independent verifier event, на первом последующем reconciliation evidence row. Это сохраняет реальную границу «verdict уже durable, reconciliation ещё не завершена». Production code не менялся; требуется повторный полный CI Python 3.11–3.14.
+
+### CI repair — distinguish durable algorithmic evidence from partial verdict reconciliation (2027-01-02)
+
+CI #53299061459 подтвердил, что fault injection теперь попадает после durable verifier verdict, но тест ошибочно ожидал одну evidence-запись. Все Graph/Horn evidence rows закономерно сохраняются заранее при executor completion с verdict=pending; независимая проверка затем меняет lifecycle ветвей. Тест теперь проверяет полный неизменный набор evidence/trace rows и ровно одну уже переведённую в supported/pruned ветвь при остальных running. Это фиксирует частичную reconciliation по состояниям ветвей, а не по количеству уже durable algorithmic evidence. Production code не менялся; требуется повторный полный CI Python 3.11–3.14.
