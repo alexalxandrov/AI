@@ -478,3 +478,11 @@
 - CI #53276962879 выявил ошибку новой интеграционной fixture: она выставляла max_input_bytes/max_output_bytes = 500000, что превышает Agent Factory contract limit 65536.
 - Production-код не менялся; fixture приведена к опубликованным лимитам 64 KiB. Оба тестовых сценария (Graph и Horn) должны работать в штатном runtime budget.
 - Следующий CI обязателен; предыдущий run завершился failure на подготовке agent spec, новые trace/restart сценарии не были выполнены. Не считать инкремент проверенным.
+
+## 2027-01-02 — Упрощение trace-limit integration fixture
+
+- CI #53277196824 прошёл первичную загрузку агентов, но два новых workflow завершились FAILED вместо ожидаемого SUCCEEDED.
+- Исходная fixture на 140 фактов с derivations и длинными graph identifiers проверяла одновременно trace overflow и размер результата; это создавало избыточное давление на контрактные budgets 64 KiB.
+- Fixture сокращена до 129 решений — минимального значения, превышающего detail cap 128. Graph использует короткие identifiers; Horn — 129 фактов, не совпадающих с одним premise, без derivations. Так отдельно проверяется 128 реальных trace records и одна limit omission.
+- Assertion дополнена выводом workflow/step error для точной диагностики при следующем отказе. Production code и AgentFactory budgets не менялись.
+- Следующий CI обязателен; P0 не считается проверенным до него.

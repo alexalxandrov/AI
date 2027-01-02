@@ -164,3 +164,8 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 - CI #53276962879 выявил только fixture configuration issue в двух подслучаях нового теста: 500000-byte limits против AgentFactory maximum 65536 bytes.
 - Fixture скорректирована; production Agent Factory limits не изменяются. Исправленный commit ожидает полного CI; branch P0 остаётся незавершённым.
+
+### P0 trace-limit fixture refinement (2027-01-02)
+
+- CI #53277196824: Graph/Horn integration tests дошли до execution, но получили FAILED. Fixture уменьшена с 140 до 129 решений и упрощена для исключения ненужного output-budget pressure; AgentFactory limits сохранены.
+- Assertion дополнена диагностикой workflow/step errors. Исправление ожидает CI.

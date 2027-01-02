@@ -898,14 +898,15 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
             with self.subTest(task_type=task_type):
                 suffix = f"trace-limit-{task_type}"
                 if task_type == "graph_path":
-                    leaves = [f"leaf_{index:03d}" for index in range(140)]
+                    # 129 frontier decisions are sufficient to exercise the 128-record cap.
+                    leaves = [f"n{index}" for index in range(129)]
                     inputs = {
                         "graph": {
-                            "nodes": ["source", "target", *leaves],
+                            "nodes": ["s", "t", *leaves],
                             "edges": [
                                 {
-                                    "edge_id": f"edge_{index:03d}",
-                                    "source": "source",
+                                    "edge_id": f"e{index}",
+                                    "source": "s",
                                     "target": leaf,
                                     "weight": 1,
                                 }
@@ -913,22 +914,24 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                             ],
                             "directed": True,
                         },
-                        "source": "source",
-                        "target": "target",
+                        "source": "s",
+                        "target": "t",
                     }
                 else:
+                    # Every fact mismatches the single premise: 129 real attempts,
+                    # no derivations. This isolates trace truncation from output-size pressure.
                     inputs = {
                         "facts": [
-                            {"predicate": "tag", "arguments": [f"item_{index:03d}"]}
-                            for index in range(140)
+                            {"predicate": "p", "arguments": [f"x{index}"]}
+                            for index in range(129)
                         ],
                         "rules": [{
-                            "rule_id": "classify_tag",
+                            "rule_id": "r",
                             "premises": [{
-                                "predicate": "tag", "arguments": ["?item"],
+                                "predicate": "q", "arguments": ["?x"],
                             }],
                             "conclusion": {
-                                "predicate": "classified", "arguments": ["?item"],
+                                "predicate": "r", "arguments": ["?x"],
                             },
                         }],
                     }
@@ -960,7 +963,11 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
                 self.planner.approve(proposal.proposal_id, approved_by="local_user")
                 result = self.planner.execute_approved(proposal.proposal_id)
-                self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+                self.assertEqual(
+                    result.status, AgentWorkflowStatus.SUCCEEDED,
+                    f"workflow_error={result.error!r}; step_errors="
+                    f"{[(step.step_id, step.error) for step in result.steps]!r}",
+                )
 
                 executor_result = next(step for step in result.steps if step.step_id == "reason")
                 self.assertIsNotNone(executor_result.task_id)

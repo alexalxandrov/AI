@@ -124,3 +124,7 @@ CI #53208766667 завершился failure из-за тестового JSON e
 ### CI failure follow-up — Agent Factory test budget contract (2027-01-02)
 
 CI #53276962879 завершился failure во всех четырёх Python jobs до запуска новых сценариев: integration fixture превышала предельные 65 536 bytes на input/output, зафиксированные AgentFactory spec validator. Исправление: убрать незаконное увеличение тестовых бюджетов и оставить fixture в штатном диапазоне. Production limits не расширяются. Следующий CI должен подтвердить фактический размер graph/Horn outputs и прохождение restart/replay tests.
+
+### CI failure follow-up — isolate trace limit from workflow output budgets (2027-01-02)
+
+CI #53277196824 показал, что новые Graph/Horn integration cases завершаются FAILED при исходной 140-item fixture. Fixture изменена: ровно 129 реальных решений (на одно больше detail cap), короткие graph identifiers, Horn no-match case без derivations. Assertion показывает workflow/step errors. Production budgets не менялись. Нужен повторный CI; если failure сохранится, использовать конкретную диагностическую ошибку вместо предположений.
