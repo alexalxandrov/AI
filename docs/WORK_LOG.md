@@ -1,3 +1,9 @@
+## 2027-01-02 — Исправление regression-теста conflicting terminal workflow history
+- CI #912 (run ID `53321094260`) завершился failure на Python 3.11–3.14.
+- Единственная ошибка во всех четырёх matrix jobs: `test_workflow_replay_rejects_conflicting_terminal_events` вызывал отсутствующий `self.request()` в классе `AgentPlannerRecipeVerifierTests`.
+- Исправление использует штатный Graph recipe scenario, активирует отдельные executor/verifier agents и выбирает task_id по шагу `reason`; проверка противоречивой terminal history и отсутствие новых events/branches/evidence сохранены.
+- Production code этим исправлением не меняется. Требуется повторный полный CI Python 3.11–3.14.
+
 # Журнал работ ORIGIN
 
 Журнал дополняется; старые записи не переписываются.

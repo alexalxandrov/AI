@@ -8,7 +8,7 @@
 ## Текущая рабочая ветка P0
 
 - Branch: `agent/gpt6/p0-graph-horn-branch-evidence-v1`.
-- Последний подтверждённый commit: `f6dd94a2a489c07a229bdcc82c13f3038afe86644a562f8187910c6ce5421742`; CI #911 success на Python 3.11–3.14.
+- Последний commit: `dff7f0868261e02c9fa64b7d14b685b17def350340209c65eddae44de9f04742`; CI #912 failure на Python 3.11–3.14 из-за отсутствующего test helper `request()` в `AgentPlannerRecipeVerifierTests`. Исправление теста подготовлено на текущей ветке; повторный CI ожидается.
 - CI #910 подтвердил Graph/Horn semantic preflight без side effects при повреждённой поздней trace row.
 - Следующий инкремент добавляет fail-closed terminal workflow history validation. P0 остаётся открытым; `main` не изменялся.
 

@@ -14,6 +14,7 @@
 
 - CI #53318589509 (run #910), commit `0af15520c61b5a1f8de7a62024a2e4e20c545202bdfbd6a7ffd0ee7d62f43626`: success на Python 3.11–3.14. Подтверждён fail-closed preflight семантики Graph/Horn до первой записи branch/evidence.
 - CI #53319465467 (run #911), commit `f6dd94a2a489c07a229bdcc82c13f3038afe86644a562f8187910c6ce5421742`: success на Python 3.11–3.14. Общая bounded trace validation вынесена в `_validated_algorithmic_trace` и используется при replay и перед записью evidence.
+- CI #53321094260 (run #912), commit `dff7f0868261e02c9fa64b7d14b685b17def350340209c65eddae44de9f04742`: failure на Python 3.11–3.14. Все четыре job завершились одной ошибкой тестовой обвязки: `AgentPlannerRecipeVerifierTests` не имеет helper `request()`; production traceback не выявлен. Исправление теста переведено на существующий Graph recipe fixture; повторный полный CI обязателен.
 
 ### Следующий P0 increment — fail-closed workflow terminal history
 

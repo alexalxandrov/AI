@@ -1450,9 +1450,21 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 self.assertEqual(branches_after, branches_before)
 
     def test_workflow_replay_rejects_conflicting_terminal_events(self):
-        proposal = self.planner.propose(self.request(
-            request_id="conflicting-terminal-workflow-001",
+        task_type, inputs, executor_capability, verifier_capability = next(
+            item for item in self.SCENARIOS if item[0] == "graph_path"
+        )
+        self.activate(recipe_agent_spec(
+            "conflicting-terminal-graph-executor", executor_capability, task_type,
         ))
+        self.activate(recipe_agent_spec(
+            "conflicting-terminal-graph-verifier", verifier_capability, task_type, verifier=True,
+        ))
+        proposal = self.planner.propose({
+            "request_id": "conflicting-terminal-workflow-001",
+            "task_type": task_type,
+            "title": "Проверка противоречивой terminal history",
+            "inputs": inputs,
+        })
         self.planner.approve(proposal.proposal_id, approved_by="local_user")
         result = self.planner.execute_approved(proposal.proposal_id)
         self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
@@ -1467,14 +1479,14 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 "plan_sha256": proposal.plan_sha256,
                 "title": proposal.plan["title"],
                 "status": "failed",
-                "failed_step_id": "compute",
+                "failed_step_id": "reason",
                 "error": "Injected conflicting terminal history.",
             },
         )
         events_before = tuple(
             event.event_id for event in self.store.list_events(correlation_id=workflow_id)
         )
-        task_id = result.steps[0].task_id
+        task_id = next(step.task_id for step in result.steps if step.step_id == "reason")
         manager = HypothesisManager(TaskRuntime(self.store))
         branches_before = tuple(sorted(
             (item.branch_id, item.status) for item in manager.list_branches(task_id)
