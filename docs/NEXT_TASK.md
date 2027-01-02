@@ -225,3 +225,8 @@ Input/operation budgets дополнительно остаются покрыт
 ## Текущий P0 follow-up — terminal FAILED replay after output-budget rejection (2027-01-02)
 
 Расширен Graph integration test на file-backed SQLite и новый Store/Factory/Planner после отказа max_output_bytes. Критерии: один durable agent.execution_started и agent.output_contract_failed; reasoning OperationRecords сохранены со статусом succeeded; replay возвращает тот же terminal FAILED как duplicate; workflow/execution event IDs и operation IDs/status/result_hash не меняются; integrity/foreign-key checks чистые. Новый тест ожидает полный CI Python 3.11–3.14. Следом продолжить verifier-disagreement failure replay и остальные failure/cancellation/budget acceptance criteria; P0 не закрывать.
+
+
+### Test repair — output-budget FAILED replay
+
+Исправлено расположение SQLite restart/replay assertions: все assertions относятся к output-budget failure test, verifier-disagreement test не затронут. Требуется полный CI Python 3.11–3.14; production code не менялся.

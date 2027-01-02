@@ -239,3 +239,8 @@ PR #40 добавил append-only evidence для каждой сохранён�
 База: commit 7b023a7e (CI #53285973727 — success на Python 3.11–3.14; все unit/bootstrap/diagnostics/platform/TUI checks зелёные).
 
 Следующий regression increment расширяет end-to-end Graph output-budget failure case: reasoning operations уже durable и succeeded, но итоговый output отклонён Agent Spec. После file-backed SQLite restart повторный вызов должен восстановить terminal FAILED как duplicate, не создавая новых operation IDs, workflow/execution events и не меняя result hashes. Производственный код и лимиты не менялись. Тест ожидает CI; P0 остаётся открытым.
+
+
+### Test placement correction — output-budget FAILED replay (CI pending)
+
+При review diff replay assertions были найдены в соседнем verifier-disagreement test из-за повторяющегося якоря; исправлено расположение блока внутри output-budget recovery test. Production code не изменялся. Commit и полный CI pending.

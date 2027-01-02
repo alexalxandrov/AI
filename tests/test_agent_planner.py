@@ -1155,62 +1155,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         self.assertFalse(any(
             event.event_type == "agent.workflow_completed" for event in events
         ))
-        self.assertIsNotNone(executor_failure.execution_id)
-        self.assertIsNotNone(executor_failure.task_id)
 
-        # Reasoning completed and committed its operations; only the Agent Spec
-        # output-byte contract rejected the aggregate result.
-        committed_operations = self.store.list_operations(task_id=executor_failure.task_id)
-        self.assertTrue(committed_operations)
-        self.assertTrue(all(item.status.value == "succeeded" for item in committed_operations))
-        operation_snapshot = tuple(
-            (item.operation_id, item.status.value, item.result_hash)
-            for item in committed_operations
-        )
-        workflow_id = proposal.plan["workflow_id"]
-        execution_id = executor_failure.execution_id
-        workflow_event_ids = tuple(
-            event.event_id for event in self.store.list_events(correlation_id=workflow_id)
-        )
-        execution_events = self.store.list_events(correlation_id=execution_id)
-        execution_event_ids = tuple(event.event_id for event in execution_events)
-        self.assertEqual(sum(
-            event.event_type == "agent.execution_started" for event in execution_events
-        ), 1)
-        self.assertEqual(sum(
-            event.event_type == "agent.output_contract_failed" for event in execution_events
-        ), 1)
-        self.assertEqual(self.store.integrity_check(), ("ok",))
-        self.assertEqual(self.store.foreign_key_check(), ())
-
-        # A new process must restore the FAILED terminal result without redispatch.
-        self.store.close()
-        self.store = SQLiteStore(database_path)
-        self.factory = AgentFactory(self.root, self.store)
-        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
-        replayed = self.planner.execute_approved(proposal.proposal_id)
-        self.assertTrue(replayed.duplicate)
-        self.assertEqual(replayed.status, AgentWorkflowStatus.FAILED)
-        self.assertEqual(replayed.event_id, result.event_id)
-        replayed_failure = next(step for step in replayed.steps if step.step_id == "reason")
-        self.assertEqual(replayed_failure.execution_id, execution_id)
-        self.assertEqual(replayed_failure.task_id, executor_failure.task_id)
-
-        replayed_operations = self.store.list_operations(task_id=executor_failure.task_id)
-        self.assertEqual(
-            tuple((item.operation_id, item.status.value, item.result_hash) for item in replayed_operations),
-            operation_snapshot,
-        )
-        self.assertEqual(
-            tuple(event.event_id for event in self.store.list_events(correlation_id=workflow_id)),
-            workflow_event_ids,
-        )
-        self.assertEqual(
-            tuple(event.event_id for event in self.store.list_events(correlation_id=execution_id)),
-            execution_event_ids,
-        )
-        self.assertEqual(self.store.integrity_check(), ("ok",))
-        self.assertEqual(self.store.foreign_key_check(), ())
         self.assertTrue(any(
             event.event_type == "agent.workflow_failed" for event in events
         ))
@@ -1290,6 +1235,62 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         self.assertFalse(any(
             event.event_type == "agent.workflow_completed" for event in events
         ))
+        self.assertIsNotNone(executor_failure.execution_id)
+        self.assertIsNotNone(executor_failure.task_id)
+
+        # Reasoning completed and committed its operations; only the Agent Spec
+        # output-byte contract rejected the aggregate result.
+        committed_operations = self.store.list_operations(task_id=executor_failure.task_id)
+        self.assertTrue(committed_operations)
+        self.assertTrue(all(item.status.value == "succeeded" for item in committed_operations))
+        operation_snapshot = tuple(
+            (item.operation_id, item.status.value, item.result_hash)
+            for item in committed_operations
+        )
+        workflow_id = proposal.plan["workflow_id"]
+        execution_id = executor_failure.execution_id
+        workflow_event_ids = tuple(
+            event.event_id for event in self.store.list_events(correlation_id=workflow_id)
+        )
+        execution_events = self.store.list_events(correlation_id=execution_id)
+        execution_event_ids = tuple(event.event_id for event in execution_events)
+        self.assertEqual(sum(
+            event.event_type == "agent.execution_started" for event in execution_events
+        ), 1)
+        self.assertEqual(sum(
+            event.event_type == "agent.output_contract_failed" for event in execution_events
+        ), 1)
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
+
+        # A new process must restore the FAILED terminal result without redispatch.
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+        replayed = self.planner.execute_approved(proposal.proposal_id)
+        self.assertTrue(replayed.duplicate)
+        self.assertEqual(replayed.status, AgentWorkflowStatus.FAILED)
+        self.assertEqual(replayed.event_id, result.event_id)
+        replayed_failure = next(step for step in replayed.steps if step.step_id == "reason")
+        self.assertEqual(replayed_failure.execution_id, execution_id)
+        self.assertEqual(replayed_failure.task_id, executor_failure.task_id)
+
+        replayed_operations = self.store.list_operations(task_id=executor_failure.task_id)
+        self.assertEqual(
+            tuple((item.operation_id, item.status.value, item.result_hash) for item in replayed_operations),
+            operation_snapshot,
+        )
+        self.assertEqual(
+            tuple(event.event_id for event in self.store.list_events(correlation_id=workflow_id)),
+            workflow_event_ids,
+        )
+        self.assertEqual(
+            tuple(event.event_id for event in self.store.list_events(correlation_id=execution_id)),
+            execution_event_ids,
+        )
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
 
     def test_stop_inside_agent_runtime_preserves_committed_operation_and_replays_after_restart(self):
         database_path = self.root / "runtime-stop-replay.sqlite3"

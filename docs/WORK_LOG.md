@@ -606,3 +606,9 @@
 - Повторное выполнение approved proposal обязано вернуть duplicate terminal FAILED с тем же workflow event, тем же execution ID/task ID и без новых workflow/execution events.
 - Проверяются единичные execution-start/output-contract-failure events и SQLite integrity/foreign-key checks до и после replay.
 - Production code и budgets не менялись. Новый тест ожидает полного CI Python 3.11–3.14.
+
+
+## 2027-01-02 — Test patch placement correction
+
+- Diff review обнаружил, что повторяющийся assertion anchor первоначально поместил FAILED replay assertions в соседний verifier-disagreement test.
+- Блок перенесён внутрь output-budget recovery test; production code не менялся. Повторный полный CI обязателен.
