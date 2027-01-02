@@ -104,3 +104,19 @@ CI #53206710727 выявил:
 ### CI repair — mappingproxy in malformed Horn trace test (2027-01-01)
 
 CI #53208766667 завершился failure из-за тестового JSON encoder: immutable nested mappings (mappingproxy) не сериализуются стандартным json.dumps. Исправлен encoder в тесте. Повторный CI обязателен; P0 остаётся открытым.
+
+
+### P0 increment — durable trace byte limits and cancellation replay (2027-01-02)
+
+Изменения подготовлены в текущей ветке поверх f4013aa2f348e02c0f6445ba9e970ad3a79604eae26caeb967d8a8b32eb03ca9:
+- Coordinator повторно проверяет durable Graph/Horn trace: ≤4 KiB на запись и ≤64 KiB на family trace; нарушение fail-closed.
+- Integration tests создают усечённые Graph/Horn traces (140 решений): 128 сохранённых ветвей с terminal statuses после verifier и отдельная inconclusive limit branch.
+- Добавлена проверка Graph max_expansions.
+- Cancellation replay проверяется через закрытие и повторное открытие file-backed SQLite и повторный вызов planner; ожидаются прежний CANCELLED terminal, duplicate result и отсутствие новых evidence IDs/status drift.
+
+Новый инкремент требует CI. Остаток после него:
+1. Подтвердить CI и при ошибках исправить код/тесты.
+2. Проверить aggregate trace byte overflow и попытки повреждения больших durable payloads.
+3. Добавить process-interruption recovery между завершением executor и verifier, включая restart/replay.
+4. Расширить end-to-end checks failure, operation/input/output budgets, graph expansion и Horn match exhaustion; ни один limit/failure path не должен приводить к supported без независимого passed.
+5. Продолжить STOP/reconciliation fault injection после SQLite restart и закрыть все P0 acceptance criteria только после полного зелёного CI.

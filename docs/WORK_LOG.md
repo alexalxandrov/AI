@@ -463,3 +463,12 @@
 - CI #53208766667 обнаружил один тестовый дефект: вложенные immutable output mappings представлены как mappingproxy, который стандартный json.dumps напрямую не сериализует.
 - Исправлен тестовый canonical hash calculation: nested mapping-like values нормализуются в dict через JSON default handler; production coordinator logic не менялась.
 - Остальные новые тесты, выполненные до ошибки, прошли на Python 3.11; полный matrix остаётся красным до повторного CI.
+
+### P0 hardening — durable trace byte limits and SQLite cancellation replay (2027-01-02)
+
+- CI #53210863601 подтвердил commit f4013aa2f348e02c0f6445ba9e970ad3a79604eae26caeb967d8a8b32eb03ca9: Python 3.11–3.14, unit tests, bootstrap, diagnostics, platform detection и TUI smoke завершились success.
+- В AgentCoordinator добавлена повторная проверка byte budgets при чтении durable Graph/Horn trace: не более 4 KiB на запись и 64 KiB на семейство трассы. Oversized persisted evidence теперь fail-closed до создания/перехода дочерних ветвей.
+- Добавлены integration cases на 140 решений Graph/Horn: сохраняется bounded prefix из 128 решений, counters учитывают пропущенные решения, отдельная limit-ветвь остаётся inconclusive, обычные ветви получают terminal status только после passed verifier.
+- Добавлен негативный тест на чрезмерный размер durable trace record; добавлена явная проверка max_expansions в Graph limits.
+- STOP recovery test переведён на file-backed SQLite: после cancellation база закрывается/открывается заново, AgentPlanner восстанавливается, повторный execute возвращает duplicate CANCELLED, evidence IDs и branch statuses не меняются.
+- Реализация и новые тесты этого инкремента ожидают отдельный CI; P0 не закрыт. Следом — aggregate-byte corruption test, mid-flight process interruption/recovery и end-to-end failure/operation-budget cases.

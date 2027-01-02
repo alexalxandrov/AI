@@ -10,7 +10,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from origin.agents.factory import AgentFactory, CandidateStatus
 from origin.agents.planner import AgentPlanStatus, AgentPlanner, AgentPlannerError
-from origin.agents.coordinator import AgentWorkflowError, AgentWorkflowStatus
+from origin.agents.coordinator import AgentWorkflowError, AgentWorkflowStatus, _digest
 from origin.core.storage import SQLiteStore
 from origin.core.models import TaskEnvelope
 from origin.core.hypotheses import HypothesisManager
@@ -726,6 +726,41 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                             workflow_id, on_event=None,
                         )
 
+    def test_algorithmic_reconciliation_rejects_trace_record_over_byte_budget(self):
+        workflow_id, _task_id = self._run_algorithmic_recipe(
+            "graph_path", "oversized-trace-record",
+        )
+        executor_event = next(
+            event for event in self.store.list_events(correlation_id=workflow_id)
+            if event.event_type == "agent.workflow_step_completed"
+            and event.payload.get("role") == "executor"
+        )
+        output = dict(executor_event.payload["output"])
+        artifact = dict(output["result"])
+        trace = [dict(item) for item in artifact["route_trace"]]
+        trace[0]["reason"] = "x" * 5000
+        artifact["route_trace"] = trace
+        output["result"] = artifact
+        output_hash = _digest(output)
+
+        executor_payload = dict(executor_event.payload)
+        executor_payload["output"] = output
+        executor_payload["output_sha256"] = output_hash
+        self._replace_event_payload(self.store, executor_event, executor_payload)
+
+        verifier_event = next(
+            event for event in self.store.list_events(correlation_id=workflow_id)
+            if event.event_type == "agent.workflow_verification_completed"
+        )
+        verifier_payload = dict(verifier_event.payload)
+        verifier_payload["checked_output_sha256"] = output_hash
+        self._replace_event_payload(self.store, verifier_event, verifier_payload)
+
+        with self.assertRaisesRegex(AgentWorkflowError, "trace record exceeds 4096 bytes"):
+            self.planner.coordinator._reconcile_workflow_hypotheses(
+                workflow_id, on_event=None,
+            )
+
     def test_partial_algorithmic_reconciliation_is_idempotent_after_retry(self):
         workflow_id, task_id = self._run_algorithmic_recipe("graph_path", "partial-replay")
         evidence_kind = "graph_route_decision"
@@ -857,7 +892,126 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 workflow_id, on_event=None,
             )
 
+    def test_trace_limit_omissions_create_durable_inconclusive_branches(self):
+        cases = ("graph_path", "horn_deduction")
+        for task_type in cases:
+            with self.subTest(task_type=task_type):
+                suffix = f"trace-limit-{task_type}"
+                if task_type == "graph_path":
+                    leaves = [f"leaf_{index:03d}" for index in range(140)]
+                    inputs = {
+                        "graph": {
+                            "nodes": ["source", "target", *leaves],
+                            "edges": [
+                                {
+                                    "edge_id": f"edge_{index:03d}",
+                                    "source": "source",
+                                    "target": leaf,
+                                    "weight": 1,
+                                }
+                                for index, leaf in enumerate(leaves)
+                            ],
+                            "directed": True,
+                        },
+                        "source": "source",
+                        "target": "target",
+                    }
+                else:
+                    inputs = {
+                        "facts": [
+                            {"predicate": "tag", "arguments": [f"item_{index:03d}"]}
+                            for index in range(140)
+                        ],
+                        "rules": [{
+                            "rule_id": "classify_tag",
+                            "premises": [{
+                                "predicate": "tag", "arguments": ["?item"],
+                            }],
+                            "conclusion": {
+                                "predicate": "classified", "arguments": ["?item"],
+                            },
+                        }],
+                    }
+
+                executor_capability = (
+                    "graph.shortest_path" if task_type == "graph_path"
+                    else "logic.horn_deduction"
+                )
+                verifier_capability = (
+                    "graph.verify_shortest_path" if task_type == "graph_path"
+                    else "logic.verify_horn"
+                )
+                executor_spec = recipe_agent_spec(
+                    f"{suffix}-executor", executor_capability, task_type,
+                )
+                verifier_spec = recipe_agent_spec(
+                    f"{suffix}-verifier", verifier_capability, task_type, verifier=True,
+                )
+                for spec in (executor_spec, verifier_spec):
+                    spec["budgets"]["max_input_bytes"] = 500_000
+                    spec["budgets"]["max_output_bytes"] = 500_000
+                self.activate(executor_spec)
+                self.activate(verifier_spec)
+
+                proposal = self.planner.propose({
+                    "request_id": f"{suffix}-request",
+                    "task_type": task_type,
+                    "title": f"Проверка ограничения трассы: {task_type}",
+                    "inputs": inputs,
+                })
+                self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+                self.planner.approve(proposal.proposal_id, approved_by="local_user")
+                result = self.planner.execute_approved(proposal.proposal_id)
+                self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+
+                executor_result = next(step for step in result.steps if step.step_id == "reason")
+                self.assertIsNotNone(executor_result.task_id)
+                artifact = executor_result.output["result"]
+                trace_key = "route_trace" if task_type == "graph_path" else "rule_match_trace"
+                total_key = (
+                    "route_trace_total_count" if task_type == "graph_path"
+                    else "rule_match_trace_total_count"
+                )
+                omitted_key = (
+                    "route_trace_omitted_count" if task_type == "graph_path"
+                    else "rule_match_trace_omitted_count"
+                )
+                self.assertEqual(len(artifact[trace_key]), 128)
+                self.assertEqual(artifact[total_key], len(artifact[trace_key]) + artifact[omitted_key])
+                self.assertGreater(artifact[omitted_key], 0)
+
+                manager = HypothesisManager(TaskRuntime(self.store))
+                prefix = "br_graph_" if task_type == "graph_path" else "br_horn_"
+                branch_records = [
+                    item for item in manager.list_branches(executor_result.task_id)
+                    if item.branch_id.startswith(prefix)
+                ]
+                detail_branches = [
+                    item for item in branch_records if "_limit_" not in item.branch_id
+                ]
+                limit_branches = [
+                    item for item in branch_records if "_limit_" in item.branch_id
+                ]
+                self.assertEqual(len(detail_branches), 128)
+                self.assertEqual(len(limit_branches), 1)
+                self.assertTrue(all(
+                    item.status in {"supported", "pruned"} for item in detail_branches
+                ))
+                self.assertEqual(limit_branches[0].status, "inconclusive")
+                limit_evidence = next(
+                    event.payload["evidence"]
+                    for event in self.store.list_events(task_id=executor_result.task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload.get("branch_id") == limit_branches[0].branch_id
+                )
+                self.assertEqual(limit_evidence["omitted_decisions"], artifact[omitted_key])
+
     def test_stop_after_executor_completion_leaves_graph_and_horn_branches_inconclusive_and_replayable(self):
+        database_path = self.root / "stop-replay.sqlite3"
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
         for task_type, inputs, executor_capability, verifier_capability in self.SCENARIOS:
             if task_type not in {"graph_path", "horn_deduction"}:
                 continue
@@ -915,19 +1069,36 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 self.assertEqual({item.status for item in branches}, {"inconclusive"})
                 evidence_type = "graph_route_decision" if task_type == "graph_path" else "horn_rule_match"
                 evidence_before = [
-                    event for event in self.store.list_events(task_id=executor_result.task_id)
+                    event.payload["evidence_id"]
+                    for event in self.store.list_events(task_id=executor_result.task_id)
                     if event.event_type == "reasoning.branch_evidence_recorded"
                     and event.payload["evidence"].get("kind") == evidence_type
                 ]
+
+                # Simulate process restart, not merely a second reconciliation in memory.
+                self.store.close()
+                self.store = SQLiteStore(database_path)
+                self.factory = AgentFactory(self.root, self.store)
+                self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+                replayed = self.planner.execute_approved(proposal.proposal_id)
+                self.assertTrue(replayed.duplicate)
+                self.assertEqual(replayed.status, AgentWorkflowStatus.CANCELLED)
+
+                manager = HypothesisManager(TaskRuntime(self.store))
+                self.planner.coordinator._reconcile_workflow_hypotheses(
+                    workflow_id, on_event=None,
+                )
                 self.planner.coordinator._reconcile_workflow_hypotheses(
                     workflow_id, on_event=None,
                 )
                 evidence_after = [
-                    event for event in self.store.list_events(task_id=executor_result.task_id)
+                    event.payload["evidence_id"]
+                    for event in self.store.list_events(task_id=executor_result.task_id)
                     if event.event_type == "reasoning.branch_evidence_recorded"
                     and event.payload["evidence"].get("kind") == evidence_type
                 ]
-                self.assertEqual(len(evidence_after), len(evidence_before))
+                self.assertEqual(sorted(evidence_after), sorted(evidence_before))
+                self.assertEqual(len(evidence_after), len(set(evidence_after)))
                 self.assertEqual(
                     {item.status for item in manager.list_branches(executor_result.task_id)
                      if item.branch_id.startswith(prefix) and "_limit_" not in item.branch_id},

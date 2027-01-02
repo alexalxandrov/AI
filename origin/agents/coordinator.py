@@ -40,6 +40,8 @@ MAX_WORKFLOW_PLAN_BYTES = 65_536
 MAX_WORKFLOW_STEPS = 16
 MAX_REFERENCE_DEPTH = 16
 MAX_WORKFLOW_OUTPUT_BYTES = 262_144
+MAX_ALGORITHMIC_TRACE_RECORD_BYTES = 4_096
+MAX_ALGORITHMIC_TRACE_TOTAL_BYTES = 65_536
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -675,11 +677,27 @@ class AgentCoordinator:
             )
         status_parents = tuple(dict.fromkeys((*parents, *verifier_parents)))[-32:]
         branches = {item.branch_id: item for item in manager.list_branches(task_id)}
+        trace_total_bytes = 0
 
         for index, row in enumerate(rows, start=1):
             if not isinstance(row, Mapping):
                 raise AgentWorkflowError(f"{family} trace row is not an object; workflow stopped fail-closed.")
             record = _clone_json(row)
+            encoded_record = json.dumps(
+                record, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+            record_bytes = len(encoded_record)
+            if record_bytes > MAX_ALGORITHMIC_TRACE_RECORD_BYTES:
+                raise AgentWorkflowError(
+                    f"{family} branch trace record exceeds {MAX_ALGORITHMIC_TRACE_RECORD_BYTES} bytes; "
+                    "workflow stopped fail-closed."
+                )
+            if trace_total_bytes + record_bytes > MAX_ALGORITHMIC_TRACE_TOTAL_BYTES:
+                raise AgentWorkflowError(
+                    f"{family} branch trace total exceeds {MAX_ALGORITHMIC_TRACE_TOTAL_BYTES} bytes; "
+                    "workflow stopped fail-closed."
+                )
+            trace_total_bytes += record_bytes
             sequence = record.get("sequence")
             if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence != index:
                 raise AgentWorkflowError(f"{family} trace sequence is not a contiguous prefix; workflow stopped fail-closed.")
