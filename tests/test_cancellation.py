@@ -3,7 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from pathlib import Path
 from unittest.mock import patch
 
@@ -63,6 +63,82 @@ class CancellationTokenTests(unittest.TestCase):
 
 
 class StopControllerTests(unittest.TestCase):
+    def test_terminal_success_commit_wins_concurrent_stop_from_second_connection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            database_path = Path(temporary) / "terminal-stop-race.sqlite3"
+            store = SQLiteStore(database_path)
+            stop_store = None
+            try:
+                planner, proposal = self._prepared(
+                    temporary, store, "workflow-terminal-stop-cross-connection",
+                )
+                workflow_id = proposal.plan["workflow_id"]
+                stop_store = SQLiteStore(database_path)
+                controller = StopController(stop_store)
+                terminal_transaction_entered = Event()
+                stop_attempting = Event()
+                release_terminal = Event()
+                original_publish = planner.coordinator._publish
+
+                def pause_before_terminal_publish(
+                    workflow_id_arg, event_type, key, message, payload, **kwargs,
+                ):
+                    if event_type == "agent.workflow_completed":
+                        terminal_transaction_entered.set()
+                        if not stop_attempting.wait(timeout=5):
+                            raise TimeoutError("Concurrent STOP worker did not start.")
+                        if not release_terminal.wait(timeout=5):
+                            raise TimeoutError("Terminal transaction release timed out.")
+                    return original_publish(
+                        workflow_id_arg, event_type, key, message, payload, **kwargs,
+                    )
+
+                def request_stop():
+                    stop_attempting.set()
+                    return controller.request_stop(
+                        workflow_id, requested_by="external_tui",
+                        reason="Concurrent STOP while terminal commit holds SQLite write lock.",
+                    )
+
+                with patch.object(
+                    planner.coordinator, "_publish", pause_before_terminal_publish,
+                ):
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        workflow_future = executor.submit(
+                            planner.execute_approved, proposal.proposal_id,
+                        )
+                        self.assertTrue(terminal_transaction_entered.wait(timeout=10))
+                        stop_future = executor.submit(request_stop)
+                        try:
+                            self.assertTrue(stop_attempting.wait(timeout=5))
+                        finally:
+                            release_terminal.set()
+                        result = workflow_future.result(timeout=15)
+                        stop_result = stop_future.result(timeout=15)
+
+                self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+                self.assertFalse(stop_result.accepted)
+                self.assertEqual(
+                    stop_result.terminal_event_type, "agent.workflow_completed",
+                )
+                events = store.list_events(correlation_id=workflow_id)
+                terminal_types = [
+                    item.event_type for item in events
+                    if item.event_type in {
+                        "agent.workflow_completed", "agent.workflow_failed",
+                        "agent.workflow_cancelled",
+                    }
+                ]
+                self.assertEqual(terminal_types, ["agent.workflow_completed"])
+                self.assertFalse(any(
+                    item.event_type == "agent.workflow_stop_requested" for item in events
+                ))
+                self.assertEqual(store.integrity_check(), ("ok",))
+                self.assertEqual(store.foreign_key_check(), ())
+            finally:
+                if stop_store is not None:
+                    stop_store.close()
+                store.close()
     def test_concurrent_stop_requests_from_independent_sqlite_connections_are_serializable(self):
         with tempfile.TemporaryDirectory() as temporary:
             database_path = Path(temporary) / "concurrent-stop.sqlite3"

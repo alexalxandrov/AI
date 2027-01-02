@@ -674,3 +674,13 @@ CI follow-up (2027-01-02): первый прогон нового теста в�
 - После гонки проверяются SQLite integrity_check и foreign_key_check.
 - Это проверяет сериализуемость и идемпотентность параллельных STOP requests между отдельными SQLite connections; это не заявляется как STOP-vs-terminal commit race.
 - Production code и runtime budgets не менялись. Требуется полный CI Python 3.11–3.14.
+
+
+## 2027-01-02 — P0 STOP/terminal commit serialization across connections
+
+- Добавлен coordinator-level threaded test с file-backed SQLite и двумя независимыми Store connections.
+- Coordinator приостанавливается внутри terminal-success transaction после получения SQLite write lock; отдельный поток запрашивает STOP через второй connection.
+- После release ожидается ровно один `agent.workflow_completed`; STOP должен быть отклонён как опоздавший, без `agent.workflow_stop_requested`.
+- Проверяются terminal event cardinality, SQLite integrity и foreign keys.
+- Вместе с STOP-before-terminal test и concurrent duplicate STOP test покрыты обе стороны commit ordering и конкурентная идемпотентность.
+- Production code не менялся; полный CI Python 3.11–3.14 обязателен.

@@ -287,3 +287,8 @@ CI #53293107089 выявил, что execution-failure test закрывал `:m
 ## 2027-01-02 — Concurrent durable STOP request coverage
 
 Добавлен threaded тест с двумя независимыми SQLiteStore connections: конкурентные STOP requests одного workflow должны сериализоваться в одну durable запись с одним event ID и provenance; второй запрос возвращает duplicate. Проверяются SQLite integrity и foreign keys. Это реальная межсоединительная конкуренция для идемпотентности STOP, но не конкурентная гонка STOP против terminal commit. Production code не менялся; полный CI Python 3.11–3.14 ожидается.
+
+
+## 2027-01-02 — STOP versus terminal commit across SQLite connections
+
+Добавлен реальный threaded coordinator test: пока workflow удерживает write transaction перед `agent.workflow_completed`, отдельное SQLite-соединение пытается записать STOP. SQLite сериализует commit: terminal success выигрывает, STOP отклоняется с terminal_event_type. Проверяются отсутствие STOP event, единственный terminal event и SQLite integrity/foreign keys. Это дополняет STOP-before-terminal deterministic ordering test и конкурентную идемпотентность запросов STOP. Production code не менялся; полный CI Python 3.11–3.14 обязателен.

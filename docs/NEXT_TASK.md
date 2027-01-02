@@ -279,3 +279,8 @@ CI follow-up (2027-01-02): первый прогон нового теста в�
 ### P0 — concurrent durable STOP requests across SQLite connections (2027-01-02)
 
 Добавлен настоящий threaded regression test: два независимых SQLiteStore connection одновременно запрашивают STOP для одного workflow. Проверяется сериализация `BEGIN IMMEDIATE`, ровно один durable STOP event/provenance, единый event ID, корректный duplicate result у второго запроса, а также integrity/foreign-key checks. Это закрывает конкурентную идемпотентность STOP между независимыми соединениями; это не подменяет отдельный race test STOP против terminal workflow commit. Production code не менялся. Требуется полный CI Python 3.11–3.14.
+
+
+### P0 — STOP versus terminal success across independent SQLite connections (2027-01-02)
+
+Добавлен конкурентный coordinator regression: terminal success transaction удерживает SQLite write lock, пока второй поток через отдельный SQLiteStore connection запрашивает STOP. После освобождения terminal transaction фиксирует `agent.workflow_completed`; ожидается, что STOP дождётся сериализации и будет отклонён как поздний с `terminal_event_type=agent.workflow_completed`. Проверяются единственный terminal event, отсутствие durable STOP event, SQLite integrity и foreign keys. В сочетании с тестом STOP-before-terminal и concurrent duplicate STOP это проверяет обе стороны commit ordering на независимых connections. Production code не менялся; требуется полный CI Python 3.11–3.14.
