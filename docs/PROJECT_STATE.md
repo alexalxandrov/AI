@@ -265,3 +265,7 @@ CI #53286886153: Python 3.11–3.14 all failed only on the new verifier-disagree
 CI #53289673803 подтвердил commit `726d010a`: все jobs Python 3.11–3.14 успешно прошли unit tests, bootstrap, diagnostics, runtime platform detection и TUI smoke.
 
 Следующий инкремент добавляет реальную ошибку вычисления `1/0` внутри ReasoningEngine: durable `reasoning.operation_failed` и `agent.execution_failed`, terminal workflow FAILED до verifier launch. После SQLite restart новые Store/Factory/Planner должны вернуть тот же FAILED как duplicate без изменения operation IDs/status/result_hash и event IDs. Production code и budgets не меняются. Полный CI pending; main не затронута, PR/merge не создаются.
+
+## 2027-01-02 — CI repair: AgentRuntime execution failure test
+
+CI #53292717873 выявил неверный сценарий fault injection: `1/0` блокировался planner preflight. Тест теперь использует валидный запрос `2+2`, а fault injection выполняется только во время approved execution на границе dispatch ReasoningEngine. Proposal и approval проходят штатно; ошибка возникает внутри capability execution и должна быть сохранена как failed OperationRecord/event. Проверка FAILED replay после SQLite restart сохраняется. Исправление ожидает полного CI Python 3.11–3.14; P0 не закрыт.

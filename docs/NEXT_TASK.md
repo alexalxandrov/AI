@@ -255,3 +255,7 @@ CI #53286886153 подтвердил единственную ошибку в т
 - operation IDs/status/result_hash, execution/workflow event IDs и terminal event counts не меняются; integrity и foreign-key checks чистые.
 
 Изменение тестовое и документационное; production code и budgets не меняются. Требуется полный CI Python 3.11–3.14. P0 остаётся открытым.
+
+### CI repair — execution-time failure injection (2027-01-02)
+
+CI #53292717873 выявил, что `1/0` отклоняется на этапе Planner preflight и не достигает ReasoningEngine. Тест исправлен: валидное выражение `2+2` проходит proposal/approval, а детерминированный `ZeroDivisionError` инжектируется непосредственно в dispatch `_run_capability` только вокруг `execute_approved`. Это проверяет failure-handling путь ReasoningEngine: durable failed operation, `reasoning.operation_failed`, `agent.execution_failed`, terminal workflow FAILED и SQLite replay. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.

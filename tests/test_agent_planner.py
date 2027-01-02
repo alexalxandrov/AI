@@ -234,11 +234,16 @@ class AgentPlannerTests(unittest.TestCase):
         proposal = self.planner.propose(self.request(
             request_id="reasoning-execution-failure-replay-001",
             title="Ошибка вычисления с durable replay",
-            inputs={"expression": "1/0"},
+            inputs={"expression": "2+2"},
         ))
         self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
         self.planner.approve(proposal.proposal_id, approved_by="local_user")
-        result = self.planner.execute_approved(proposal.proposal_id)
+        # Keep preflight valid; inject a deterministic fault only during approved execution.
+        with patch(
+            "origin.core.reasoning._run_capability",
+            side_effect=ZeroDivisionError("injected execution-time division by zero"),
+        ):
+            result = self.planner.execute_approved(proposal.proposal_id)
 
         self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
         failed_step = next(step for step in result.steps if step.step_id == "compute")

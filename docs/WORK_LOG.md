@@ -643,3 +643,10 @@
 - После SQLite restart с новыми Store/Factory/Planner terminal replay обязан быть duplicate FAILED и сохранить execution/task identity, operation IDs/status/result_hash и event IDs.
 - Проверяются SQLite integrity_check и foreign_key_check до и после replay.
 - Изменения тестовые и документационные; production code и runtime budgets не менялись. Полный CI Python 3.11–3.14 обязателен.
+
+## 2027-01-02 — CI repair: inject failure after planner approval
+
+- CI #53292717873 завершился failure на всех Python 3.11–3.14: `1/0` не проходит контрактный preflight Planner, поэтому proposal имеет статус BLOCKED и ReasoningEngine не запускается.
+- Тест изменён на корректный `2+2`, который проходит proposal и explicit approval.
+- Только на время `execute_approved` подменяется существующий capability-dispatch `_run_capability` с детерминированным `ZeroDivisionError`. Ошибка возникает внутри цикла ReasoningEngine, который сохраняет `OperationRecord(FAILED)`, `reasoning.operation_failed`, переводит task в FAILED и выдаёт `ReasoningExecutionError`; AgentRuntime фиксирует `agent.execution_failed`.
+- SQLite restart/replay assertions остаются без ослабления. Production code и budgets не меняются. Новый полный CI обязателен; P0 остаётся открытым.
