@@ -367,3 +367,10 @@ Negative integration coverage expanded to Graph and Horn x (stale output SHA-256
 - Расширен coordinator-level тест исчерпания Graph `max_expansions` и Horn `max_rule_matches`: каждый сценарий теперь использует file-backed SQLite и после durable FAILED выполняет close/reopen с новым Store/Factory/Planner.
 - Replay обязан вернуть тот же terminal FAILED как duplicate; task/execution/workflow event IDs и OperationRecord IDs/status/result_hash не меняются; verifier не запускается повторно и не появляется; SQLite integrity и foreign-key checks остаются чистыми.
 - Изменение тестовое и документационное; production code и лимиты не меняются. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.
+
+
+## 2027-01-02 — Horn trace byte-budget symmetry
+
+- Добавлены отдельные negative cases для Horn `rule_match_trace`: одна запись больше 4 KiB и суммарный trace больше 64 KiB при каждой записи меньше 4 KiB.
+- В обоих случаях executor output и verifier checked hash согласованно пересчитываются, чтобы тест дошёл именно до byte-budget validator; затем проверяется fail-closed отказ без изменения durable evidence IDs и branch lifecycle snapshots.
+- Дополняет существующие Graph byte-budget cases и проверяет одинаковую защиту двух семейств trace. Изменение тестовое/документационное; production code не меняется. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.

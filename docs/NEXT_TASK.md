@@ -338,3 +338,8 @@ CI #53301230022 завершился failure на Python 3.11–3.14: тест �
 ### Следующий P0 increment — Graph/Horn budget failure replay (2027-01-02)
 
 Проверка исчерпания `max_expansions` и `max_rule_matches` дополнена file-backed SQLite restart/replay. После durable FAILED новый Store/Factory/Planner должен вернуть тот же terminal event как duplicate без повторного запуска executor/verifier; IDs событий, операций, статусы и result hashes должны остаться неизменными. После зелёного CI продолжить оставшиеся failure/cancellation recovery и сверку P0 acceptance criteria. Не закрывать P0 до полного покрытия.
+
+
+### P0 increment — Horn trace byte-budget symmetry (2027-01-02)
+
+Проверить отдельно для Horn превышение лимита одной записи (4 KiB) и агрегатного trace (64 KiB), с пересчитанными executor/verifier hashes. Отказ должен происходить на byte-budget validation до изменения evidence IDs и branch statuses. Это закрывает асимметрию существующих Graph/Horn byte-budget negative tests; далее сверить оставшиеся P0 acceptance criteria и проверить CI.

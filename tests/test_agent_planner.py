@@ -966,6 +966,91 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         self.assertEqual(evidence_after, evidence_before)
         self.assertEqual(branches_after, branches_before)
 
+    def test_horn_trace_record_and_aggregate_byte_budgets_fail_closed_without_side_effects(self):
+        cases = (
+            ("record", "rule_match_trace", "rule_match_trace_total_count", "rule_match_trace_omitted_count", 1),
+            ("aggregate", "rule_match_trace", "rule_match_trace_total_count", "rule_match_trace_omitted_count", 20),
+        )
+        for corruption, trace_key, total_key, omitted_key, record_count in cases:
+            with self.subTest(corruption=corruption):
+                workflow_id, task_id = self._run_algorithmic_recipe(
+                    "horn_deduction", f"horn-{corruption}-trace-byte-overflow",
+                )
+                executor_event = next(
+                    event for event in self.store.list_events(correlation_id=workflow_id)
+                    if event.event_type == "agent.workflow_step_completed"
+                    and event.payload.get("role") == "executor"
+                )
+                output = dict(executor_event.payload["output"])
+                artifact = dict(output["result"])
+                original_trace = [dict(item) for item in artifact[trace_key]]
+                self.assertTrue(original_trace)
+                trace = []
+                for sequence in range(1, record_count + 1):
+                    record = dict(original_trace[0])
+                    record["sequence"] = sequence
+                    record["reason"] = "x" * (5000 if corruption == "record" else 3300)
+                    encoded = json.dumps(
+                        record, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False,
+                    ).encode("utf-8")
+                    if corruption == "record":
+                        self.assertGreater(len(encoded), 4096)
+                    else:
+                        self.assertLessEqual(len(encoded), 4096)
+                    trace.append(record)
+                if corruption == "aggregate":
+                    aggregate_bytes = sum(len(json.dumps(
+                        record, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False,
+                    ).encode("utf-8")) for record in trace)
+                    self.assertGreater(aggregate_bytes, 65_536)
+                artifact[trace_key] = trace
+                artifact[total_key] = len(trace)
+                artifact[omitted_key] = 0
+                output["result"] = artifact
+                output_hash = _digest(output)
+                executor_payload = dict(executor_event.payload)
+                executor_payload["output"] = output
+                executor_payload["output_sha256"] = output_hash
+                self._replace_event_payload(self.store, executor_event, executor_payload)
+                verifier_event = next(
+                    event for event in self.store.list_events(correlation_id=workflow_id)
+                    if event.event_type == "agent.workflow_verification_completed"
+                )
+                verifier_payload = dict(verifier_event.payload)
+                verifier_payload["checked_output_sha256"] = output_hash
+                self._replace_event_payload(self.store, verifier_event, verifier_payload)
+
+                evidence_before = tuple(sorted(
+                    event.payload["evidence_id"] for event in self.store.list_events(task_id=task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") == "horn_rule_match"
+                ))
+                branches_before = tuple(sorted(
+                    (item.branch_id, item.status)
+                    for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
+                    if item.branch_id.startswith("br_horn_")
+                ))
+                expected_error = (
+                    "horn branch trace record exceeds 4096 bytes"
+                    if corruption == "record"
+                    else "horn branch trace total exceeds 65536 bytes"
+                )
+                with self.assertRaisesRegex(AgentWorkflowError, expected_error):
+                    self.planner.coordinator._reconcile_workflow_hypotheses(
+                        workflow_id, on_event=None,
+                    )
+                evidence_after = tuple(sorted(
+                    event.payload["evidence_id"] for event in self.store.list_events(task_id=task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") == "horn_rule_match"
+                ))
+                branches_after = tuple(sorted(
+                    (item.branch_id, item.status)
+                    for item in HypothesisManager(TaskRuntime(self.store)).list_branches(task_id)
+                    if item.branch_id.startswith("br_horn_")
+                ))
+                self.assertEqual(evidence_after, evidence_before)
+                self.assertEqual(branches_after, branches_before)
     def test_partial_algorithmic_reconciliation_is_idempotent_after_retry(self):
         workflow_id, task_id = self._run_algorithmic_recipe("graph_path", "partial-replay")
         evidence_kind = "graph_route_decision"
