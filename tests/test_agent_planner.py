@@ -930,7 +930,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                         "rules": [{
                             "rule_id": "r",
                             "premises": [
-                                {"predicate": "q", "arguments: []}
+                                {"predicate": "q", "arguments": []}
                                 for _ in range(16)
                             ],
                             "conclusion": {"predicate": "z", "arguments": []},
