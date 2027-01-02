@@ -404,6 +404,29 @@ class AgentPlannerTests(unittest.TestCase):
         ))
         self.assertTrue(any(event.event_type == "reasoning.operation_failed" for event in task_events))
 
+        planner_task_id = next(
+            event.payload["task_id"] for event in self.store.list_events(correlation_id=proposal.proposal_id)
+            if event.event_type == "agent.plan_proposed"
+        )
+        planner_trace = TaskRuntime(self.store).get_trace(planner_task_id)
+        self.assertEqual(planner_trace.task.status.value, "failed")
+        failed_nodes = {
+            node.metadata["planner_step_id"]: node.status.value
+            for graph in planner_trace.graphs for node in graph.nodes
+        }
+        self.assertEqual(failed_nodes, {"compute": "failed", "verify": "cancelled"})
+        linked_failure = [
+            item.event for item in planner_trace.events
+            if item.event.event_type == "task.workflow_event_linked"
+            and item.event.payload.get("source_event_type") == "agent.workflow_step_failed"
+        ]
+        self.assertEqual(len(linked_failure), 1)
+        self.assertEqual(linked_failure[0].payload["source_task_id"], task_id)
+        linked_ids_before_restart = tuple(
+            item.event.event_id for item in planner_trace.events
+            if item.event.event_type == "task.workflow_event_linked"
+        )
+
         failed_operations = self.store.list_operations(task_id=task_id)
         self.assertTrue(failed_operations)
         self.assertTrue(any(item.status.value == "failed" for item in failed_operations))
@@ -424,6 +447,18 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertTrue(replayed.duplicate)
         self.assertEqual(replayed.status, AgentWorkflowStatus.FAILED)
         self.assertEqual(replayed.event_id, result.event_id)
+        replayed_trace = TaskRuntime(self.store).get_trace(planner_task_id)
+        self.assertEqual(replayed_trace.task.status.value, "failed")
+        self.assertEqual(
+            tuple(item.event.event_id for item in replayed_trace.events
+                  if item.event.event_type == "task.workflow_event_linked"),
+            linked_ids_before_restart,
+        )
+        self.assertEqual(
+            {node.metadata["planner_step_id"]: node.status.value
+             for graph in replayed_trace.graphs for node in graph.nodes},
+            {"compute": "failed", "verify": "cancelled"},
+        )
         replayed_step = next(step for step in replayed.steps if step.step_id == "compute")
         self.assertEqual(replayed_step.status, "failed")
         self.assertEqual(replayed_step.execution_id, execution_id)
@@ -1922,6 +1957,32 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         self.assertEqual(cancelled_step.status, "cancelled")
         self.assertIsNotNone(cancelled_step.task_id)
 
+        planner_task_id = next(
+            event.payload["task_id"] for event in self.store.list_events(correlation_id=proposal.proposal_id)
+            if event.event_type == "agent.plan_proposed"
+        )
+        planner_trace = TaskRuntime(self.store).get_trace(planner_task_id)
+        self.assertEqual(planner_trace.task.status.value, "cancelled")
+        self.assertEqual(
+            {node.metadata["planner_step_id"]: node.status.value
+             for graph in planner_trace.graphs for node in graph.nodes},
+            {"compute": "cancelled", "verify": "cancelled"},
+        )
+        linked_cancelled = [
+            item.event for item in planner_trace.events
+            if item.event.event_type == "task.workflow_event_linked"
+            and item.event.payload.get("source_event_type") == "agent.workflow_step_cancelled"
+        ]
+        self.assertEqual(len(linked_cancelled), 2)
+        self.assertTrue(all(
+            item.payload["source_task_id"] in {None, cancelled_step.task_id}
+            for item in linked_cancelled
+        ))
+        linked_ids_before_restart = tuple(
+            item.event.event_id for item in planner_trace.events
+            if item.event.event_type == "task.workflow_event_linked"
+        )
+
         committed = self.store.list_operations(task_id=cancelled_step.task_id)
         self.assertTrue(committed)
         self.assertTrue(any(item.status.value == "succeeded" for item in committed))
@@ -1950,6 +2011,18 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         replayed = self.planner.execute_approved(proposal.proposal_id)
         self.assertTrue(replayed.duplicate)
         self.assertEqual(replayed.status, AgentWorkflowStatus.CANCELLED)
+        replayed_trace = TaskRuntime(self.store).get_trace(planner_task_id)
+        self.assertEqual(replayed_trace.task.status.value, "cancelled")
+        self.assertEqual(
+            tuple(item.event.event_id for item in replayed_trace.events
+                  if item.event.event_type == "task.workflow_event_linked"),
+            linked_ids_before_restart,
+        )
+        self.assertEqual(
+            {node.metadata["planner_step_id"]: node.status.value
+             for graph in replayed_trace.graphs for node in graph.nodes},
+            {"compute": "cancelled", "verify": "cancelled"},
+        )
         replayed_operations = self.store.list_operations(task_id=cancelled_step.task_id)
         self.assertEqual(
             [(item.operation_id, item.status.value, item.result_hash) for item in replayed_operations],

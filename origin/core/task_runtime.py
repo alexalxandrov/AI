@@ -426,6 +426,7 @@ class TaskRuntime:
             "source_event_type": source_event.event_type,
             "source_component": source_event.component,
             "workflow_id": source_event.correlation_id,
+            "source_task_id": source_event.task_id,
         }
         for key in (
             "plan_sha256", "step_id", "agent_id", "agent_version", "candidate_id",

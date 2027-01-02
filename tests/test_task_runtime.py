@@ -318,6 +318,7 @@ class TaskRuntimeTests(unittest.TestCase):
         self.assertEqual(len(linked), 1)
         self.assertEqual(linked[0].payload["source_event_id"], source.event_id)
         self.assertEqual(linked[0].payload["source_event_type"], source.event_type)
+        self.assertIsNone(linked[0].payload["source_task_id"])
         self.assertEqual(linked[0].payload["verdict"], "passed")
         self.assertNotIn("output", linked[0].payload)
 
