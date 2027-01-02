@@ -54,6 +54,15 @@ def _identifier(value: Any, name: str) -> str:
     return value
 
 
+def _plain_json_value(value: Any) -> Any:
+    """Convert immutable event payload containers into canonical JSON containers."""
+    if isinstance(value, Mapping):
+        return {key: _plain_json_value(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_plain_json_value(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class HypothesisRecord:
     hypothesis_id: str
@@ -250,8 +259,9 @@ class HypothesisManager:
         if not isinstance(evidence, Mapping) or not evidence:
             raise HypothesisError("branch evidence must be a non-empty JSON object.")
         try:
+            evidence = _plain_json_value(dict(evidence))
             encoded = json.dumps(
-                dict(evidence), ensure_ascii=False, sort_keys=True,
+                evidence, ensure_ascii=False, sort_keys=True,
                 separators=(",", ":"), allow_nan=False,
             )
         except (TypeError, ValueError, RecursionError) as exc:
@@ -280,7 +290,7 @@ class HypothesisManager:
             "evidence_type": str(evidence.get("kind", "algorithmic_evidence"))[:64],
             "decision": str(evidence.get("decision", "unclassified"))[:32],
             "reason": str(evidence.get("reason", "Причина не указана"))[:512],
-            "evidence": dict(evidence),
+            "evidence": evidence,
         }
         self._publish(
             task_id, task.correlation_id, "reasoning.branch_evidence_recorded",
@@ -405,7 +415,6 @@ class HypothesisManager:
             if (
                 provenance is None
                 or provenance.subject_type != expected_subject_type
-                or provenance.subject_id != subject_id
                 or provenance.method != expected_method
             ):
                 raise HypothesisError("branch event provenance is missing or mismatched.")
@@ -427,6 +436,8 @@ class HypothesisManager:
                     parent = state.get(parent_branch_id)
                     if parent is None or parent["hypothesis_id"] != hypothesis_id:
                         raise HypothesisError("branch creation references a missing or foreign parent branch.")
+                if provenance.subject_id != identifier:
+                    raise HypothesisError("branch creation provenance subject is mismatched.")
                 state[identifier] = {
                     "branch_id": identifier, "task_id": task_id,
                     "hypothesis_id": hypothesis_id, "title": title,
@@ -453,6 +464,8 @@ class HypothesisManager:
                 if payload.get("title") != current["title"] or payload.get("condition") != current["condition"]:
                     raise HypothesisError("branch transition changes immutable branch data.")
                 _required_text(payload.get("reason"), "reason")
+                if provenance.subject_id != identifier:
+                    raise HypothesisError("branch transition provenance subject is mismatched.")
                 current["status"] = status
                 current["reason"] = payload["reason"]
             else:
@@ -460,8 +473,9 @@ class HypothesisManager:
                 if not isinstance(evidence, Mapping) or not evidence:
                     raise HypothesisError("branch evidence payload is malformed.")
                 try:
+                    evidence = _plain_json_value(dict(evidence))
                     encoded = json.dumps(
-                        dict(evidence), ensure_ascii=False, sort_keys=True,
+                        evidence, ensure_ascii=False, sort_keys=True,
                         separators=(",", ":"), allow_nan=False,
                     )
                 except (TypeError, ValueError, RecursionError) as exc:
@@ -485,6 +499,8 @@ class HypothesisManager:
                     or payload.get("reason") != expected_reason
                 ):
                     raise HypothesisError("branch evidence summary does not match its payload.")
+                if provenance.subject_id != evidence_id:
+                    raise HypothesisError("branch evidence provenance subject is mismatched.")
                 current["evidence_ids"].append(evidence_id)
 
             current["updated_at"] = event.occurred_at
