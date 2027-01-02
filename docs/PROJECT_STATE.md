@@ -355,3 +355,8 @@ CI #53301230022 показал, что AgentCoordinator фиксирует сб�
 ## P0 — Horn verifier disagreement recovery (2027-01-02)
 
 Добавлен integration regression на ложную `metrics.final_fact_count` в structurally-valid Horn artifact с корректным AgentRuntime output hash. Независимый Horn verifier обязан завершить workflow FAILED, сохранить Horn branches как inconclusive и обеспечить идентичный terminal replay после SQLite restart без дубликатов operation/execution/workflow/evidence IDs. Проверяются SQLite integrity и foreign keys. Production code не менялся; CI Python 3.11–3.14 обязателен; P0 остаётся открытым.
+
+
+## P0 — symmetric Graph/Horn trace corruption matrix (2027-01-02)
+
+Negative integration coverage expanded to Graph and Horn x (stale output SHA-256 after trace tampering, malformed trace with recomputed executor/verifier hashes). Each case asserts fail-closed reconciliation with unchanged branch-status snapshots and durable evidence IDs. Test/documentation-only change; full Python 3.11–3.14 CI pending. P0 remains open.

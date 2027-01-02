@@ -776,12 +776,14 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
     def test_algorithmic_reconciliation_rejects_artifact_hash_and_malformed_trace(self):
         cases = (
             ("graph_path", "route_trace", "hash"),
+            ("graph_path", "route_trace", "shape"),
+            ("horn_deduction", "rule_match_trace", "hash"),
             ("horn_deduction", "rule_match_trace", "shape"),
         )
         for task_type, trace_key, corruption in cases:
             with self.subTest(task_type=task_type, corruption=corruption):
                 workflow_id, task_id = self._run_algorithmic_recipe(
-                    task_type, f"tamper-{corruption}",
+                    task_type, f"tamper-{task_type}-{corruption}",
                 )
                 executor_event = next(
                     event for event in self.store.list_events(correlation_id=workflow_id)
@@ -795,28 +797,25 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     # Keep the trace structurally valid so preflight reaches the
                     # independent executor-output hash integrity check.
                     trace[0]["reason"] = "tampered without updating the executor hash"
-                    artifact[trace_key] = trace
-                    output["result"] = artifact
-                    payload = dict(executor_event.payload)
-                    payload["output"] = output
-                    self._replace_event_payload(self.store, executor_event, payload)
-                    with self.assertRaisesRegex(AgentWorkflowError, "does not match executor output SHA-256"):
-                        self.planner.coordinator._reconcile_workflow_hypotheses(
-                            workflow_id, on_event=None,
-                        )
+                    expected_error = "does not match executor output SHA-256"
                 else:
-                    trace[0]["matched"] = "not-a-boolean"
-                    artifact[trace_key] = trace
-                    output["result"] = artifact
+                    if task_type == "graph_path":
+                        trace[0]["decision"] = "not-a-graph-decision"
+                        expected_error = "Unknown graph route decision"
+                    else:
+                        trace[0]["matched"] = "not-a-boolean"
+                        expected_error = "matched flag is malformed"
+                artifact[trace_key] = trace
+                output["result"] = artifact
+                payload = dict(executor_event.payload)
+                payload["output"] = output
+                if corruption == "shape":
                     output_hash = hashlib.sha256(json.dumps(
                         output, ensure_ascii=False, sort_keys=True,
                         separators=(",", ":"), allow_nan=False,
                         default=lambda value: dict(value) if hasattr(value, "items") else value,
                     ).encode("utf-8")).hexdigest()
-                    payload = dict(executor_event.payload)
-                    payload["output"] = output
                     payload["output_sha256"] = output_hash
-                    self._replace_event_payload(self.store, executor_event, payload)
                     verifier_event = next(
                         event for event in self.store.list_events(correlation_id=workflow_id)
                         if event.event_type == "agent.workflow_verification_completed"
@@ -824,11 +823,41 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     verifier_payload = dict(verifier_event.payload)
                     verifier_payload["checked_output_sha256"] = output_hash
                     self._replace_event_payload(self.store, verifier_event, verifier_payload)
-                    with self.assertRaisesRegex(AgentWorkflowError, "matched flag is malformed"):
-                        self.planner.coordinator._reconcile_workflow_hypotheses(
-                            workflow_id, on_event=None,
-                        )
+                self._replace_event_payload(self.store, executor_event, payload)
 
+                manager = HypothesisManager(TaskRuntime(self.store))
+                branches_before = tuple(sorted(
+                    (item.branch_id, item.status)
+                    for item in manager.list_branches(task_id)
+                    if item.branch_id.startswith("br_graph_") or item.branch_id.startswith("br_horn_")
+                ))
+                evidence_before = tuple(sorted(
+                    event.payload["evidence_id"]
+                    for event in self.store.list_events(task_id=task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") in {
+                        "graph_route_decision", "horn_rule_match",
+                    }
+                ))
+                with self.assertRaisesRegex(AgentWorkflowError, expected_error):
+                    self.planner.coordinator._reconcile_workflow_hypotheses(
+                        workflow_id, on_event=None,
+                    )
+                branches_after = tuple(sorted(
+                    (item.branch_id, item.status)
+                    for item in manager.list_branches(task_id)
+                    if item.branch_id.startswith("br_graph_") or item.branch_id.startswith("br_horn_")
+                ))
+                evidence_after = tuple(sorted(
+                    event.payload["evidence_id"]
+                    for event in self.store.list_events(task_id=task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") in {
+                        "graph_route_decision", "horn_rule_match",
+                    }
+                ))
+                self.assertEqual(branches_after, branches_before)
+                self.assertEqual(evidence_after, evidence_before)
     def test_algorithmic_reconciliation_rejects_trace_record_over_byte_budget(self):
         workflow_id, _task_id = self._run_algorithmic_recipe(
             "graph_path", "oversized-trace-record",
