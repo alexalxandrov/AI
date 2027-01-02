@@ -201,3 +201,10 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 
 - CI #53279805429: один preflight-local sequence не переинициализировался в loop создания branches; все 128 решений сворачивались в одну ветвь и конфликтовали по terminal statuses. Добавлен per-row sequence assignment и проверка 128 уникальных branch IDs. Предыдущая stale-snapshot гипотеза была неполной; новый CI обязателен.
+
+
+### P0 — process crash and multi-stage durable recovery (2027-01-02)
+
+- Branch agent/gpt6/p0-graph-horn-branch-evidence-v1, commit 33e85347ed899640521edb97f4410d3f02429c282b26089e647eee2d73c1617d прошёл CI #53282019316 на Python 3.11–3.14; Python 3.14 подтвердил 493/493 tests. Все matrix jobs также прошли bootstrap, diagnostics, runtime platform detection и TUI smoke.
+- Исправление hash-corruption regression fixture не меняло production coordinator.
+- Новый test-increment добавляет SystemExit crash injection на executor/verifier handoff и при частичной durable Graph/Horn evidence reconciliation, с несколькими SQLite restarts и replay. Он pending CI; P0 не закрыт.

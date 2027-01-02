@@ -1092,6 +1092,196 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 )
                 self.assertEqual(limit_evidence["omitted_decisions"], artifact[omitted_key])
 
+    def test_process_crash_at_graph_horn_handoffs_and_partial_evidence_recovers_after_sqlite_restart(self):
+        database_path = self.root / "process-interruption-recovery.sqlite3"
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+
+        for task_type, inputs, executor_capability, verifier_capability in self.SCENARIOS:
+            if task_type not in {"graph_path", "horn_deduction"}:
+                continue
+            with self.subTest(task_type=task_type):
+                suffix = "process-crash"
+                self.activate(recipe_agent_spec(
+                    f"{task_type}-{suffix}-executor", executor_capability, task_type,
+                ))
+                self.activate(recipe_agent_spec(
+                    f"{task_type}-{suffix}-verifier", verifier_capability, task_type, verifier=True,
+                ))
+                proposal = self.planner.propose({
+                    "request_id": f"process-crash-{task_type}-001",
+                    "task_type": task_type,
+                    "title": f"Восстановление после прерывания процесса: {task_type}",
+                    "inputs": inputs,
+                })
+                self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+                self.planner.approve(proposal.proposal_id, approved_by="local_user")
+                workflow_id = proposal.plan["workflow_id"]
+
+                # Crash after the executor completion event is durable, before the
+                # coordinator has created the verification hypothesis or started verifier.
+                with patch.object(
+                    self.planner.coordinator,
+                    "_ensure_verification_hypothesis",
+                    side_effect=SystemExit("simulated process loss at executor/verifier handoff"),
+                ):
+                    with self.assertRaisesRegex(SystemExit, "executor/verifier handoff"):
+                        self.planner.execute_approved(proposal.proposal_id)
+
+                workflow_events = self.store.list_events(correlation_id=workflow_id)
+                executor_events = [
+                    event for event in workflow_events
+                    if event.event_type == "agent.workflow_step_completed"
+                    and event.payload.get("role") == "executor"
+                ]
+                self.assertEqual(len(executor_events), 1)
+                self.assertFalse(any(
+                    event.event_type == "agent.workflow_step_started"
+                    and event.payload.get("role") == "verifier"
+                    for event in workflow_events
+                ))
+                self.assertFalse(any(event.event_type in {
+                    "agent.workflow_completed", "agent.workflow_failed", "agent.workflow_cancelled",
+                } for event in workflow_events))
+                task_id = executor_events[0].payload["task_id"]
+                self.assertTrue(task_id)
+
+                # Restart from the same durable database with entirely new service objects.
+                self.store.close()
+                self.store = SQLiteStore(database_path)
+                self.factory = AgentFactory(self.root, self.store)
+                self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+                self.assertEqual(self.store.integrity_check(), ("ok",))
+                self.assertEqual(self.store.foreign_key_check(), ())
+
+                # Crash again after one evidence write commits, but before the rest of
+                # the Graph/Horn frontier is reconciled.
+                original_record = HypothesisManager.record_branch_evidence
+                writes = {"count": 0}
+
+                def interrupt_after_first_evidence(manager, *args, **kwargs):
+                    result = original_record(manager, *args, **kwargs)
+                    writes["count"] += 1
+                    if writes["count"] == 1:
+                        raise SystemExit("simulated process loss during branch evidence reconciliation")
+                    return result
+
+                with patch.object(
+                    HypothesisManager, "record_branch_evidence", interrupt_after_first_evidence,
+                ):
+                    with self.assertRaisesRegex(SystemExit, "branch evidence reconciliation"):
+                        self.planner.execute_approved(proposal.proposal_id)
+
+                workflow_events = self.store.list_events(correlation_id=workflow_id)
+                verification_events = [
+                    event for event in workflow_events
+                    if event.event_type == "agent.workflow_verification_completed"
+                ]
+                self.assertEqual(len(verification_events), 1)
+                evidence_kind = (
+                    "graph_route_decision" if task_type == "graph_path" else "horn_rule_match"
+                )
+                partial_evidence = [
+                    event for event in self.store.list_events(task_id=task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") == evidence_kind
+                ]
+                self.assertEqual(len(partial_evidence), 1)
+                self.assertFalse(any(
+                    event.event_type == "agent.workflow_step_completed"
+                    and event.payload.get("role") == "verifier"
+                    for event in workflow_events
+                ))
+
+                # Re-open SQLite once more. The durable verifier event and first evidence
+                # must be replayed idempotently; the remaining branch records must finish.
+                self.store.close()
+                self.store = SQLiteStore(database_path)
+                self.factory = AgentFactory(self.root, self.store)
+                self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+                self.assertEqual(self.store.integrity_check(), ("ok",))
+                self.assertEqual(self.store.foreign_key_check(), ())
+                result = self.planner.execute_approved(proposal.proposal_id)
+                self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
+                self.assertFalse(result.duplicate)
+
+                workflow_events = self.store.list_events(correlation_id=workflow_id)
+                executor_events = [
+                    event for event in workflow_events
+                    if event.event_type == "agent.workflow_step_completed"
+                    and event.payload.get("role") == "executor"
+                ]
+                verifier_steps = [
+                    event for event in workflow_events
+                    if event.event_type == "agent.workflow_step_completed"
+                    and event.payload.get("role") == "verifier"
+                ]
+                verification_events = [
+                    event for event in workflow_events
+                    if event.event_type == "agent.workflow_verification_completed"
+                ]
+                self.assertEqual(len(executor_events), 1)
+                self.assertEqual(len(verifier_steps), 1)
+                self.assertEqual(len(verification_events), 1)
+
+                artifact = executor_events[0].payload["output"]["result"]
+                trace_key = "route_trace" if task_type == "graph_path" else "rule_match_trace"
+                total_key = "route_trace_total_count" if task_type == "graph_path" else "rule_match_trace_total_count"
+                trace = artifact[trace_key]
+                self.assertEqual(len(trace), artifact[total_key])
+                self.assertTrue(trace)
+
+                evidence_events = [
+                    event for event in self.store.list_events(task_id=task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") == evidence_kind
+                ]
+                evidence_ids = [event.payload["evidence_id"] for event in evidence_events]
+                self.assertEqual(len(evidence_events), len(trace))
+                self.assertEqual(len(evidence_ids), len(set(evidence_ids)))
+                self.assertTrue(all(event.provenance_ids for event in evidence_events))
+
+                prefix = "br_graph_" if task_type == "graph_path" else "br_horn_"
+                manager = HypothesisManager(TaskRuntime(self.store))
+                branch_statuses = {
+                    item.branch_id: item.status for item in manager.list_branches(task_id)
+                    if item.branch_id.startswith(prefix) and "_limit_" not in item.branch_id
+                }
+                self.assertEqual(len(branch_statuses), len(trace))
+                for event in evidence_events:
+                    decision = event.payload["evidence"]["decision"]
+                    if task_type == "graph_path":
+                        expected = "supported" if decision == "queued" else "pruned"
+                    else:
+                        expected = "supported" if decision == "matched" else "pruned"
+                    self.assertEqual(branch_statuses[event.payload["branch_id"]], expected)
+
+                # A second explicit reconciliation and terminal replay must not duplicate
+                # evidence IDs, branch states, executor work, or verifier outcomes.
+                self.planner.coordinator._reconcile_workflow_hypotheses(
+                    workflow_id, on_event=None,
+                )
+                self.planner.coordinator._reconcile_workflow_hypotheses(
+                    workflow_id, on_event=None,
+                )
+                evidence_after = [
+                    event.payload["evidence_id"] for event in self.store.list_events(task_id=task_id)
+                    if event.event_type == "reasoning.branch_evidence_recorded"
+                    and event.payload["evidence"].get("kind") == evidence_kind
+                ]
+                self.assertEqual(sorted(evidence_after), sorted(evidence_ids))
+                self.assertEqual(len(evidence_after), len(set(evidence_after)))
+                self.assertEqual(
+                    {item.branch_id: item.status for item in manager.list_branches(task_id)
+                     if item.branch_id.startswith(prefix) and "_limit_" not in item.branch_id},
+                    branch_statuses,
+                )
+                duplicate = self.planner.execute_approved(proposal.proposal_id)
+                self.assertTrue(duplicate.duplicate)
+                self.assertEqual(duplicate.status, AgentWorkflowStatus.SUCCEEDED)
+
     def test_stop_after_executor_completion_leaves_graph_and_horn_branches_inconclusive_and_replayable(self):
         database_path = self.root / "stop-replay.sqlite3"
         self.store.close()

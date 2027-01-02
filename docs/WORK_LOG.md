@@ -557,3 +557,12 @@
 - Новый atomic preflight корректно остановил reconciliation на contiguous-sequence validation до проверки artifact SHA-256; это поведение fail-closed ожидаемо и не является дефектом production-кода.
 - Исправлен тест: trace sequence остаётся корректным, изменяется только поле reason без пересчёта executor output SHA-256. Теперь test изолированно проверяет mismatch между сохранённым output и executor hash.
 - Production code и runtime limits не менялись. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.
+
+
+## 2027-01-02 — Process interruption recovery coverage (CI pending)
+
+- Проверен P0 handoff: штатный STOP после executor completion уже покрыт, но не имитировал смерть процесса без workflow terminal event; существующий partial-reconciliation retry также не пересоздавал реальный partial-write state.
+- Добавлен integration test для обоих алгоритмов Graph и Horn с двумя независимыми crash windows: SystemExit после durable executor completion до verifier start; затем SystemExit после первой durable branch evidence записи при уже записанном verifier verdict.
+- Между каждой попыткой создаются новые SQLiteStore, AgentFactory и AgentPlanner над одним file-backed DB. После перезапуска выполняются integrity_check и foreign_key_check.
+- Final replay обязан закончить approved workflow, сохранить один executor completion / один verifier completion / один verifier verdict, создать все ожидаемые evidence IDs ровно по одному, сохранить ожидаемые supported/pruned branch statuses и выдержать повторную reconciliation и terminal replay.
+- Изменения пока не проверены CI. Production code и runtime budgets не менялись.

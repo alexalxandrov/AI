@@ -182,3 +182,17 @@ CI #53279805429 выявил, что все validated trace rows повторн�
 ### CI repair — keep hash-corruption fixture structurally valid (2027-01-02)
 
 CI #53279950869 завершился failure только в ожидании теста artifact hash corruption: тест одновременно менял trace content и sequence=999, поэтому новый atomic preflight корректно отклонял non-contiguous sequence раньше проверки SHA-256. Исправлен только тест: sequence сохраняется валидным, изменяется поле reason без пересчёта executor output hash. Так проверка изолирует hash integrity и ожидает именно mismatch. Production-код не менялся. Требуется повторный полный CI; P0 остаётся открытым.
+
+
+### Process interruption / multi-stage SQLite recovery increment (2027-01-02)
+
+CI #53282019316 подтвердил commit 33e85347: Python 3.11–3.14 — success; Python 3.14 — 493/493 tests; Unit tests, bootstrap, diagnostics, runtime platform detection и TUI smoke прошли на всех четырёх jobs.
+
+Следующий regression increment добавляет настоящий process-crash fault injection для Graph и Horn:
+- прерывание через SystemExit сразу после durable executor completion, до verifier start;
+- новый SQLiteStore/AgentFactory/AgentPlanner после restart и продолжение того же approved workflow;
+- второе прерывание после commit первой branch evidence записи, при уже durable verifier verdict;
+- повторный restart/replay, завершение всех detail branches, отсутствие повторных executor/verifier completion и duplicate evidence IDs;
+- повторная reconciliation и terminal replay должны сохранять неизменные branch statuses и integrity/foreign-key checks.
+
+Этот новый test ещё не запускался в CI. Следующий шаг — проверить его полным matrix; P0 остаётся открытым до CI и оставшихся verifier-disagreement/budget/failure acceptance cases.
