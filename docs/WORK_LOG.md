@@ -583,3 +583,11 @@
 - Предыдущий инкремент fc06b348 подтвердил verifier disagreement и workflow output budget exhaustion: CI #53284101214 success, Python 3.14 — 496/496 тестов, вся matrix 3.11–3.14 зелёная.
 - Новый test ожидает полного CI. Следом — coordinator-level operation budget exhaustion и восстановление после failure/cancellation на всех handoff boundaries; P0 открыт.
 
+
+## 2027-01-02 — исправление тестового event discriminator
+
+- CI #53284833446 выявил не дефект runtime, а неверное предположение нового теста: capability executor публикует завершённые операции под типами событий конкретных capability, а не универсальным `reasoning.operation_completed`.
+- Все четыре Python jobs падали только на assertion, что STOP callback не был вызван; 496 остальных тестов проходили в каждом job.
+- Исправлен триггер fault injection: он опирается на durable payload `operation_status == succeeded`, не привязываясь к конкретному event_type. Это проверяет фактическую границу commit и сохраняет смысл сценария.
+- Исправление ожидает CI; поведение production runtime не менялось.
+

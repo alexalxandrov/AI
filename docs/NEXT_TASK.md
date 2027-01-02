@@ -214,3 +214,6 @@ Input/operation budgets дополнительно остаются покрыт
 
 Следующий инкремент: end-to-end operation budget enforcement через AgentRuntime/AgentCoordinator (не только AgentFactory contract validation), затем failure/cancellation recovery на оставшихся handoff boundaries. Сверять durable event/operation IDs и immutable committed outputs после restart. Не закрывать P0 до полного CI и всех acceptance criteria.
 
+
+Последний CI #53284833446 выявил слишком узкий event_type фильтр в новом тесте STOP: operation completion events именуются по capability. Исправление переключает триггер на durable payload operation_status=succeeded. Повторный CI обязателен; до его успеха mid-execution STOP сценарий не считается подтверждённым.
+

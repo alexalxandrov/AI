@@ -1260,7 +1260,6 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
             event = stream_event.event
             if (
                 not stopped["requested"]
-                and event.event_type == "reasoning.operation_completed"
                 and event.payload.get("operation_status") == "succeeded"
             ):
                 self.planner.stop_controller.request_stop(

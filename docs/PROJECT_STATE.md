@@ -218,3 +218,8 @@ PR #40 добавил append-only evidence для каждой сохранён�
 ## 2027-01-02 — P0 mid-execution cancellation test (CI pending)
 
 На рабочей ветке добавлен тест STOP внутри AgentRuntime сразу после успешной reasoning operation, уже записанной в SQLite. Ожидается CANCELLED workflow без verifier launch/completion; после SQLite restart terminal replay не должен повторно выполнять работу или менять operation IDs/status/result hashes. Новый тест ещё не подтверждён CI. Последний подтверждённый commit — fc06b348; CI #53284101214 success, 496/496 на Python 3.14 и вся matrix 3.11–3.14 зелёная. Следующий приоритет — coordinator-level operation budget exhaustion.
+
+## CI follow-up — #53284833446
+
+Новый STOP test не прошёл во всех четырёх Python jobs из-за тестового фильтра по универсальному event_type, которого capability-specific operation events не используют. Остальные 496 тестов прошли. Тест теперь ловит успешную operation по payload operation_status=succeeded. Production code не менялся; исправление ожидает CI.
+
