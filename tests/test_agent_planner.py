@@ -927,6 +927,15 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 (replace(event, payload=payload).to_json(), event.event_id),
             )
 
+    @staticmethod
+    def _replace_event_provenance_ids(store, event, provenance_ids):
+        from dataclasses import replace
+        with store.transaction():
+            store._connection.execute(
+                "UPDATE events SET record_json = ? WHERE event_id = ?",
+                (replace(event, provenance_ids=tuple(provenance_ids)).to_json(), event.event_id),
+            )
+
     def test_reconciliation_rejects_missing_verifier_provenance(self):
         workflow_id = "missing-verifier-provenance"
         self._publish_reconciliation_fixture(workflow_id)
@@ -934,6 +943,45 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
             self.planner.coordinator._reconcile_workflow_hypotheses(
                 workflow_id, on_event=None,
             )
+
+    def test_reconciliation_rejects_verifier_event_without_provenance_link(self):
+        workflow_id, task_id = self._run_algorithmic_recipe(
+            "graph_path", "verifier-event-provenance-link",
+        )
+        verification_event = next(
+            event for event in self.store.list_events(correlation_id=workflow_id)
+            if event.event_type == "agent.workflow_verification_completed"
+        )
+        self.assertTrue(verification_event.provenance_ids)
+        self._replace_event_provenance_ids(self.store, verification_event, ())
+
+        manager = HypothesisManager(TaskRuntime(self.store))
+        branches_before = tuple(sorted(
+            (item.branch_id, item.status) for item in manager.list_branches(task_id)
+        ))
+        evidence_before = tuple(sorted(
+            event.payload["evidence_id"]
+            for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+        ))
+        with self.assertRaisesRegex(
+            AgentWorkflowError, "does not reference its independent verifier provenance",
+        ):
+            self.planner.coordinator._reconcile_workflow_hypotheses(
+                workflow_id, on_event=None,
+            )
+        self.assertEqual(
+            tuple(sorted((item.branch_id, item.status) for item in manager.list_branches(task_id))),
+            branches_before,
+        )
+        self.assertEqual(
+            tuple(sorted(
+                event.payload["evidence_id"]
+                for event in self.store.list_events(task_id=task_id)
+                if event.event_type == "reasoning.branch_evidence_recorded"
+            )),
+            evidence_before,
+        )
 
     def test_algorithmic_reconciliation_rejects_artifact_hash_and_malformed_trace(self):
         cases = (

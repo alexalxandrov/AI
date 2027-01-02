@@ -343,3 +343,7 @@ CI #53301230022 завершился failure на Python 3.11–3.14: тест �
 ### P0 increment — Horn trace byte-budget symmetry (2027-01-02)
 
 Проверить отдельно для Horn превышение лимита одной записи (4 KiB) и агрегатного trace (64 KiB), с пересчитанными executor/verifier hashes. Отказ должен происходить на byte-budget validation до изменения evidence IDs и branch statuses. Это закрывает асимметрию существующих Graph/Horn byte-budget negative tests; далее сверить оставшиеся P0 acceptance criteria и проверить CI.
+
+### Следующий P0 increment — verifier event/provenance binding (2027-01-02)
+
+Проверить, что durable verifier event непосредственно ссылается на единственную provenance-запись результата проверки, а сама запись сохраняет lineage обеих сторон handoff: executor step и отдельного verifier execution. Replay обязан отклонять отсутствующую/чужую event-ссылку, неполную causal lineage, несовпадающие verifier output hash или details до любых изменений hypothesis/branch/evidence. Не ослаблять fail-closed и SQLite restart/replay проверки.

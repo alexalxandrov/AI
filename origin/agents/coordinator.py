@@ -1270,17 +1270,64 @@ class AgentCoordinator:
                     )
                 reason = verification.payload["evidence"]
                 target_subject_id = _stable_id("verification_subject", f"{workflow_id}:{step_id}")
-                parents = tuple(
-                    item.provenance_id for item in self.store.list_provenance(
-                        subject_type="agent_workflow_verification",
-                        subject_id=target_subject_id,
-                    )
+                verification_provenance = self.store.list_provenance(
+                    subject_type="agent_workflow_verification",
+                    subject_id=target_subject_id,
                 )
-                if not parents:
+                if not verification_provenance:
                     raise AgentWorkflowError(
                         f"Verifier event for {step_id} has no independent verifier provenance; "
                         "reconciliation stopped fail-closed."
                     )
+                if (
+                    len(verification_provenance) != 1
+                    or verification.provenance_ids
+                    != (verification_provenance[0].provenance_id,)
+                ):
+                    raise AgentWorkflowError(
+                        f"Verifier event for {step_id} does not reference its independent verifier provenance; "
+                        "reconciliation stopped fail-closed."
+                    )
+                verification_record = verification_provenance[0]
+                target_step_provenance = self.store.list_provenance(
+                    subject_type="agent_workflow_step",
+                    subject_id=_stable_id("step_subject", f"{workflow_id}:{step_id}"),
+                )
+                verifier_execution_provenance = self.store.list_provenance(
+                    subject_type="agent_execution",
+                    subject_id=verification.payload["verifier_execution_id"],
+                )
+                required_lineage = {
+                    target_step_provenance[-1].provenance_id if target_step_provenance else None,
+                    verifier_execution_provenance[-1].provenance_id if verifier_execution_provenance else None,
+                }
+                required_lineage.discard(None)
+                expected_details = {
+                    "workflow_id": workflow_id,
+                    "plan_sha256": payload["plan_sha256"],
+                    "target_step_id": step_id,
+                    "target_output_sha256": output_sha256,
+                    "verifier_step_id": verification.payload["verifier_step_id"],
+                    "verifier_agent_id": verification.payload["verifier_agent_id"],
+                    "verifier_agent_version": verification.payload["verifier_agent_version"],
+                    "method_id": verification.payload["method_id"],
+                    "verdict": verdict,
+                }
+                if (
+                    len(required_lineage) != 2
+                    or not required_lineage.issubset(set(verification_record.parent_ids))
+                    or len(verification_record.parent_ids) != len(set(verification_record.parent_ids))
+                    or verification_record.artifact_sha256 != verifier_output_sha256
+                    or any(
+                        verification_record.details.get(key) != value
+                        for key, value in expected_details.items()
+                    )
+                ):
+                    raise AgentWorkflowError(
+                        f"Verifier provenance for {step_id} has incomplete or mismatched artifact lineage; "
+                        "reconciliation stopped fail-closed."
+                    )
+                parents = (verification_record.provenance_id,)
             self._finalize_verification_hypothesis(
                 workflow_id, step_id, task_id, execution_id, output_sha256, verdict,
                 reason=reason, parent_provenance_ids=parents, on_event=on_event,
