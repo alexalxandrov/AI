@@ -987,11 +987,15 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 self.assertTrue(original_trace)
                 trace = []
                 for sequence in range(1, record_count + 1):
-                    record = dict(original_trace[0])
+                    def thaw(value):
+                        if hasattr(value, "items"):
+                            return {key: thaw(item) for key, item in value.items()}
+                        if isinstance(value, (list, tuple)):
+                            return [thaw(item) for item in value]
+                        return value
+
                     # Artifact records are immutable and may contain nested mappingproxy values.
-                    record["bindings_before"] = dict(record["bindings_before"])
-                    record["bindings_after"] = dict(record["bindings_after"])
-                    record["candidate_atom"] = dict(record["candidate_atom"])
+                    record = thaw(original_trace[0])
                     record["sequence"] = sequence
                     record["reason"] = "x" * (5000 if corruption == "record" else 3300)
                     encoded = json.dumps(
