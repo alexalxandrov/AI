@@ -471,13 +471,12 @@ class TaskRuntime:
                 return False
 
             prior = [
-                item for item in self.store.list_events(task_id=task_id)
-                if item.event_type == "task.node_status_changed"
-                and item.payload.get("node_id") == node_id
+                stored.event for stored in self.store.list_task_event_snapshots(task_id)
+                if stored.event.event_type == "task.node_status_changed"
+                and stored.event.payload.get("node_id") == node_id
             ]
-            current = TaskNodeStatus.QUEUED
+            current = node.status
             if prior:
-                prior.sort(key=lambda item: (item.occurred_at, item.event_id))
                 try:
                     current = TaskNodeStatus(prior[-1].payload["status"])
                 except (KeyError, ValueError) as exc:
@@ -533,8 +532,45 @@ class TaskRuntime:
         task = self.store.get_task(task_id)
         if task is None:
             raise TaskNotFoundError(f"Task {task_id!r} does not exist.")
-        graphs = self.store.list_task_graphs(task_id)
+        stored_graphs = self.store.list_task_graphs(task_id)
         events = self.store.list_task_event_snapshots(task_id)
+        # The persisted DAG is the immutable plan. Project the latest durable
+        # node-status events onto copies returned to readers; never rewrite plan
+        # provenance or the original graph record.
+        node_states: dict[str, tuple[TaskNodeStatus, str | None]] = {}
+        for stored in events:
+            event = stored.event
+            if event.event_type != "task.node_status_changed":
+                continue
+            node_id = event.payload.get("node_id")
+            raw_status = event.payload.get("status")
+            if not isinstance(node_id, str):
+                raise TaskRuntimeConflictError("Stored task-node event has no valid node_id.")
+            try:
+                status = TaskNodeStatus(raw_status)
+            except (TypeError, ValueError) as exc:
+                raise TaskRuntimeConflictError("Stored task-node event has an invalid status.") from exc
+            reason = event.payload.get("reason")
+            if reason is not None and not isinstance(reason, str):
+                raise TaskRuntimeConflictError("Stored task-node event has an invalid reason.")
+            node_states[node_id] = (status, reason)
+        graphs_list: list[TaskGraph] = []
+        known_node_ids: set[str] = set()
+        for graph in stored_graphs:
+            projected_nodes = []
+            for node in graph.nodes:
+                known_node_ids.add(node.node_id)
+                state = node_states.get(node.node_id)
+                projected_nodes.append(
+                    replace(node, status=state[0], reason=state[1]) if state is not None else node
+                )
+            graphs_list.append(replace(graph, nodes=tuple(projected_nodes)))
+        unknown_node_ids = set(node_states) - known_node_ids
+        if unknown_node_ids:
+            raise TaskRuntimeConflictError(
+                "Task-node status history references nodes absent from every stored graph."
+            )
+        graphs = tuple(graphs_list)
         provenance: dict[str, ProvenanceRecord] = {}
         for record in self.store.list_provenance(subject_type="task", subject_id=task_id):
             provenance[record.provenance_id] = record

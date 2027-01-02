@@ -310,6 +310,11 @@ class AgentPlannerTests(unittest.TestCase):
             event.payload["node_id"] == graph_nodes[event.payload["planner_step_id"]]
             for event in node_status_events
         ))
+        projected = {
+            node.metadata["planner_step_id"]: node.status.value
+            for node in runtime.get_trace(task_id).graphs[0].nodes
+        }
+        self.assertEqual(projected, {"compute": "succeeded", "verify": "succeeded"})
 
         status_events = [
             event for event in self.store.list_events(correlation_id=proposal.proposal_id)

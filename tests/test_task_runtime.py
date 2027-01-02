@@ -198,6 +198,49 @@ class TaskRuntimeTests(unittest.TestCase):
         self.assertEqual(graph_provenance.origin_type, ProvenanceType.DERIVED_VALUE)
         self.assertEqual(graph_provenance.parent_ids, (trace.provenance[0].provenance_id,))
 
+    def test_node_status_events_project_onto_trace_without_mutating_saved_plan(self):
+        request = task()
+        self.runtime.submit_task(request)
+        planned = TaskGraph(
+            task_id=request.task_id,
+            graph_id="graph-node-state",
+            nodes=(TaskNode(
+                node_id="graph-node-state-compute",
+                node_type="operation",
+                title="Вычисление",
+                metadata={"planner_step_id": "compute"},
+            ),),
+        )
+        self.runtime.save_task_graph(planned)
+
+        self.assertTrue(self.runtime.record_node_status(
+            request.task_id, "graph-node-state-compute", "running",
+            source_event_id="coordinator-start-1",
+            source_event_type="agent.workflow_step_started",
+        ))
+        self.assertTrue(self.runtime.record_node_status(
+            request.task_id, "graph-node-state-compute", "succeeded",
+            source_event_id="coordinator-complete-1",
+            source_event_type="agent.workflow_step_completed",
+        ))
+        self.assertFalse(self.runtime.record_node_status(
+            request.task_id, "graph-node-state-compute", "succeeded",
+            source_event_id="coordinator-complete-1",
+            source_event_type="agent.workflow_step_completed",
+        ))
+
+        trace = self.runtime.get_trace(request.task_id)
+        self.assertEqual(trace.graphs[0].nodes[0].status.value, "succeeded")
+        self.assertEqual(planned.nodes[0].status.value, "queued")
+        self.assertEqual(
+            self.store.list_task_graphs(request.task_id)[0].nodes[0].status.value,
+            "queued",
+        )
+        self.assertEqual(
+            [item.sequence for item in trace.events],
+            sorted(item.sequence for item in trace.events),
+        )
+
     def test_repeating_same_graph_does_not_duplicate_event_or_graph(self):
         request = task()
         self.runtime.submit_task(request)
