@@ -16,7 +16,7 @@ from ..core.cancellation import CancellationToken, StopController
 from ..core.events import DurableEventBus
 from ..core.models import (
     EventRecord, ProvenanceRecord, ProvenanceType,
-    TaskEnvelope, TaskGraph, TaskNode, TaskStatus,
+    TaskEnvelope, TaskGraph, TaskNode, TaskNodeStatus, TaskStatus,
 )
 from ..core.reasoning import StreamEvent
 from ..core.storage import SQLiteStore
@@ -292,6 +292,48 @@ class AgentPlanner:
             created_at=task.created_at,
         )
         self.task_runtime.save_task_graph(graph)
+
+    def _sync_task_node_status(self, proposal_id: str, source_event: EventRecord) -> None:
+        status_by_event = {
+            "agent.workflow_step_started": TaskNodeStatus.RUNNING,
+            "agent.workflow_step_completed": TaskNodeStatus.SUCCEEDED,
+            "agent.workflow_step_failed": TaskNodeStatus.FAILED,
+            "agent.workflow_step_cancelled": TaskNodeStatus.CANCELLED,
+        }
+        target = status_by_event.get(source_event.event_type)
+        step_id = source_event.payload.get("step_id")
+        if target is None or not isinstance(step_id, str):
+            return
+        task_id = _stable_id("planner_task", proposal_id)
+        trace = self.task_runtime.get_trace(task_id)
+        node = next((
+            node for graph in trace.graphs for node in graph.nodes
+            if node.metadata.get("planner_step_id") == step_id
+        ), None)
+        if node is None:
+            raise AgentPlannerError(
+                f"Task graph has no node for coordinator step {step_id!r}."
+            )
+        try:
+            self.task_runtime.record_node_status(
+                task_id, node.node_id, target,
+                source_event_id=source_event.event_id,
+                source_event_type=source_event.event_type,
+                reason=source_event.payload.get("error") or source_event.payload.get("reason"),
+            )
+        except TaskRuntimeError as exc:
+            raise AgentPlannerError(
+                f"Cannot persist task node {step_id!r} status {target.value}: {exc}"
+            ) from exc
+
+    def _reconcile_task_node_statuses(self, proposal_id: str) -> None:
+        proposal = self.get_proposal(proposal_id)
+        if proposal.plan is None:
+            return
+        workflow_id = proposal.plan["workflow_id"]
+        for event in self.store.list_events(correlation_id=workflow_id):
+            if event.event_type.startswith("agent.workflow_step_"):
+                self._sync_task_node_status(proposal_id, event)
 
     def _transition_task_runtime(
         self, proposal_id: str, status: TaskStatus, *, reason: str,
@@ -1106,7 +1148,14 @@ class AgentPlanner:
             if _digest(plan_data) != proposal.plan_sha256:
                 raise AgentPlannerError("Approved plan hash has changed.")
             if proposal.status in {AgentPlanStatus.COMPLETED, AgentPlanStatus.FAILED}:
-                result = self.coordinator.execute(plan_data, on_event=on_event)
+                def replay_callback(event: StreamEvent) -> None:
+                    try:
+                        self._sync_task_node_status(proposal_id, event.event)
+                    finally:
+                        if on_event is not None:
+                            on_event(event)
+                result = self.coordinator.execute(plan_data, on_event=replay_callback)
+                self._reconcile_task_node_statuses(proposal_id)
                 target_status = (
                     TaskStatus.SUCCEEDED if result.status is AgentWorkflowStatus.SUCCEEDED
                     else TaskStatus.CANCELLED if result.status is AgentWorkflowStatus.CANCELLED
@@ -1123,7 +1172,14 @@ class AgentPlanner:
                     for event in self.store.list_events(correlation_id=proposal_id)
                 )
                 if execution_cancelled:
-                    result = self.coordinator.execute(plan_data, on_event=on_event)
+                    def cancelled_replay_callback(event: StreamEvent) -> None:
+                        try:
+                            self._sync_task_node_status(proposal_id, event.event)
+                        finally:
+                            if on_event is not None:
+                                on_event(event)
+                    result = self.coordinator.execute(plan_data, on_event=cancelled_replay_callback)
+                    self._reconcile_task_node_statuses(proposal_id)
                     self._transition_task_runtime(
                         proposal_id, TaskStatus.CANCELLED,
                         reason="Восстановлен отменённый workflow после SQLite replay.",
@@ -1151,10 +1207,17 @@ class AgentPlanner:
                     {"proposal_id": proposal_id, "plan_sha256": proposal.plan_sha256, "status": "running"},
                     on_event=on_event,
                 )
+            def coordinator_callback(event: StreamEvent) -> None:
+                try:
+                    self._sync_task_node_status(proposal_id, event.event)
+                finally:
+                    if on_event is not None:
+                        on_event(event)
             try:
                 result = self.coordinator.execute(
-                    plan_data, on_event=on_event, cancellation=cancellation,
+                    plan_data, on_event=coordinator_callback, cancellation=cancellation,
                 )
+                self._reconcile_task_node_statuses(proposal_id)
             except Exception as exc:
                 self._transition_task_runtime(
                     proposal_id, TaskStatus.FAILED,

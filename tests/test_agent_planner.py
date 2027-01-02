@@ -290,6 +290,27 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertEqual(result.status, AgentWorkflowStatus.SUCCEEDED)
         self.assertEqual(runtime.get_task(task_id).status.value, "succeeded")
 
+        node_status_events = [
+            event for event in self.store.list_events(task_id=task_id)
+            if event.event_type == "task.node_status_changed"
+        ]
+        graph_nodes = {
+            node.metadata["planner_step_id"]: node.node_id
+            for node in runtime.get_trace(task_id).graphs[0].nodes
+        }
+        self.assertEqual(
+            {(event.payload["planner_step_id"], event.payload["status"])
+             for event in node_status_events},
+            {
+                ("compute", "running"), ("compute", "succeeded"),
+                ("verify", "running"), ("verify", "succeeded"),
+            },
+        )
+        self.assertTrue(all(
+            event.payload["node_id"] == graph_nodes[event.payload["planner_step_id"]]
+            for event in node_status_events
+        ))
+
         status_events = [
             event for event in self.store.list_events(correlation_id=proposal.proposal_id)
             if event.event_type == "task.status_changed"

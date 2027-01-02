@@ -17,6 +17,7 @@ from .models import (
     ProvenanceType,
     TaskEnvelope,
     TaskGraph,
+    TaskNodeStatus,
     TaskStatus,
 )
 from .storage import SQLiteStore, StoredEvent
@@ -404,6 +405,114 @@ class TaskRuntime:
                 graph_provenance.provenance_id,
             ),
         )
+
+    def record_node_status(
+        self,
+        task_id: str,
+        node_id: str,
+        status: TaskNodeStatus | str,
+        *,
+        source_event_id: str,
+        source_event_type: str,
+        reason: str | None = None,
+    ) -> bool:
+        """Append an idempotent task-node status projection from a durable worker event.
+
+        The planned TaskGraph remains immutable. Runtime node state is represented
+        by task-scoped events, preserving the original plan and its provenance.
+        Returns True only when a new status event was appended.
+        """
+        if not isinstance(status, TaskNodeStatus):
+            try:
+                status = TaskNodeStatus(status)
+            except (TypeError, ValueError) as exc:
+                raise TaskRuntimeError("Unknown task-node status.") from exc
+        for value, name in (
+            (source_event_id, "source_event_id"),
+            (source_event_type, "source_event_type"),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string.")
+        if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+            raise ValueError("reason must be a non-empty string or None.")
+
+        event_id = _stable_id("task-node-status", f"{task_id}:{source_event_id}")
+        with self.store.transaction():
+            task = self.store.get_task(task_id)
+            if task is None:
+                raise TaskNotFoundError(f"Task {task_id!r} does not exist.")
+            graphs = self.store.list_task_graphs(task_id)
+            node = next(
+                (item for graph in graphs for item in graph.nodes if item.node_id == node_id),
+                None,
+            )
+            if node is None:
+                raise TaskRuntimeConflictError(
+                    f"Task node {node_id!r} does not belong to task {task_id!r}."
+                )
+            existing = next(
+                (item for item in self.store.list_events(task_id=task_id)
+                 if item.event_id == event_id),
+                None,
+            )
+            payload = {
+                "node_id": node_id,
+                "planner_step_id": node.metadata.get("planner_step_id"),
+                "status": status.value,
+                "source_event_id": source_event_id,
+                "source_event_type": source_event_type,
+                "reason": reason,
+            }
+            if existing is not None:
+                if existing.event_type != "task.node_status_changed" or dict(existing.payload) != payload:
+                    raise TaskRuntimeConflictError(
+                        "A task-node status replay conflicts with its durable source event."
+                    )
+                return False
+
+            prior = [
+                item for item in self.store.list_events(task_id=task_id)
+                if item.event_type == "task.node_status_changed"
+                and item.payload.get("node_id") == node_id
+            ]
+            current = TaskNodeStatus.QUEUED
+            if prior:
+                prior.sort(key=lambda item: (item.occurred_at, item.event_id))
+                try:
+                    current = TaskNodeStatus(prior[-1].payload["status"])
+                except (KeyError, ValueError) as exc:
+                    raise TaskRuntimeConflictError(
+                        "Stored task-node status history is malformed."
+                    ) from exc
+            if current is status:
+                return False
+            allowed = {
+                TaskNodeStatus.QUEUED: {
+                    TaskNodeStatus.RUNNING, TaskNodeStatus.FAILED,
+                    TaskNodeStatus.CANCELLED, TaskNodeStatus.BLOCKED,
+                },
+                TaskNodeStatus.RUNNING: {
+                    TaskNodeStatus.SUCCEEDED, TaskNodeStatus.FAILED,
+                    TaskNodeStatus.CANCELLED, TaskNodeStatus.BLOCKED,
+                    TaskNodeStatus.NEEDS_REVIEW,
+                },
+            }
+            if status not in allowed.get(current, set()):
+                raise TaskRuntimeConflictError(
+                    f"Invalid task-node status transition: {current.value} -> {status.value}."
+                )
+            event = EventRecord(
+                component="task_runtime",
+                event_type="task.node_status_changed",
+                event_id=event_id,
+                occurred_at=datetime.now(timezone.utc),
+                task_id=task_id,
+                correlation_id=task.correlation_id,
+                message=f"Task node {node_id} changed status to {status.value}.",
+                payload=payload,
+            )
+            self.events.publish(event)
+        return True
 
     def cancel_task(
         self, task_id: str, *, reason: str = "cooperative cancellation"
