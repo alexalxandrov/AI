@@ -392,11 +392,11 @@ class AgentFactoryTests(unittest.TestCase):
         self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="ok")
         self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
 
-        # The JSON payload is below the byte budget but exceeds the 4096-node
-        # contract-validation budget (root object + array + 4095 integer items).
+        # The JSON payload is below the byte budget but exceeds the 8192-node
+        # contract-validation budget (root object + array + 8191 integer items).
         with self.assertRaisesRegex(AgentFactoryError, "complexity limit"):
             self.factory.validate_agent_output(
-                bounded["agent_id"], {"payload": list(range(4095))},
+                bounded["agent_id"], {"payload": list(range(8191))},
             )
 
     def test_active_agent_operation_and_output_budgets_are_enforced(self):

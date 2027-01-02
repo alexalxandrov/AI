@@ -177,3 +177,6 @@ PR #40 добавил append-only evidence для каждой сохранён�
 - В текущем исправлении конечный JSON contract validation cap установлен в 4096 узлов при сохранении глубины 16 и прежних input/output byte budgets. Добавлен regression test на превышение нового cap.
 - Horn integration scenario уплотнён до одного факта и 129 несовпадающих правил, что сохраняет число реальных matcher attempts без дублирования fact records.
 - Новый commit ещё не прошёл CI. Не считать Graph/Horn 128-record trace, durable cancellation replay или P0 завершёнными до полного matrix success.
+
+
+- CI #53278161490 завершился failure в двух trace-limit подслучаях: конечный validation cap 4096 узлов оставался ниже размера штатных 128-record Graph/Horn outputs. Новый follow-up увеличивает только этот cap до 8192 и усиливает отрицательный тест на 8193 узла. Другие byte/depth/trace budgets без изменений; новый CI ещё не подтверждён.

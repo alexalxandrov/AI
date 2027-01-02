@@ -39,7 +39,7 @@ _SPEC_FIELDS = {
     "input_contract", "output_contract", "budgets",
 }
 _BUDGET_FIELDS = {"max_operations", "max_input_bytes", "max_output_bytes"}
-_MAX_AGENT_CONTRACT_VALIDATION_NODES = 4096
+_MAX_AGENT_CONTRACT_VALIDATION_NODES = 8192
 
 
 class AgentFactoryError(RuntimeError):

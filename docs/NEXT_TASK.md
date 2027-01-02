@@ -142,3 +142,8 @@ CI #53277536221 завершился failure только в двух подсл
 - добавлен regression test, который подтверждает отказ при превышении 4096-node cap.
 
 Следующий обязательный шаг — полный CI Python 3.11–3.14. P0 остаётся открытым: aggregate-byte corruption, mid-flight restart/recovery и end-to-end failure/operation-budget paths.
+
+
+### Validation node budget refinement (2027-01-02)
+
+CI #53278161490 подтвердил, что 4096 узлов недостаточно для проверки полной bounded Graph/Horn trace: превышение произошло внутри trace на записи 125 (Graph) и 94 (Horn). Предел увеличен до 8192 узлов; depth 16, Agent Factory byte budgets и собственные trace limits сохранены. Regression test проверяет отказ на 8193 узлах при payload ниже byte cap. Новый полный CI обязателен.

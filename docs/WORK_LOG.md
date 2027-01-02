@@ -494,3 +494,11 @@
 - Graph output достигал 2048-node contract validation cap до завершения проверки 128 подробных решений. Увеличен только конечный cap JSON contract validation до 4096 узлов; максимальная глубина 16, предел входа 65 536 bytes и остальные runtime budgets не меняются. Добавлен отрицательный тест, подтверждающий fail-closed при превышении нового конечного cap.
 - Horn fixture превышала 65 536-byte output budget из-за 129 исходных фактов, которые повторно представлены в initial_facts и facts, плюс в trace. Fixture заменена на один ground fact и 129 различных правил с несовпадающей premise: сохраняются 129 реальных matcher attempts и проверка 128 подробных записей + одного omission, но исключается дублирование фактов.
 - Новые изменения ожидают CI. До его успеха trace-limit и SQLite cancellation replay не считаются проверенными.
+
+
+## 2027-01-02 — Повторная корректировка конечного validation complexity budget
+
+- CI #53278161490 показал, что 4096 узлов всё ещё недостаточно для валидного полного bounded trace: Graph достиг предела на записи 125, Horn — на записи 94. Оба интеграционных сценария были остановлены валидатором до reconciliation.
+- Поднят только конечный JSON contract validation node budget с 4096 до 8192. Максимальная глубина 16, input/output byte budgets Agent Factory, лимиты 128 trace records / 4 KiB per record / 64 KiB aggregate и лимиты поиска не меняются.
+- Отрицательный тест теперь проверяет отказ при 8193 validation nodes и размере JSON payload ниже 65 536 bytes.
+- Следующий CI обязателен; предыдущая версия не прошла и trace/restart path остаётся implementation pending CI.
