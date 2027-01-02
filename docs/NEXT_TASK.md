@@ -240,3 +240,8 @@ Input/operation budgets дополнительно остаются покрыт
 ### Исправление ожидания статуса verifier step
 
 После CI #53286741131 тест восстановление negative verifier verdict скорректирован: workflow step в роли verifier обязан иметь status failed при verdict failed, хотя собственный AgentRuntime invocation завершил вычисление. Снимки операций, executions, evidence и replay остаются без изменений. Новый полный CI обязателен.
+
+
+### Исправление snapshot статуса ветвей
+
+CI #53286886153 подтвердил единственную ошибку в тесте: HypothesisBranch.status — строка, не Enum. Два выражения snapshot исправлены с .status.value на .status; OperationRecord.status по-прежнему Enum и сравнивается через .value. Следующий шаг — полный CI Python 3.11–3.14; P0 остаётся открытым.

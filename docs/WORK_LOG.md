@@ -628,3 +628,10 @@
 - CI #53286741131 выявил неверное ожидание теста: execution самого verifier завершился успешно на уровне AgentRuntime, но coordinator корректно завершил его workflow step со статусом failed, потому что независимый verdict отклонил executor result.
 - Исправлено только ожидание теста и документирование причины; snapshot/replay критерии и production code не менялись.
 - Требуется повторный полный CI Python 3.11–3.14.
+
+
+## 2027-01-02 — CI repair: branch status snapshots use string values
+
+- CI #53286886153 завершился failure на всех четырёх Python jobs с единственной ошибкой нового verifier-disagreement replay test: HypothesisBranch.status уже является строкой; тест ошибочно обращался к .value при построении двух snapshots.
+- В обоих местах snapshot/replay сравнения используется строковый item.status напрямую. OperationRecord.status остаётся enum и намеренно сохраняется как status.value.
+- Все 500 tests в каждом job дошли до тестового assertion; production code не менялся. Требуется повторный полный CI Python 3.11–3.14.

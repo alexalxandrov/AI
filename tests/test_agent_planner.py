@@ -1209,7 +1209,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         workflow_event_ids = tuple(event.event_id for event in events)
         evidence_snapshot = tuple(sorted(evidence_ids))
         branch_snapshot = tuple(sorted(
-            (item.branch_id, item.status.value) for item in branches
+            (item.branch_id, item.status) for item in branches
         ))
         self.assertEqual(self.store.integrity_check(), ("ok",))
         self.assertEqual(self.store.foreign_key_check(), ())
@@ -1252,7 +1252,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         ))
         self.assertEqual(replayed_evidence, evidence_snapshot)
         replayed_branches = tuple(sorted(
-            (item.branch_id, item.status.value)
+            (item.branch_id, item.status)
             for item in HypothesisManager(TaskRuntime(self.store)).list_branches(executor_step.task_id)
             if item.branch_id.startswith("br_graph_")
         ))

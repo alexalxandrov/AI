@@ -254,3 +254,8 @@ PR #40 добавил append-only evidence для каждой сохранён�
 ### CI repair — verifier failed step is expected after negative verdict (CI pending)
 
 CI #53286741131: новый recovery test неверно ожидал verifier workflow-step status succeeded. Runtime invocation может успешно вычислить verdict, но coordinator помечает verifier step failed, если verdict равен failed. Assertion исправлен на failed и проверяет диагностическую причину. Production behavior не менялся; повторный полный CI обязателен.
+
+
+### CI repair — HypothesisBranch status is a string (CI pending)
+
+CI #53286886153: Python 3.11–3.14 all failed only on the new verifier-disagreement replay case. HypothesisBranch.status is already a string, not an enum; both branch snapshot expressions now store item.status directly. OperationRecord.status remains an enum. Production behavior unchanged; rerun full matrix is required.
