@@ -85,8 +85,12 @@ class StopControllerTests(unittest.TestCase):
                 stop_store = SQLiteStore(database_path)
                 controller = StopController(stop_store)
                 terminal_transaction_entered = Event()
-                stop_attempting = Event()
+                stop_begin_attempted = Event()
                 release_terminal = Event()
+                stop_store._connection.set_trace_callback(
+                    lambda statement: stop_begin_attempted.set()
+                    if statement.strip().upper() == "BEGIN IMMEDIATE" else None
+                )
                 original_publish = planner.coordinator._publish
 
                 def pause_before_terminal_publish(
@@ -94,8 +98,8 @@ class StopControllerTests(unittest.TestCase):
                 ):
                     if event_type == "agent.workflow_completed":
                         terminal_transaction_entered.set()
-                        if not stop_attempting.wait(timeout=5):
-                            raise TimeoutError("Concurrent STOP worker did not start.")
+                        if not stop_begin_attempted.wait(timeout=5):
+                            raise TimeoutError("Concurrent STOP did not reach SQLite BEGIN IMMEDIATE.")
                         if not release_terminal.wait(timeout=5):
                             raise TimeoutError("Terminal transaction release timed out.")
                     return original_publish(
@@ -103,7 +107,6 @@ class StopControllerTests(unittest.TestCase):
                     )
 
                 def request_stop():
-                    stop_attempting.set()
                     return controller.request_stop(
                         workflow_id, requested_by="external_tui",
                         reason="Concurrent STOP while terminal commit holds SQLite write lock.",
@@ -119,7 +122,8 @@ class StopControllerTests(unittest.TestCase):
                         self.assertTrue(terminal_transaction_entered.wait(timeout=10))
                         stop_future = executor.submit(request_stop)
                         try:
-                            self.assertTrue(stop_attempting.wait(timeout=5))
+                            self.assertTrue(stop_begin_attempted.wait(timeout=5))
+                            self.assertFalse(stop_future.done())
                         finally:
                             release_terminal.set()
                         result = workflow_future.result(timeout=15)

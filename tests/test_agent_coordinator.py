@@ -557,6 +557,44 @@ class AgentCoordinatorTests(unittest.TestCase):
         self.assertEqual(event_types.count("agent.workflow_cancelled"), 1)
         self.assertEqual(event_types.count("agent.workflow_failed"), 0)
         self.assertTrue(controller.is_stop_requested(workflow_id))
+    def test_stop_from_second_connection_wins_before_terminal_failure_commit(self):
+        workflow_id = "stop-wins-terminal-failure-cross-connection"
+        plan = {
+            "workflow_id": workflow_id,
+            "title": "STOP из второго соединения до terminal failure",
+            "steps": [
+                {
+                    "step_id": "bad", "agent_id": "arithmetic-helper",
+                    "inputs": {"expression": 123}, "operations": operations(),
+                    "output_bindings": output_bindings(),
+                },
+            ],
+        }
+        stop_store = SQLiteStore(self.root / "origin.sqlite3")
+        controller = StopController(stop_store)
+
+        def stop_after_durable_step_failure(item):
+            if item.event.event_type == "agent.workflow_step_failed":
+                accepted = controller.request_stop(
+                    workflow_id, requested_by="external_tui",
+                    reason="Commit STOP from an independent SQLite connection before terminal failure.",
+                )
+                self.assertTrue(accepted.accepted)
+
+        try:
+            result = self.coordinator.execute(plan, on_event=stop_after_durable_step_failure)
+            self.assertEqual(result.status, AgentWorkflowStatus.CANCELLED)
+            events = self.store.list_events(correlation_id=workflow_id)
+            event_types = [item.event_type for item in events]
+            self.assertIn("agent.workflow_step_failed", event_types)
+            self.assertIn("agent.workflow_stop_requested", event_types)
+            self.assertEqual(event_types.count("agent.workflow_cancelled"), 1)
+            self.assertNotIn("agent.workflow_failed", event_types)
+            self.assertEqual(self.store.integrity_check(), ("ok",))
+            self.assertEqual(self.store.foreign_key_check(), ())
+        finally:
+            stop_store.close()
+
     def test_terminal_failure_commit_wins_concurrent_stop_from_second_connection(self):
         workflow_id = "terminal-failure-stop-cross-connection"
         plan = {
@@ -573,8 +611,12 @@ class AgentCoordinatorTests(unittest.TestCase):
         stop_store = SQLiteStore(self.root / "origin.sqlite3")
         controller = StopController(stop_store)
         terminal_transaction_entered = Event()
-        stop_attempting = Event()
+        stop_begin_attempted = Event()
         release_terminal = Event()
+        stop_store._connection.set_trace_callback(
+            lambda statement: stop_begin_attempted.set()
+            if statement.strip().upper() == "BEGIN IMMEDIATE" else None
+        )
         original_publish = self.coordinator._publish
 
         def pause_before_terminal_publish(
@@ -582,8 +624,8 @@ class AgentCoordinatorTests(unittest.TestCase):
         ):
             if event_type == "agent.workflow_failed":
                 terminal_transaction_entered.set()
-                if not stop_attempting.wait(timeout=5):
-                    raise TimeoutError("Concurrent STOP worker did not start.")
+                if not stop_begin_attempted.wait(timeout=5):
+                    raise TimeoutError("Concurrent STOP did not reach SQLite BEGIN IMMEDIATE.")
                 if not release_terminal.wait(timeout=5):
                     raise TimeoutError("Terminal failure transaction release timed out.")
             return original_publish(
@@ -591,7 +633,6 @@ class AgentCoordinatorTests(unittest.TestCase):
             )
 
         def request_stop():
-            stop_attempting.set()
             return controller.request_stop(
                 workflow_id, requested_by="external_tui",
                 reason="Concurrent STOP while terminal failure commit holds SQLite write lock.",
@@ -604,7 +645,8 @@ class AgentCoordinatorTests(unittest.TestCase):
                     self.assertTrue(terminal_transaction_entered.wait(timeout=10))
                     stop_future = executor.submit(request_stop)
                     try:
-                        self.assertTrue(stop_attempting.wait(timeout=5))
+                        self.assertTrue(stop_begin_attempted.wait(timeout=5))
+                        self.assertFalse(stop_future.done())
                     finally:
                         release_terminal.set()
                     result = workflow_future.result(timeout=15)

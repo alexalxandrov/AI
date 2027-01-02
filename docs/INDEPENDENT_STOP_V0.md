@@ -60,6 +60,19 @@ python main.py agents show-plan <proposal_id>
 - После STOP не выполняются новые agent steps. Уже завершённые outputs и provenance сохраняются; незапущенные шаги получают отдельные cancelled events.
 - Нет автоматического restart. Повторный запуск требует нового явного решения пользователя.
 
+### Проверенная матрица commit ordering
+
+Для terminal success и terminal failure проверяются оба порядка фиксации через независимые SQLite connections:
+
+| Сначала фиксируется | Затем запрашивается | Ожидаемый результат |
+|---|---|---|
+| STOP | terminal success | workflow CANCELLED |
+| terminal success | STOP | STOP отклонён как поздний |
+| STOP | terminal failure | workflow CANCELLED |
+| terminal failure | STOP | STOP отклонён как поздний |
+
+Дополнительно проверяется конкурентная идемпотентность двух STOP requests. Cross-connection tests используют file-backed SQLite; terminal-wins сценарии удерживают terminal transaction и подтверждают, что второй connection дошёл до BEGIN IMMEDIATE до освобождения terminal commit.
+
 ## Stream callbacks
 
 Renderer и event callbacks — presentation-only. Их исключения не должны:
