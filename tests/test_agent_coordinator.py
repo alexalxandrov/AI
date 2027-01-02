@@ -12,6 +12,7 @@ from origin.agents.coordinator import (
 )
 from origin.agents.factory import AgentFactory, CandidateStatus
 from origin.core.hypotheses import HypothesisManager
+from origin.core.cancellation import StopController
 from origin.core.task_runtime import TaskRuntime
 from origin.core.storage import SQLiteStore
 from origin.tui.reasoning_stream import format_event
