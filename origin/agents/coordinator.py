@@ -38,6 +38,7 @@ from .runtime import (
 AGENT_COORDINATOR_VERSION = "0.1.0"
 MAX_WORKFLOW_PLAN_BYTES = 65_536
 MAX_WORKFLOW_STEPS = 16
+MAX_WORKFLOW_OPERATIONS = 64
 MAX_REFERENCE_DEPTH = 16
 MAX_WORKFLOW_OUTPUT_BYTES = 262_144
 MAX_ALGORITHMIC_TRACE_RECORD_BYTES = 4_096
@@ -271,6 +272,7 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
         raise AgentWorkflowError(f"Workflow must contain 1–{MAX_WORKFLOW_STEPS} steps.")
     steps: list[dict[str, Any]] = []
     seen: set[str] = set()
+    total_operations = 0
     for index, raw_step in enumerate(raw_steps):
         if not isinstance(raw_step, Mapping):
             raise AgentWorkflowError(f"steps[{index}] must be an object.")
@@ -292,6 +294,11 @@ def _normalise_plan(raw: Any) -> tuple[dict[str, Any], tuple[dict[str, Any], ...
             raise AgentWorkflowError(f"Step {step_id!r} inputs must be an object.")
         if not isinstance(step["operations"], list) or not step["operations"]:
             raise AgentWorkflowError(f"Step {step_id!r} operations must be a non-empty list.")
+        total_operations += len(step["operations"])
+        if total_operations > MAX_WORKFLOW_OPERATIONS:
+            raise AgentWorkflowError(
+                f"Workflow declares {total_operations} operations; maximum is {MAX_WORKFLOW_OPERATIONS}."
+            )
         if not isinstance(step["output_bindings"], Mapping):
             raise AgentWorkflowError(f"Step {step_id!r} output_bindings must be an object.")
         dependencies = step.get("depends_on", [])
@@ -1519,6 +1526,41 @@ class AgentCoordinator:
             duplicate=True, error=terminal.payload.get("error") or terminal.payload.get("reason"),
         )
 
+    def _validate_operation_budgets(
+        self,
+        ordered_steps: tuple[dict[str, Any], ...],
+        agent_pins: Mapping[str, Mapping[str, Any]],
+    ) -> None:
+        """Preflight every step against its pinned active agent's operation budget."""
+        limits: dict[str, int | None] = {}
+        for step in ordered_steps:
+            agent_id = step["agent_id"]
+            if agent_id not in limits:
+                active = self.factory.get_active_agent(agent_id)
+                pin = agent_pins.get(agent_id)
+                if (
+                    active is None
+                    or not isinstance(pin, Mapping)
+                    or active["pointer"].get("candidate_id") != pin.get("candidate_id")
+                    or active["pointer"].get("version") != pin.get("version")
+                    or active["artifact"].get("spec_sha256") != pin.get("spec_sha256")
+                ):
+                    limits[agent_id] = None
+                else:
+                    budgets = active["artifact"]["spec"].get("budgets")
+                    limit = budgets.get("max_operations") if isinstance(budgets, Mapping) else None
+                    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+                        raise AgentWorkflowError(
+                            f"Active agent {agent_id!r} has an invalid max_operations budget."
+                        )
+                    limits[agent_id] = limit
+            limit = limits[agent_id]
+            if limit is not None and len(step["operations"]) > limit:
+                raise AgentWorkflowError(
+                    f"Step {step['step_id']!r} declares {len(step['operations'])} operations; "
+                    f"active agent {agent_id!r} allows at most {limit}."
+                )
+
     def execute(
         self,
         plan: Mapping[str, Any],
@@ -1600,6 +1642,7 @@ class AgentCoordinator:
                         f"Verifier {verifier_step['step_id']!r} must use a distinct agent and disjoint capability set."
                     )
             _validate_expected_agent_pins(normalized.get("agent_pins", {}), agent_pins)
+            self._validate_operation_budgets(ordered_steps, agent_pins)
             with self.store.transaction():
                 if self._should_stop(workflow_id, token):
                     return self._finish_cancelled(
@@ -1622,6 +1665,7 @@ class AgentCoordinator:
             if not isinstance(agent_pins, Mapping):
                 raise AgentWorkflowError("Stored workflow start event has no valid agent version pins.")
             _validate_expected_agent_pins(normalized.get("agent_pins", {}), agent_pins)
+            self._validate_operation_budgets(ordered_steps, agent_pins)
 
         outputs: dict[str, dict[str, Any]] = {}
         metadata: dict[str, dict[str, Any]] = {}

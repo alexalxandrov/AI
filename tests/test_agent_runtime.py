@@ -145,6 +145,30 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(graph.nodes[0].node_id, mapped_node)
         self.assertNotEqual(mapped_node, "sum")
 
+    def test_runtime_rechecks_operation_budget_before_reasoning_engine_dispatch(self):
+        prepared_operations = [
+            {
+                "node_id": f"over-budget-{index}",
+                "capability": "math.evaluate",
+                "arguments": {"expression": "1+1"},
+            }
+            for index in range(5)
+        ]
+        prepared_request = {
+            "request_id": "over-budget-request",
+            "title": "Over budget",
+            "operations": prepared_operations,
+        }
+        with patch.object(self.factory, "prepare_execution_request", return_value=prepared_request):
+            with patch.object(self.runtime.engine, "execute") as engine_execute:
+                with self.assertRaisesRegex(AgentExecutionError, "runtime max_operations"):
+                    self.runtime.execute(
+                        "arithmetic-helper", {"expression": "1+1"}, operations(), bindings(),
+                    )
+        engine_execute.assert_not_called()
+        self.assertEqual(self.store.list_events(event_type="agent.execution_started"), ())
+        self.assertEqual(self.store.list_events(event_type="task.received"), ())
+
     def test_identical_agent_execution_is_idempotent_and_returns_durable_snapshot(self):
         first = self.runtime.execute(
             "arithmetic-helper", {"expression": "6*7"}, operations(), bindings(),

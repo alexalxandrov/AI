@@ -552,6 +552,24 @@ class AgentRuntime:
             raise AgentExecutionError("Active agent version changed while the request was being prepared.")
         active = active_after_prepare
         spec = active["artifact"]["spec"]
+        budgets = spec.get("budgets")
+        max_operations = budgets.get("max_operations") if isinstance(budgets, Mapping) else None
+        prepared_operations = request.get("operations") if isinstance(request, Mapping) else None
+        if (
+            not isinstance(max_operations, int)
+            or isinstance(max_operations, bool)
+            or max_operations < 1
+        ):
+            raise AgentExecutionError("Active agent max_operations budget is invalid.")
+        if (
+            not isinstance(prepared_operations, list)
+            or not prepared_operations
+            or len(prepared_operations) > max_operations
+        ):
+            count = len(prepared_operations) if isinstance(prepared_operations, list) else "invalid"
+            raise AgentExecutionError(
+                f"Agent operation count {count} exceeds runtime max_operations budget {max_operations}."
+            )
         bindings = _validate_output_bindings(
             output_bindings,
             {item["node_id"] for item in request["operations"]},

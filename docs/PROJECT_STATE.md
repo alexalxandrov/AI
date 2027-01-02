@@ -223,3 +223,10 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 Новый STOP test не прошёл во всех четырёх Python jobs из-за тестового фильтра по универсальному event_type, которого capability-specific operation events не используют. Остальные 496 тестов прошли. Тест теперь ловит успешную operation по payload operation_status=succeeded. Production code не менялся; исправление ожидает CI.
 
+## 2027-01-02 — Текущий рабочий инкремент P0 operation budgets
+
+Рабочая ветка: agent/gpt6/p0-graph-horn-branch-evidence-v1.
+
+Последний проверенный commit до инкремента: cf25872dc16b5b1507c20f2b8722dde4570415048cb2867143e1810ff0d7b0c6; CI #53285154234 успешно прошёл на Python 3.11–3.14, включая unit tests, bootstrap, diagnostics, platform detection и TUI smoke.
+
+Новый инкремент добавляет независимую проверку AgentRuntime max_operations, Coordinator per-step budget preflight и суммарный workflow cap 64 reasoning operations. Добавлены прямые runtime и coordinator regression tests. Текущий набор изменений ожидает полного CI; main не изменяется, PR/merge не создаются.

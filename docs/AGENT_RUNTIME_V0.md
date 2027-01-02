@@ -21,7 +21,7 @@ AgentRuntime(root, store).execute(
 ```
 
 - `inputs` — JSON object, проходит input contract и max_input_bytes в AgentFactory.
-- `operations` — типизированные операции ReasoningEngine. Capability IDs должны присутствовать в активной спецификации; версия сверяется с текущим CapabilityRegistry; число операций ограничено max_operations.
+- `operations` — типизированные операции ReasoningEngine. Capability IDs должны присутствовать в активной спецификации; версия сверяется с текущим CapabilityRegistry; число операций ограничено max_operations. Это ограничение проверяет AgentFactory при подготовке и независимо повторно проверяет AgentRuntime по неизменяемой активной спецификации до записи execution-start и передачи запроса в ReasoningEngine. Нарушение или некорректный бюджет блокируют dispatch.
 - `$input` references в аргументах разрешаются фабрикой только из входного объекта.
 - `output_bindings` — декларативная карта выходных полей. Каждое поле должно существовать в output contract; все required-поля обязаны иметь binding.
 - Binding имеет точную форму `{"$ref":"node_id","path":["field",0]}`. Ссылка обязана указывать на узел текущего плана; path проходит только через существующие object keys/array indexes, без eval или вычисляемых выражений.

@@ -437,6 +437,58 @@ class AgentCoordinatorTests(unittest.TestCase):
         self.assertEqual(second.outputs, first.outputs)
         self.assertEqual(after, before)
 
+    def test_step_operation_budget_is_rejected_before_workflow_start(self):
+        plan = self.plan()
+        plan["workflow_id"] = "step-operation-budget"
+        step = plan["steps"][0]
+        step_operations = [
+            {
+                "node_id": f"too-many-{index}",
+                "capability": "math.evaluate",
+                "arguments": {"expression": "1+1"},
+            }
+            for index in range(5)
+        ]
+        step["operations"] = step_operations
+        step["output_bindings"] = {
+            "numerator": {"$ref": step_operations[0]["node_id"], "path": ["numerator"]},
+            "denominator": {"$ref": step_operations[0]["node_id"], "path": ["denominator"]},
+        }
+        with self.assertRaisesRegex(AgentWorkflowError, "active agent .* allows at most 4"):
+            self.coordinator.execute(plan)
+        self.assertEqual(self.store.list_events(correlation_id="step-operation-budget"), ())
+
+    def test_workflow_aggregate_operation_budget_is_rejected_before_any_side_effect(self):
+        steps = []
+        for step_index in range(13):
+            step_operations = [
+                {
+                    "node_id": f"op-{step_index}-{operation_index}",
+                    "capability": "math.evaluate",
+                    "arguments": {"expression": "1+1"},
+                }
+                for operation_index in range(5)
+            ]
+            first_node = step_operations[0]["node_id"]
+            steps.append({
+                "step_id": f"step-{step_index}",
+                "agent_id": "arithmetic-helper",
+                "inputs": {"expression": "1+1"},
+                "operations": step_operations,
+                "output_bindings": {
+                    "numerator": {"$ref": first_node, "path": ["numerator"]},
+                    "denominator": {"$ref": first_node, "path": ["denominator"]},
+                },
+            })
+        plan = {
+            "workflow_id": "aggregate-operation-budget",
+            "title": "Проверка суммарного лимита операций",
+            "steps": steps,
+        }
+        with self.assertRaisesRegex(AgentWorkflowError, "maximum is 64"):
+            self.coordinator.execute(plan)
+        self.assertEqual(self.store.list_events(correlation_id="aggregate-operation-budget"), ())
+
     def test_invalid_step_input_stops_workflow_and_downstream_steps_never_start(self):
         plan = self.plan()
         plan["workflow_id"] = "failed-workflow"

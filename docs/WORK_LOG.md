@@ -591,3 +591,9 @@
 - Исправлен триггер fault injection: он опирается на durable payload `operation_status == succeeded`, не привязываясь к конкретному event_type. Это проверяет фактическую границу commit и сохраняет смысл сценария.
 - Исправление ожидает CI; поведение production runtime не менялось.
 
+## 2027-01-02 — P0 operation-budget enforcement (CI pending)
+
+- AgentRuntime независимо перепроверяет max_operations по активному immutable Agent Spec после подготовки запроса и до durable agent.execution_started / вызова ReasoningEngine; добавлен тест с подменённым preparation result, который доказывает отсутствие dispatch и task side effects.
+- AgentCoordinator preflight-проверяет лимит каждой операции шага относительно pinned active agent до workflow start, включая replay/resume.
+- Добавлен общий hard cap 64 reasoning operations на весь workflow DAG (сумма всех steps), проверяемый при нормализации до любых durable workflow events.
+- Добавлены тесты превышения step budget и aggregate workflow budget; ожидается полный CI Python 3.11–3.14. P0 остаётся открытым до проверки CI и следующих failure/cancellation recovery cases.

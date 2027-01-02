@@ -217,3 +217,6 @@ Input/operation budgets дополнительно остаются покрыт
 
 Последний CI #53284833446 выявил слишком узкий event_type фильтр в новом тесте STOP: operation completion events именуются по capability. Исправление переключает триггер на durable payload operation_status=succeeded. Повторный CI обязателен; до его успеха mid-execution STOP сценарий не считается подтверждённым.
 
+## Текущий follow-up — P0 operation budgets (2027-01-02)
+
+В последнем инкременте добавлены независимая runtime-проверка max_operations, per-step preflight по immutable agent pins и aggregate limit 64 операции на весь workflow DAG. Тесты подтверждают fail-closed до reasoning dispatch и до durable workflow start. Commit и CI status обновляются в WORK_LOG/PROJECT_STATE. После полного зелёного CI продолжить failure/cancellation recovery и remaining P0 acceptance criteria; P0 не закрывать.

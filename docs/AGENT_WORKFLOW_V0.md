@@ -142,3 +142,7 @@ Verifier output обязан содержать:
 ```
 
 Пример иллюстрирует только форму DAG. Конкретные `agent_id`, входные/выходные контракты и capabilities должны существовать в активных спецификациях агентов. Сценарий не будет работать, пока эти агенты не созданы, протестированы, одобрены и активированы.
+
+## Operation budgets
+
+Workflow ограничен 16 steps и 64 reasoning operations суммарно по всем steps. Coordinator проверяет общий лимит при нормализации до durable workflow start; каждый step дополнительно проверяется по max_operations активного pinned Agent Spec.
