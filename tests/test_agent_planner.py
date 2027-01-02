@@ -1193,6 +1193,149 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                 )
                 self.assertEqual(limit_evidence["omitted_decisions"], artifact[omitted_key])
 
+    def test_independent_horn_verifier_rejection_fails_workflow_and_replays_without_supporting_branches(self):
+        database_path = self.root / "horn-verifier-disagreement-replay.sqlite3"
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+
+        task_type, inputs, executor_capability, verifier_capability = next(
+            item for item in self.SCENARIOS if item[0] == "horn_deduction"
+        )
+        executor_id = "horn-disagreement-executor"
+        verifier_id = "horn-disagreement-verifier"
+        self.activate(recipe_agent_spec(executor_id, executor_capability, task_type))
+        self.activate(recipe_agent_spec(verifier_id, verifier_capability, task_type, verifier=True))
+        proposal = self.planner.propose({
+            "request_id": "horn-verifier-disagreement-001",
+            "task_type": task_type,
+            "title": "Независимый отказ на изменённой метрике Horn-замыкания",
+            "inputs": inputs,
+        })
+        self.assertEqual(proposal.status, AgentPlanStatus.PROPOSED)
+        self.planner.approve(proposal.proposal_id, approved_by="local_user")
+
+        # Keep the artifact structurally valid and let AgentRuntime hash the altered
+        # output. The independent verifier must detect the false algorithmic metric.
+        runtime = self.planner.coordinator.runtime
+        original_record = runtime._record_outcome
+
+        def corrupt_executor_output(**kwargs):
+            active_agent_id = kwargs["active"]["artifact"]["spec"]["agent_id"]
+            output = kwargs.get("output")
+            if (
+                active_agent_id == executor_id
+                and kwargs["status"].value == "succeeded"
+                and isinstance(output, dict)
+            ):
+                corrupted = dict(output)
+                artifact = dict(corrupted["result"])
+                metrics = dict(artifact["metrics"])
+                metrics["final_fact_count"] += 1
+                artifact["metrics"] = metrics
+                corrupted["result"] = artifact
+                kwargs["output"] = corrupted
+            return original_record(**kwargs)
+
+        with patch.object(runtime, "_record_outcome", side_effect=corrupt_executor_output):
+            result = self.planner.execute_approved(proposal.proposal_id)
+
+        self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
+        self.assertIn("Independent verification verdict: failed", result.error or "")
+        workflow_id = proposal.plan["workflow_id"]
+        events = self.store.list_events(correlation_id=workflow_id)
+        failed_verdicts = [
+            event for event in events
+            if event.event_type == "agent.workflow_verification_failed"
+        ]
+        self.assertEqual(len(failed_verdicts), 1)
+        self.assertEqual(failed_verdicts[0].payload["verdict"], "failed")
+        self.assertFalse(any(event.event_type == "agent.workflow_completed" for event in events))
+        self.assertTrue(any(event.event_type == "agent.workflow_failed" for event in events))
+
+        executor_step = next(step for step in result.steps if step.role == "executor")
+        verifier_step = next(step for step in result.steps if step.role == "verifier")
+        self.assertEqual(executor_step.status, "succeeded")
+        self.assertEqual(verifier_step.status, "failed")
+        self.assertTrue(executor_step.task_id)
+        self.assertTrue(executor_step.execution_id)
+        self.assertTrue(verifier_step.task_id)
+        self.assertTrue(verifier_step.execution_id)
+        branches = [
+            item for item in HypothesisManager(TaskRuntime(self.store)).list_branches(executor_step.task_id)
+            if item.branch_id.startswith("br_horn_")
+        ]
+        self.assertTrue(branches)
+        self.assertEqual({item.status for item in branches}, {"inconclusive"})
+        evidence_ids = [
+            event.payload["evidence_id"] for event in self.store.list_events(task_id=executor_step.task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == "horn_rule_match"
+        ]
+        self.assertTrue(evidence_ids)
+        self.assertEqual(len(evidence_ids), len(set(evidence_ids)))
+
+        execution_ids = (executor_step.execution_id, verifier_step.execution_id)
+        task_ids = (executor_step.task_id, verifier_step.task_id)
+        operation_snapshots = {
+            task_id: tuple(
+                (item.operation_id, item.status.value, item.result_hash)
+                for item in self.store.list_operations(task_id=task_id)
+            )
+            for task_id in task_ids
+        }
+        self.assertTrue(all(operation_snapshots.values()))
+        event_snapshots = {
+            execution_id: tuple(
+                event.event_id for event in self.store.list_events(correlation_id=execution_id)
+            )
+            for execution_id in execution_ids
+        }
+        workflow_event_ids = tuple(event.event_id for event in events)
+        evidence_snapshot = tuple(sorted(evidence_ids))
+        branch_snapshot = tuple(sorted((item.branch_id, item.status) for item in branches))
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
+
+        self.store.close()
+        self.store = SQLiteStore(database_path)
+        self.factory = AgentFactory(self.root, self.store)
+        self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
+        replayed = self.planner.execute_approved(proposal.proposal_id)
+        self.assertTrue(replayed.duplicate)
+        self.assertEqual(replayed.status, AgentWorkflowStatus.FAILED)
+        self.assertEqual(replayed.event_id, result.event_id)
+        replay_events = self.store.list_events(correlation_id=workflow_id)
+        self.assertEqual(tuple(event.event_id for event in replay_events), workflow_event_ids)
+        self.assertEqual(sum(event.event_type == "agent.workflow_verification_failed" for event in replay_events), 1)
+        self.assertEqual(
+            {task_id: tuple(
+                (item.operation_id, item.status.value, item.result_hash)
+                for item in self.store.list_operations(task_id=task_id)
+            ) for task_id in task_ids},
+            operation_snapshots,
+        )
+        self.assertEqual(
+            {execution_id: tuple(
+                event.event_id for event in self.store.list_events(correlation_id=execution_id)
+            ) for execution_id in execution_ids},
+            event_snapshots,
+        )
+        replay_branches = [
+            item for item in HypothesisManager(TaskRuntime(self.store)).list_branches(executor_step.task_id)
+            if item.branch_id.startswith("br_horn_")
+        ]
+        self.assertEqual(tuple(sorted((item.branch_id, item.status) for item in replay_branches)), branch_snapshot)
+        replay_evidence_ids = [
+            event.payload["evidence_id"] for event in self.store.list_events(task_id=executor_step.task_id)
+            if event.event_type == "reasoning.branch_evidence_recorded"
+            and event.payload["evidence"].get("kind") == "horn_rule_match"
+        ]
+        self.assertEqual(tuple(sorted(replay_evidence_ids)), evidence_snapshot)
+        self.assertEqual(self.store.integrity_check(), ("ok",))
+        self.assertEqual(self.store.foreign_key_check(), ())
+
     def test_independent_graph_verifier_rejection_fails_workflow_without_supporting_branches(self):
         database_path = self.root / "verifier-disagreement-replay.sqlite3"
         self.store.close()

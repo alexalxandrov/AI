@@ -350,3 +350,8 @@ CI #53300682723 выявил ошибку только в новом тесте:
 ## CI repair — coordinator executor failure event (2027-01-02)
 
 CI #53301230022 показал, что AgentCoordinator фиксирует сбой шага как `agent.workflow_step_failed`, а не `agent.execution_failed`. Тест теперь проверяет фактическое durable workflow event с executor `agent_id` и `role`. Production code не менялся; полный CI Python 3.11–3.14 обязателен; P0 остаётся открытым.
+
+
+## P0 — Horn verifier disagreement recovery (2027-01-02)
+
+Добавлен integration regression на ложную `metrics.final_fact_count` в structurally-valid Horn artifact с корректным AgentRuntime output hash. Независимый Horn verifier обязан завершить workflow FAILED, сохранить Horn branches как inconclusive и обеспечить идентичный terminal replay после SQLite restart без дубликатов operation/execution/workflow/evidence IDs. Проверяются SQLite integrity и foreign keys. Production code не менялся; CI Python 3.11–3.14 обязателен; P0 остаётся открытым.
