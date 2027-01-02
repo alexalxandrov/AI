@@ -62,7 +62,7 @@ python main.py agents show-plan <proposal_id>
 
 ### Проверенная матрица commit ordering
 
-Для terminal success и terminal failure проверяются оба порядка фиксации через независимые SQLite connections:
+Для terminal success и terminal failure проверяются оба порядка фиксации. Все четыре направления покрыты; STOP-wins и terminal-wins сценарии используют независимые SQLite connections:
 
 | Сначала фиксируется | Затем запрашивается | Ожидаемый результат |
 |---|---|---|

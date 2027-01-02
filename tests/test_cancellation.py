@@ -152,6 +152,46 @@ class StopControllerTests(unittest.TestCase):
                 if stop_store is not None:
                     stop_store.close()
                 store.close()
+    def test_stop_from_second_connection_wins_before_terminal_success_commit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            database_path = Path(temporary) / "stop-before-success.sqlite3"
+            store = SQLiteStore(database_path)
+            stop_store = None
+            try:
+                planner, proposal = _prepared_agent_workflow(
+                    self, temporary, store, "workflow-stop-before-success-cross-connection",
+                )
+                workflow_id = proposal.plan["workflow_id"]
+                stop_store = SQLiteStore(database_path)
+                controller = StopController(stop_store)
+
+                def stop_after_verifier(item):
+                    if (
+                        item.event.event_type == "agent.workflow_step_completed"
+                        and item.event.payload.get("step_id") == "verify"
+                    ):
+                        accepted = controller.request_stop(
+                            workflow_id, requested_by="external_tui",
+                            reason="Commit STOP from an independent connection before terminal success.",
+                        )
+                        self.assertTrue(accepted.accepted)
+
+                result = planner.execute_approved(
+                    proposal.proposal_id, on_event=stop_after_verifier,
+                )
+                self.assertEqual(result.status, AgentWorkflowStatus.CANCELLED)
+                events = store.list_events(correlation_id=workflow_id)
+                event_types = [item.event_type for item in events]
+                self.assertIn("agent.workflow_stop_requested", event_types)
+                self.assertEqual(event_types.count("agent.workflow_cancelled"), 1)
+                self.assertNotIn("agent.workflow_completed", event_types)
+                self.assertEqual(store.integrity_check(), ("ok",))
+                self.assertEqual(store.foreign_key_check(), ())
+            finally:
+                if stop_store is not None:
+                    stop_store.close()
+                store.close()
+
     def test_concurrent_stop_requests_from_independent_sqlite_connections_are_serializable(self):
         with tempfile.TemporaryDirectory() as temporary:
             database_path = Path(temporary) / "concurrent-stop.sqlite3"

@@ -701,3 +701,9 @@ CI #53296027205 завершился failure на Python 3.11–3.14 из-за �
 - Добавлен STOP-wins-before-terminal-failure regression с отдельным SQLiteStore connection; durable STOP фиксируется после step failure и до terminal failure, workflow обязан завершиться CANCELLED.
 - Обновлён контрактный документ с матрицей обеих сторон commit ordering для success и failure.
 - Production code не менялся. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.
+
+## 2027-01-02 — STOP-wins terminal success cross-connection (CI pending)
+
+- Добавлен недостающий STOP-wins-before-terminal-success тест с независимым SQLiteStore connection: STOP фиксируется после verifier step completion и до terminal success; ожидается CANCELLED без workflow_completed.
+- Исправлено описание матрицы: теперь все четыре направления success/failure действительно покрыты независимыми соединениями.
+- Production code не менялся. CI обязателен; P0 остаётся открытым.

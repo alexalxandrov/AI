@@ -63,7 +63,7 @@
 
 ### STOP commit-ordering matrix (2027-01-02)
 
-После CI #53296818022 все четыре направления STOP vs terminal success/failure вынесены в независимые SQLite connection regressions. Terminal-wins тесты усилены SQLite trace callback: второй connection должен дойти до BEGIN IMMEDIATE, пока terminal transaction удерживает write lock; перед release проверяется, что STOP ещё не завершился. Добавлен STOP-wins-before-terminal-failure сценарий через отдельный connection. Новый инкремент ожидает полного CI Python 3.11–3.14; P0 остаётся открытым.
+После CI #53297306551 все четыре направления STOP vs terminal success/failure покрыты regressions с независимыми SQLite connections. Terminal-wins тесты усилены SQLite trace callback: второй connection должен дойти до BEGIN IMMEDIATE, пока terminal transaction удерживает write lock; перед release проверяется, что STOP ещё не завершился. Добавлен STOP-wins-before-terminal-failure сценарий через отдельный connection. Новый инкремент ожидает полного CI Python 3.11–3.14; P0 остаётся открытым.
 
 ### Следующий P0 hardening increment (2027-01-01)
 Проверить durable verifier/executor history на duplicate executor completion, plan hash, verdict/status mismatch, deterministic hypothesis/branch identity и повторное использование executor agent identity. Реализация внесена в отдельную ветку; дождаться CI Python 3.11–3.14. Затем продолжить проверку verifier provenance payload, SQLite reopen/replay, cancellation/budget recovery и disagreement cases. Не закрывать P0 до подтверждения всей цепочки.
