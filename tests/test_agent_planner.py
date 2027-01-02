@@ -918,19 +918,23 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                         "target": "t",
                     }
                 else:
-                    # One ground fact is checked against 129 distinct rules.
-                    # Every premise has a predicate mismatch: 129 real attempts,
-                    # no derivations, and no duplicated fact payload in the output.
+                    # Sixteen premises are each compared with nine distinct facts:
+                    # 144 real mismatches, but only one compact rule and nine facts.
+                    # This exercises the 128-record cap while keeping executor and
+                    # verifier input/output below their unchanged 64 KiB budgets.
                     inputs = {
-                        "facts": [{"predicate": "p", "arguments": []}],
-                        "rules": [
-                            {
-                                "rule_id": f"r{index}",
-                                "premises": [{"predicate": "q", "arguments": []}],
-                                "conclusion": {"predicate": "r", "arguments": []},
-                            }
-                            for index in range(129)
+                        "facts": [
+                            {"predicate": f"p{index}", "arguments": []}
+                            for index in range(9)
                         ],
+                        "rules": [{
+                            "rule_id": "r",
+                            "premises": [
+                                {"predicate": "q", "arguments: []}
+                                for _ in range(16)
+                            ],
+                            "conclusion": {"predicate": "z", "arguments": []},
+                        }],
                     }
 
                 executor_capability = (

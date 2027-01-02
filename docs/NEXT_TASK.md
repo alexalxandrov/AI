@@ -147,3 +147,8 @@ CI #53277536221 завершился failure только в двух подсл
 ### Validation node budget refinement (2027-01-02)
 
 CI #53278161490 подтвердил, что 4096 узлов недостаточно для проверки полной bounded Graph/Horn trace: превышение произошло внутри trace на записи 125 (Graph) и 94 (Horn). Предел увеличен до 8192 узлов; depth 16, Agent Factory byte budgets и собственные trace limits сохранены. Regression test проверяет отказ на 8193 узлах при payload ниже byte cap. Новый полный CI обязателен.
+
+
+### Horn verifier input budget correction (2027-01-02)
+
+CI #53278454908: Graph bounded trace integration passed; Horn executor completed, but verifier input exceeded 65 536 bytes because request inputs and the claimed output were both passed to the verifier. Fixture теперь содержит 9 минимальных фактов и 1 правило с 16 mismatch premises, что создаёт 144 matcher attempts (128 detailed + 16 omitted) при компактных входе/выходе. Оценка canonical JSON: ~46.4 KiB executor output / ~47.4 KiB verifier inputs. Никакие runtime budgets не увеличиваются. Требуется полный повторный CI.

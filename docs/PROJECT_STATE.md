@@ -180,3 +180,6 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 
 - CI #53278161490 завершился failure в двух trace-limit подслучаях: конечный validation cap 4096 узлов оставался ниже размера штатных 128-record Graph/Horn outputs. Новый follow-up увеличивает только этот cap до 8192 и усиливает отрицательный тест на 8193 узла. Другие byte/depth/trace budgets без изменений; новый CI ещё не подтверждён.
+
+
+- CI #53278454908: Graph trace-limit сценарий прошёл; остался один Horn subtest, где verifier input превысил штатные 65 536 bytes. Fixture уплотнена до 9 минимальных фактов × 16 premises одного правила = 144 реальных mismatch attempts. Ожидаемые canonical JSON размеры ~46.4 KiB executor output и ~47.4 KiB verifier input; runtime byte budgets сохранены. Новый CI ещё не выполнен.

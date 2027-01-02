@@ -502,3 +502,11 @@
 - Поднят только конечный JSON contract validation node budget с 4096 до 8192. Максимальная глубина 16, input/output byte budgets Agent Factory, лимиты 128 trace records / 4 KiB per record / 64 KiB aggregate и лимиты поиска не меняются.
 - Отрицательный тест теперь проверяет отказ при 8193 validation nodes и размере JSON payload ниже 65 536 bytes.
 - Следующий CI обязателен; предыдущая версия не прошла и trace/restart path остаётся implementation pending CI.
+
+
+## 2027-01-02 — Уплотнение Horn verifier fixture в пределах 64 KiB
+
+- CI #53278454908 подтвердил прохождение Graph trace-limit сценария; единственный оставшийся failure — Horn verifier получил исходный запрос плюс claimed executor output и превысил input byte budget 65 536.
+- Причина: один факт + 129 правил компактен в output, но список правил дублируется в исходных verifier inputs. Fixture заменена на девять минимальных фактов и одно правило с 16 несовпадающими premises: 16 × 9 = 144 реальных попытки сопоставления, 128 записей трассы и 16 omissions.
+- Расчёт canonical JSON fixture: executor output около 46,4 KiB; verifier inputs вместе с claimed output и hash около 47,4 KiB. Production byte budgets и trace limits не меняются.
+- Нужен новый полный CI; предыдущий run завершился failure только в Horn verifier input budget.
