@@ -269,3 +269,7 @@ CI #53289673803 подтвердил commit `726d010a`: все jobs Python 3.11�
 ## 2027-01-02 — CI repair: AgentRuntime execution failure test
 
 CI #53292717873 выявил неверный сценарий fault injection: `1/0` блокировался planner preflight. Тест теперь использует валидный запрос `2+2`, а fault injection выполняется только во время approved execution на границе dispatch ReasoningEngine. Proposal и approval проходят штатно; ошибка возникает внутри capability execution и должна быть сохранена как failed OperationRecord/event. Проверка FAILED replay после SQLite restart сохраняется. Исправление ожидает полного CI Python 3.11–3.14; P0 не закрыт.
+
+### CI repair — restore agent fixtures after SQLite replacement (2027-01-02)
+
+CI #53293107089 выявил, что execution-failure test закрывал `:memory:` Store, создавал новую file-backed SQLite и новый AgentFactory, но не переносил/не активировал в новой БД executor и verifier. Поэтому Planner корректно возвращал BLOCKED. Тест теперь повторно создаёт и активирует оба fixture-агента после открытия новой БД, сохраняя исходный сценарий approved execution-time fault injection и durable FAILED replay. Production code и budgets не меняются; требуется полный CI Python 3.11–3.14. P0 остаётся открытым.

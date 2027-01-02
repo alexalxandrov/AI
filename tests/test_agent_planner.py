@@ -229,6 +229,10 @@ class AgentPlannerTests(unittest.TestCase):
         self.store.close()
         self.store = SQLiteStore(database_path)
         self.factory = AgentFactory(self.root, self.store)
+        # The original in-memory database was closed above; rebuild its agent fixtures
+        # in the new file-backed database before asking Planner to select agents.
+        self._activate(executor_spec())
+        self._activate(verifier_spec())
         self.planner = AgentPlanner(self.root, self.store, factory=self.factory)
 
         proposal = self.planner.propose(self.request(

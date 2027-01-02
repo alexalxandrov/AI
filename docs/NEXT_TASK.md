@@ -259,3 +259,7 @@ CI #53286886153 подтвердил единственную ошибку в т
 ### CI repair — execution-time failure injection (2027-01-02)
 
 CI #53292717873 выявил, что `1/0` отклоняется на этапе Planner preflight и не достигает ReasoningEngine. Тест исправлен: валидное выражение `2+2` проходит proposal/approval, а детерминированный `ZeroDivisionError` инжектируется непосредственно в dispatch `_run_capability` только вокруг `execute_approved`. Это проверяет failure-handling путь ReasoningEngine: durable failed operation, `reasoning.operation_failed`, `agent.execution_failed`, terminal workflow FAILED и SQLite replay. Требуется полный CI Python 3.11–3.14; P0 остаётся открытым.
+
+### CI repair — restore agent fixtures after SQLite replacement (2027-01-02)
+
+CI #53293107089 выявил, что execution-failure test закрывал `:memory:` Store, создавал новую file-backed SQLite и новый AgentFactory, но не переносил/не активировал в новой БД executor и verifier. Поэтому Planner корректно возвращал BLOCKED. Тест теперь повторно создаёт и активирует оба fixture-агента после открытия новой БД, сохраняя исходный сценарий approved execution-time fault injection и durable FAILED replay. Production code и budgets не меняются; требуется полный CI Python 3.11–3.14. P0 остаётся открытым.

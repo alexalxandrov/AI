@@ -650,3 +650,7 @@
 - Тест изменён на корректный `2+2`, который проходит proposal и explicit approval.
 - Только на время `execute_approved` подменяется существующий capability-dispatch `_run_capability` с детерминированным `ZeroDivisionError`. Ошибка возникает внутри цикла ReasoningEngine, который сохраняет `OperationRecord(FAILED)`, `reasoning.operation_failed`, переводит task в FAILED и выдаёт `ReasoningExecutionError`; AgentRuntime фиксирует `agent.execution_failed`.
 - SQLite restart/replay assertions остаются без ослабления. Production code и budgets не меняются. Новый полный CI обязателен; P0 остаётся открытым.
+
+### CI repair — restore agent fixtures after SQLite replacement (2027-01-02)
+
+CI #53293107089 выявил, что execution-failure test закрывал `:memory:` Store, создавал новую file-backed SQLite и новый AgentFactory, но не переносил/не активировал в новой БД executor и verifier. Поэтому Planner корректно возвращал BLOCKED. Тест теперь повторно создаёт и активирует оба fixture-агента после открытия новой БД, сохраняя исходный сценарий approved execution-time fault injection и durable FAILED replay. Production code и budgets не меняются; требуется полный CI Python 3.11–3.14. P0 остаётся открытым.
