@@ -340,3 +340,8 @@ CI #53299061459 подтвердил, что fault injection теперь поп
 - STOP во время частичной Graph/Horn reconciliation после исправления crash-window проверен зелёным CI.
 - Следующий test-only increment проверяет end-to-end fail-closed поведение при исчерпании Graph expansion и Horn match budgets: workflow FAILED, verifier не запускается.
 - P0 остаётся открытым до полного покрытия acceptance criteria и зелёного CI каждого increment.
+
+
+## CI repair — Graph/Horn budget failure evidence (2027-01-02)
+
+CI #53300682723 выявил ошибку только в новом тесте: `result.error` содержит обобщённый `ReasoningExecutionError`, а точная причина ограничения сохраняется в durable `reasoning.operation_failed` event. Assertion перенесён на `payload.error` task event log. Fail-closed assertions остаются без изменений; production code и runtime budgets не менялись. Требуется повторный полный CI Python 3.11–3.14; P0 остаётся открытым.

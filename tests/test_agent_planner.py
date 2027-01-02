@@ -2215,7 +2215,17 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                     result = self.planner.execute_approved(proposal.proposal_id)
 
                 self.assertEqual(result.status, AgentWorkflowStatus.FAILED)
-                self.assertIn(expected_error, result.error or "")
+                failed_step = next(step for step in result.steps if step.step_id == "reason")
+                task_events = self.store.list_events(task_id=failed_step.task_id)
+                operation_failures = [
+                    event for event in task_events
+                    if event.event_type == "reasoning.operation_failed"
+                ]
+                self.assertTrue(operation_failures)
+                self.assertTrue(any(
+                    expected_error in event.payload.get("error", "")
+                    for event in operation_failures
+                ))
                 events = self.store.list_events(correlation_id=workflow_id)
                 self.assertEqual(sum(event.event_type == "agent.workflow_failed" for event in events), 1)
                 self.assertFalse(any(event.event_type in {
