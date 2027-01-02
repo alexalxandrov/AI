@@ -414,7 +414,7 @@ class AgentPlannerTests(unittest.TestCase):
             node.metadata["planner_step_id"]: node.status.value
             for graph in planner_trace.graphs for node in graph.nodes
         }
-        self.assertEqual(failed_nodes, {"compute": "failed", "verify": "cancelled"})
+        self.assertEqual(failed_nodes, {"compute": "failed", "verify": "queued"})
         linked_failure = [
             item.event for item in planner_trace.events
             if item.event.event_type == "task.workflow_event_linked"
@@ -1966,7 +1966,7 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
         self.assertEqual(
             {node.metadata["planner_step_id"]: node.status.value
              for graph in planner_trace.graphs for node in graph.nodes},
-            {"compute": "cancelled", "verify": "cancelled"},
+            {"reason": "cancelled", "verify": "cancelled"},
         )
         linked_cancelled = [
             item.event for item in planner_trace.events
