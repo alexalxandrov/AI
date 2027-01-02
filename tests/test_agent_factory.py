@@ -376,6 +376,29 @@ class AgentFactoryTests(unittest.TestCase):
                 "arithmetic-helper", {"numerator": 4, "denominator": 1, "unexpected": True},
             )
 
+    def test_output_contract_validation_keeps_a_finite_node_budget(self):
+        bounded = spec()
+        bounded["output_contract"] = {
+            "type": "object",
+            "required": ["payload"],
+            "properties": {
+                "payload": {"type": "array", "items": {"type": "integer"}},
+            },
+        }
+        bounded["budgets"]["max_output_bytes"] = 65_536
+        candidate = self.factory.create_candidate(bounded)
+        with patch("origin.agents.factory.run_regression_suite", return_value=passed_regression()):
+            self.factory.validate_candidate(candidate.candidate_id)
+        self.factory.approve_candidate(candidate.candidate_id, approved_by="reviewer", note="ok")
+        self.factory.activate_candidate(candidate.candidate_id, activated_by="operator")
+
+        # The JSON payload is below the byte budget but exceeds the 4096-node
+        # contract-validation budget (root object + array + 4095 integer items).
+        with self.assertRaisesRegex(AgentFactoryError, "complexity limit"):
+            self.factory.validate_agent_output(
+                bounded["agent_id"], {"payload": list(range(4095))},
+            )
+
     def test_active_agent_operation_and_output_budgets_are_enforced(self):
         limited = spec()
         limited["budgets"]["max_operations"] = 1

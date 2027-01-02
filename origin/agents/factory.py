@@ -39,6 +39,7 @@ _SPEC_FIELDS = {
     "input_contract", "output_contract", "budgets",
 }
 _BUDGET_FIELDS = {"max_operations", "max_input_bytes", "max_output_bytes"}
+_MAX_AGENT_CONTRACT_VALIDATION_NODES = 4096
 
 
 class AgentFactoryError(RuntimeError):
@@ -314,7 +315,7 @@ class AgentCandidate:
 
 def _validate_open_json(value: Any, field: str, *, depth: int, budget: list[int]) -> None:
     budget[0] += 1
-    if budget[0] > 2048 or depth > 16:
+    if budget[0] > _MAX_AGENT_CONTRACT_VALIDATION_NODES or depth > 16:
         raise AgentFactoryError(f"{field} exceeds the contract validation complexity limit.")
     if value is None or isinstance(value, (str, bool, int)):
         return
@@ -341,7 +342,7 @@ def _validate_contract_value(contract: Mapping[str, Any], value: Any, field: str
     if budget is None:
         budget = [0]
     budget[0] += 1
-    if budget[0] > 2048 or depth > 16:
+    if budget[0] > _MAX_AGENT_CONTRACT_VALIDATION_NODES or depth > 16:
         raise AgentFactoryError(f"{field} exceeds the contract validation complexity limit.")
     kind = contract["type"]
     if kind == "object":

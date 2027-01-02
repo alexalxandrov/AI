@@ -128,3 +128,17 @@ CI #53276962879 завершился failure во всех четырёх Python
 ### CI failure follow-up — isolate trace limit from workflow output budgets (2027-01-02)
 
 CI #53277196824 показал, что новые Graph/Horn integration cases завершаются FAILED при исходной 140-item fixture. Fixture изменена: ровно 129 реальных решений (на одно больше detail cap), короткие graph identifiers, Horn no-match case без derivations. Assertion показывает workflow/step errors. Production budgets не менялись. Нужен повторный CI; если failure сохранится, использовать конкретную диагностическую ошибку вместо предположений.
+
+
+### CI follow-up — Agent Factory validation budget for bounded traces (2027-01-02)
+
+CI #53277536221 завершился failure только в двух подслучаях trace-limit integration test:
+- Graph: 128 trace entries упирались в общий 2048-node JSON contract validation cap до проверки durable branches.
+- Horn: fixture превышала output budget 65 536 bytes из-за дублирования 129 initial facts в initial_facts, facts и trace.
+
+Корректировка:
+- конечный contract-validation node budget увеличен до 4096; max depth 16, input/output budgets и byte limits трасс не расширяются;
+- Horn fixture теперь использует один ground fact и 129 mismatch rules, сохраняя 129 настоящих matcher attempts при меньшем output;
+- добавлен regression test, который подтверждает отказ при превышении 4096-node cap.
+
+Следующий обязательный шаг — полный CI Python 3.11–3.14. P0 остаётся открытым: aggregate-byte corruption, mid-flight restart/recovery и end-to-end failure/operation-budget paths.

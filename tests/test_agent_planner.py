@@ -918,22 +918,19 @@ class AgentPlannerRecipeVerifierTests(unittest.TestCase):
                         "target": "t",
                     }
                 else:
-                    # Every fact mismatches the single premise: 129 real attempts,
-                    # no derivations. This isolates trace truncation from output-size pressure.
+                    # One ground fact is checked against 129 distinct rules.
+                    # Every premise has a predicate mismatch: 129 real attempts,
+                    # no derivations, and no duplicated fact payload in the output.
                     inputs = {
-                        "facts": [
-                            {"predicate": "p", "arguments": [f"x{index}"]}
+                        "facts": [{"predicate": "p", "arguments": []}],
+                        "rules": [
+                            {
+                                "rule_id": f"r{index}",
+                                "premises": [{"predicate": "q", "arguments": []}],
+                                "conclusion": {"predicate": "r", "arguments": []},
+                            }
                             for index in range(129)
                         ],
-                        "rules": [{
-                            "rule_id": "r",
-                            "premises": [{
-                                "predicate": "q", "arguments": ["?x"],
-                            }],
-                            "conclusion": {
-                                "predicate": "r", "arguments": ["?x"],
-                            },
-                        }],
                     }
 
                 executor_capability = (

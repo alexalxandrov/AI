@@ -169,3 +169,11 @@ PR #40 добавил append-only evidence для каждой сохранён�
 
 - CI #53277196824: Graph/Horn integration tests дошли до execution, но получили FAILED. Fixture уменьшена с 140 до 129 решений и упрощена для исключения ненужного output-budget pressure; AgentFactory limits сохранены.
 - Assertion дополнена диагностикой workflow/step errors. Исправление ожидает CI.
+
+
+### P0 trace-limit CI follow-up (2027-01-02)
+
+- CI #53277536221 выявил две fixture/boundary ошибки: Graph 128-record artifact достигал Agent Factory validation complexity cap 2048; Horn artifact превышал 65 536-byte executor output budget из-за повторного хранения большого набора исходных фактов.
+- В текущем исправлении конечный JSON contract validation cap установлен в 4096 узлов при сохранении глубины 16 и прежних input/output byte budgets. Добавлен regression test на превышение нового cap.
+- Horn integration scenario уплотнён до одного факта и 129 несовпадающих правил, что сохраняет число реальных matcher attempts без дублирования fact records.
+- Новый commit ещё не прошёл CI. Не считать Graph/Horn 128-record trace, durable cancellation replay или P0 завершёнными до полного matrix success.

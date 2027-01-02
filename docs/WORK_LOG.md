@@ -486,3 +486,11 @@
 - Fixture сокращена до 129 решений — минимального значения, превышающего detail cap 128. Graph использует короткие identifiers; Horn — 129 фактов, не совпадающих с одним premise, без derivations. Так отдельно проверяется 128 реальных trace records и одна limit omission.
 - Assertion дополнена выводом workflow/step error для точной диагностики при следующем отказе. Production code и AgentFactory budgets не менялись.
 - Следующий CI обязателен; P0 не считается проверенным до него.
+
+
+## 2027-01-02 — Диагностика trace-limit CI и согласование ограничений Agent Factory
+
+- CI #53277536221 завершился failure во всех четырёх Python jobs; все 491 тест были выполнены, упали только два подслучая нового Graph/Horn trace-limit integration test.
+- Graph output достигал 2048-node contract validation cap до завершения проверки 128 подробных решений. Увеличен только конечный cap JSON contract validation до 4096 узлов; максимальная глубина 16, предел входа 65 536 bytes и остальные runtime budgets не меняются. Добавлен отрицательный тест, подтверждающий fail-closed при превышении нового конечного cap.
+- Horn fixture превышала 65 536-byte output budget из-за 129 исходных фактов, которые повторно представлены в initial_facts и facts, плюс в trace. Fixture заменена на один ground fact и 129 различных правил с несовпадающей premise: сохраняются 129 реальных matcher attempts и проверка 128 подробных записей + одного omission, но исключается дублирование фактов.
+- Новые изменения ожидают CI. До его успеха trace-limit и SQLite cancellation replay не считаются проверенными.
