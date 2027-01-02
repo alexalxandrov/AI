@@ -1269,6 +1269,72 @@ class AgentCoordinator:
                         "reconciliation stopped fail-closed."
                     )
                 reason = verification.payload["evidence"]
+                # Validate algorithmic trace integrity before checking its provenance
+                # binding. This preserves the specific fail-closed diagnosis for a
+                # malformed or oversized artifact and guarantees no branch side effects.
+                executor_output = payload.get("output")
+                artifact = (
+                    executor_output.get("result")
+                    if isinstance(executor_output, Mapping) else None
+                )
+                if isinstance(artifact, Mapping):
+                    trace_specs = (
+                        ("route_trace", "route_trace_total_count", "route_trace_omitted_count", "graph"),
+                        ("rule_match_trace", "rule_match_trace_total_count", "rule_match_trace_omitted_count", "horn"),
+                    )
+                    active_traces = [spec for spec in trace_specs if spec[0] in artifact]
+                    if len(active_traces) > 1:
+                        raise AgentWorkflowError(
+                            "Algorithmic artifact contains multiple incompatible branch traces."
+                        )
+                    if active_traces:
+                        trace_key, total_key, omitted_key, family = active_traces[0]
+                        trace_rows = artifact.get(trace_key)
+                        trace_total = artifact.get(total_key)
+                        trace_omitted = artifact.get(omitted_key)
+                        if (
+                            not isinstance(trace_rows, (list, tuple))
+                            or isinstance(trace_total, bool) or not isinstance(trace_total, int) or trace_total < 0
+                            or isinstance(trace_omitted, bool) or not isinstance(trace_omitted, int) or trace_omitted < 0
+                            or len(trace_rows) > 128
+                            or trace_total != len(trace_rows) + trace_omitted
+                        ):
+                            raise AgentWorkflowError(
+                                f"{family} branch trace is malformed or exceeds its bounded contract; workflow stopped fail-closed."
+                            )
+                        trace_bytes = 0
+                        for index, trace_row in enumerate(trace_rows, start=1):
+                            if not isinstance(trace_row, Mapping):
+                                raise AgentWorkflowError(
+                                    f"{family} trace row is not an object; workflow stopped fail-closed."
+                                )
+                            canonical_row = _clone_json(trace_row)
+                            encoded_row = json.dumps(
+                                canonical_row, ensure_ascii=True, sort_keys=True,
+                                separators=(",", ":"), allow_nan=False,
+                            ).encode("utf-8")
+                            if len(encoded_row) > MAX_ALGORITHMIC_TRACE_RECORD_BYTES:
+                                raise AgentWorkflowError(
+                                    f"{family} branch trace record exceeds {MAX_ALGORITHMIC_TRACE_RECORD_BYTES} bytes; workflow stopped fail-closed."
+                                )
+                            if trace_bytes + len(encoded_row) > MAX_ALGORITHMIC_TRACE_TOTAL_BYTES:
+                                raise AgentWorkflowError(
+                                    f"{family} branch trace total exceeds {MAX_ALGORITHMIC_TRACE_TOTAL_BYTES} bytes; workflow stopped fail-closed."
+                                )
+                            trace_bytes += len(encoded_row)
+                            sequence = canonical_row.get("sequence")
+                            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence != index:
+                                raise AgentWorkflowError(
+                                    f"{family} trace sequence is not a contiguous prefix; workflow stopped fail-closed."
+                                )
+                            if family == "graph" and canonical_row.get("decision") not in {"queued", "pruned", "stale"}:
+                                raise AgentWorkflowError("Unknown graph route decision; workflow stopped fail-closed.")
+                            if family == "horn" and not isinstance(canonical_row.get("matched"), bool):
+                                raise AgentWorkflowError("Horn trace matched flag is malformed; workflow stopped fail-closed.")
+                        if not isinstance(executor_output, Mapping) or _digest(executor_output) != output_sha256:
+                            raise AgentWorkflowError(
+                                f"{family} branch evidence artifact does not match executor output SHA-256; workflow stopped fail-closed."
+                            )
                 target_subject_id = _stable_id("verification_subject", f"{workflow_id}:{step_id}")
                 verification_provenance = self.store.list_provenance(
                     subject_type="agent_workflow_verification",
