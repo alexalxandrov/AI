@@ -218,6 +218,88 @@ class HypothesisBranchStreamTests(unittest.TestCase):
         with self.assertRaisesRegex(HypothesisError, "missing branch"):
             self.manager.list_branches(self.task.task_id)
 
+
+    def test_child_hypothesis_provenance_links_parent_hypothesis(self):
+        parent = self.manager.propose(
+            self.task.task_id, "Базовая гипотеза", rationale="Исходная проверка.",
+            hypothesis_id="hyp_parent_lineage",
+        )
+        child = self.manager.propose(
+            self.task.task_id, "Уточнённая гипотеза", rationale="Уточнить исходную.",
+            parent_hypothesis_id=parent.hypothesis_id, hypothesis_id="hyp_child_lineage",
+        )
+        creation = next(
+            event for event in self.store.list_events(task_id=self.task.task_id)
+            if event.event_type == "reasoning.hypothesis_created"
+            and event.payload["hypothesis_id"] == child.hypothesis_id
+        )
+        provenance = self.store.get_provenance(creation.provenance_ids[0])
+        self.assertTrue(set(parent.provenance_ids).issubset(set(provenance.parent_ids)))
+        self.assertEqual(
+            self.manager.list_hypotheses(self.task.task_id)[1].hypothesis_id,
+            child.hypothesis_id,
+        )
+
+    def test_hypothesis_transition_replay_fails_closed_when_provenance_parent_is_removed(self):
+        from dataclasses import replace
+
+        hypothesis = self.manager.propose(
+            self.task.task_id, "Проверить lineage перехода",
+            rationale="Переход обязан ссылаться на предыдущую запись.",
+            hypothesis_id="hyp_transition_lineage",
+        )
+        self.manager.transition_hypothesis(
+            self.task.task_id, hypothesis.hypothesis_id, "testing",
+            reason="Начата проверка.",
+        )
+        event = next(
+            item for item in self.store.list_events(task_id=self.task.task_id)
+            if item.event_type == "reasoning.hypothesis_status_changed"
+        )
+        provenance = self.store.get_provenance(event.provenance_ids[0])
+        corrupted = replace(provenance, parent_ids=())
+        with self.store.transaction():
+            self.store._connection.execute(
+                "UPDATE provenance SET record_json = ? WHERE provenance_id = ?",
+                (corrupted.to_json(), provenance.provenance_id),
+            )
+        with self.assertRaisesRegex(HypothesisError, "lineage omits prior evidence"):
+            self.manager.list_hypotheses(self.task.task_id)
+
+    def test_branch_evidence_replay_fails_closed_when_branch_lineage_is_removed(self):
+        from dataclasses import replace
+
+        hypothesis = self.manager.propose(
+            self.task.task_id, "Проверить lineage evidence",
+            rationale="Evidence обязано ссылаться на предыдущие записи.",
+            hypothesis_id="hyp_evidence_lineage",
+        )
+        branch = self.manager.fork_branch(
+            self.task.task_id, hypothesis.hypothesis_id,
+            title="Проверка lineage", condition="Сохраняется цепочка происхождения.",
+            branch_id="branch_evidence_lineage",
+        )
+        self.manager.transition_branch(
+            self.task.task_id, branch.branch_id, "running", reason="Проверка начата.",
+        )
+        self.manager.record_branch_evidence(
+            self.task.task_id, branch.branch_id,
+            {"kind": "lineage_test", "decision": "unclassified"},
+        )
+        event = next(
+            item for item in self.store.list_events(task_id=self.task.task_id)
+            if item.event_type == "reasoning.branch_evidence_recorded"
+        )
+        provenance = self.store.get_provenance(event.provenance_ids[0])
+        corrupted = replace(provenance, parent_ids=())
+        with self.store.transaction():
+            self.store._connection.execute(
+                "UPDATE provenance SET record_json = ? WHERE provenance_id = ?",
+                (corrupted.to_json(), provenance.provenance_id),
+            )
+        with self.assertRaisesRegex(HypothesisError, "lineage omits prior evidence"):
+            self.manager.list_branches(self.task.task_id)
+
     def test_rejected_hypothesis_cannot_spawn_new_branches(self):
         hypothesis = self.manager.propose(
             self.task.task_id, "Ложная гипотеза", rationale="Контрпример.",

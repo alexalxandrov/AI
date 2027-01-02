@@ -62,6 +62,22 @@ def _plain_json_value(value: Any) -> Any:
         return [_plain_json_value(item) for item in value]
     return value
 
+def _require_provenance_lineage(
+    store: Any,
+    provenance: ProvenanceRecord,
+    required_parent_ids: tuple[str, ...],
+    context: str,
+) -> None:
+    """Reject missing parents and provenance records that omit required causal links."""
+    parent_ids = tuple(provenance.parent_ids)
+    if len(parent_ids) != len(set(parent_ids)):
+        raise HypothesisError(f"{context} provenance contains duplicate parents.")
+    for parent_id in parent_ids:
+        if store.get_provenance(parent_id) is None:
+            raise HypothesisError(f"{context} provenance references a missing parent.")
+    if not set(required_parent_ids).issubset(parent_ids):
+        raise HypothesisError(f"{context} provenance lineage omits prior evidence.")
+
 
 @dataclass(frozen=True, slots=True)
 class HypothesisRecord:
@@ -123,11 +139,20 @@ class HypothesisManager:
         statement = _required_text(statement, "statement")
         rationale = _required_text(rationale, "rationale")
         task = self._task(task_id)
-        provenance_parents = self._validated_parent_ids(parent_provenance_ids)
+        parent_hypothesis = None
         if parent_hypothesis_id is not None:
             parent_hypothesis_id = _identifier(parent_hypothesis_id, "parent_hypothesis_id")
-            if not any(item.hypothesis_id == parent_hypothesis_id for item in self.list_hypotheses(task_id)):
+            parent_hypothesis = next(
+                (item for item in self.list_hypotheses(task_id)
+                 if item.hypothesis_id == parent_hypothesis_id),
+                None,
+            )
+            if parent_hypothesis is None:
                 raise HypothesisError("parent hypothesis must exist in the same task.")
+        provenance_parents = tuple(dict.fromkeys((
+            *(parent_hypothesis.provenance_ids if parent_hypothesis is not None else ()),
+            *self._validated_parent_ids(parent_provenance_ids),
+        )))
         identifier = _identifier(hypothesis_id, "hypothesis_id") if hypothesis_id else "hyp_" + uuid4().hex
         if any(item.hypothesis_id == identifier for item in self.list_hypotheses(task_id)):
             raise HypothesisError("hypothesis_id already exists in this task.")
@@ -339,10 +364,16 @@ class HypothesisManager:
                 if payload.get("status") != "proposed":
                     raise HypothesisError("new hypothesis must start in proposed status.")
                 parent_id = payload.get("parent_hypothesis_id")
+                required_parents: tuple[str, ...] = ()
                 if parent_id is not None:
                     parent_id = _identifier(parent_id, "parent_hypothesis_id")
-                    if parent_id not in state:
+                    parent = state.get(parent_id)
+                    if parent is None:
                         raise HypothesisError("hypothesis creation references a missing or later parent.")
+                    required_parents = tuple(parent["provenance_ids"])
+                _require_provenance_lineage(
+                    self.store, provenance, required_parents, "hypothesis creation",
+                )
                 state[identifier] = {
                     "hypothesis_id": identifier, "task_id": task_id,
                     "statement": statement, "rationale": rationale,
@@ -359,6 +390,9 @@ class HypothesisManager:
             status = payload.get("status")
             if previous_status != current["status"]:
                 raise HypothesisError("hypothesis transition history has a status mismatch.")
+            _require_provenance_lineage(
+                self.store, provenance, tuple(current["provenance_ids"]), "hypothesis transition",
+            )
             if status not in _HYPOTHESIS_TRANSITIONS.get(current["status"], frozenset()):
                 raise HypothesisError("hypothesis history contains an invalid status transition.")
             if payload.get("statement") != current["statement"]:
@@ -377,13 +411,18 @@ class HypothesisManager:
         task_id = _identifier(task_id, "task_id")
         self.list_hypotheses(task_id)  # Validate the complete hypothesis history first.
         hypothesis_status: dict[str, str] = {}
+        hypothesis_provenance: dict[str, list[str]] = {}
         state: dict[str, dict[str, Any]] = {}
         for event in self.store.list_events(task_id=task_id):
             if event.event_type == "reasoning.hypothesis_created":
-                hypothesis_status[event.payload["hypothesis_id"]] = "proposed"
+                identifier = event.payload["hypothesis_id"]
+                hypothesis_status[identifier] = "proposed"
+                hypothesis_provenance[identifier] = list(event.provenance_ids)
                 continue
             if event.event_type == "reasoning.hypothesis_status_changed":
-                hypothesis_status[event.payload["hypothesis_id"]] = event.payload["status"]
+                identifier = event.payload["hypothesis_id"]
+                hypothesis_status[identifier] = event.payload["status"]
+                hypothesis_provenance.setdefault(identifier, []).extend(event.provenance_ids)
                 continue
             if event.event_type not in {
                 "reasoning.branch_created",
@@ -436,6 +475,12 @@ class HypothesisManager:
                     parent = state.get(parent_branch_id)
                     if parent is None or parent["hypothesis_id"] != hypothesis_id:
                         raise HypothesisError("branch creation references a missing or foreign parent branch.")
+                required_parents = list(hypothesis_provenance.get(hypothesis_id, ()))
+                if parent_branch_id is not None:
+                    required_parents.extend(parent["provenance_ids"])
+                _require_provenance_lineage(
+                    self.store, provenance, tuple(required_parents), "branch creation",
+                )
                 if provenance.subject_id != identifier:
                     raise HypothesisError("branch creation provenance subject is mismatched.")
                 state[identifier] = {
@@ -464,6 +509,9 @@ class HypothesisManager:
                 if payload.get("title") != current["title"] or payload.get("condition") != current["condition"]:
                     raise HypothesisError("branch transition changes immutable branch data.")
                 _required_text(payload.get("reason"), "reason")
+                _require_provenance_lineage(
+                    self.store, provenance, tuple(current["provenance_ids"]), "branch transition",
+                )
                 if provenance.subject_id != identifier:
                     raise HypothesisError("branch transition provenance subject is mismatched.")
                 current["status"] = status
@@ -499,6 +547,9 @@ class HypothesisManager:
                     or payload.get("reason") != expected_reason
                 ):
                     raise HypothesisError("branch evidence summary does not match its payload.")
+                _require_provenance_lineage(
+                    self.store, provenance, tuple(current["provenance_ids"]), "branch evidence",
+                )
                 if provenance.subject_id != evidence_id:
                     raise HypothesisError("branch evidence provenance subject is mismatched.")
                 current["evidence_ids"].append(evidence_id)
